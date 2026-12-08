@@ -141,6 +141,9 @@ function scoreSegment(segRaw: string, cwd: string | undefined, routine: readonly
     out.push("privileged");
   } else if (/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp)\b/.test(seg)) {
     out.push("network");
+  } else if (head === "cd" || head === "pushd") {
+    /* Changing directory inside the workspace is routine; leaving it is not (relative paths after it point elsewhere). */
+    out.push(args.length === 0 || args.some((a) => outsideWorkspace(a, cwd)) ? "outside_workspace" : "routine_command");
   } else if (/^(mv|cp)\b/.test(seg)) {
     out.push(args.some((a) => outsideWorkspace(a, cwd)) ? "outside_workspace" : "workspace_edit");
   }

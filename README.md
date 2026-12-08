@@ -186,7 +186,7 @@ The worst answer wins. Nothing is added or averaged. A highest score of 0 or 1 i
 
 burgee can't ask an agent these questions, so it reads what the permission request carries: the tool kind (`read`, `edit`, `delete`, `move`, `search`, `execute`, `fetch`, `switch_mode`, `other`), the agent's raw input when it sends one (fx sends the command or the path), file locations, and the title. It turns those into **signals**, and each signal sets scores. Every signal an action trips counts, and the worst score per question wins.
 
-Shell commands are split on `;`, `&&`, `||`, `|`, and new lines. Each piece is scored, and the worst piece wins, so `npm test && rm -rf /` is tier 3.
+Shell commands are split on `;`, `&&`, `||`, `|`, and new lines. Each piece is scored, and the worst piece wins, so `npm test && rm -rf /` is tier 3. `cd` into a folder inside the workspace counts as routine. `cd` out of it scores as outside the workspace, because relative paths after it point somewhere else.
 
 | Signal | When | Reversibility / reach / sensitivity / who else cares | Check | Tier on its own |
 | --- | --- | --- | --- | --- |
@@ -216,6 +216,8 @@ Shell commands are split on `;`, `&&`, `||`, `|`, and new lines. Each piece is s
 The table comes from `FACTS` in [`src/core/mapping.ts`](src/core/mapping.ts). The routine command list is in the same file.
 
 Package installs (`npm install`, `pnpm install`, and so on) are **not** routine in burgee, because they can run the package's own install scripts. They land in tier 2. Add them to `routineCommands` if your team trusts them.
+
+Using [deepsec](https://github.com/vercel-labs/deepsec) through fx? The deepsec-opsec skill's reference [Gating fx with deepsec-opsec](https://deepsec-skill.dev/references/burgee.md) lists which deepsec commands are free (safe as routine) and which start paid AI review (leave those in tier 2, so a person approves the spend).
 
 Some examples, all from the test suite:
 
