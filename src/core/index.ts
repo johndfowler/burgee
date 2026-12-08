@@ -1,0 +1,15 @@
+/* @johndfowler/burgee/core: the one shared module for scoring, mapping, budget, and policy.
+   No dependencies, no I/O. Used by the burgee proxy and by the MCP server at mcp.johndfowler.com. */
+export * from "./scorer.js";
+export * from "./mapping.js";
+export * from "./budget.js";
+export * from "./policy.js";
+import { score, type Answers } from "./scorer.js";
+import { mapToolCall, type ToolCallFacts, type MapOptions, type Mapped } from "./mapping.js";
+
+/* Map a tool call and score it locally. */
+export function scoreToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped & { tier: 1 | 2 | 3 } {
+  const mapped = mapToolCall(facts, opts);
+  return { ...mapped, tier: score(mapped.answers).tier };
+}
+export type { Answers };

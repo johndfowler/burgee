@@ -1,0 +1,69 @@
+/* One OpenTelemetry span per decision, through @opentelemetry/api only (bring your own SDK and exporter).
+   Attribute names follow the OpenTelemetry semantic conventions for generative AI and for the
+   Model Context Protocol (MCP): gen_ai.tool.name, gen_ai.tool.call.id, mcp.method.name, error.type.
+   What is recorded is a closed set: fixed codes, numbers, and a tool label that must match a short
+   identifier pattern. Never the title, the command, paths, arguments, or anything the agent wrote. */
+import { trace, SpanKind, SpanStatusCode, type Span, type Tracer } from "@opentelemetry/api";
+import type { Decision, Reason, Signal } from "./core/index.js";
+
+export const TRACER_NAME = "burgee";
+export const VERSION = "0.1.0";
+const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+export const tracer = (): Tracer => trace.getTracer(TRACER_NAME, VERSION);
+
+export function startDecisionSpan(tool: string, toolCallId: unknown): Span {
+  const span = tracer().startSpan(`session/request_permission ${tool}`, { kind: SpanKind.SERVER });
+  span.setAttribute("rpc.system", "jsonrpc");
+  span.setAttribute("rpc.method", "session/request_permission");
+  span.setAttribute("gen_ai.tool.name", tool);
+  if (typeof toolCallId === "string" && ID.test(toolCallId)) span.setAttribute("gen_ai.tool.call.id", toolCallId);
+  return span;
+}
+
+export type DecisionRecord = {
+  kind: string;
+  tier?: 1 | 2 | 3;
+  signals?: readonly Signal[];
+  decision: Decision;
+  reason: Reason;
+  cost: number;
+  spent: number;
+  cap: number;
+  scorer: "local" | "remote" | "remote_fallback" | "none";
+};
+
+export function recordDecision(span: Span, r: DecisionRecord): void {
+  span.setAttribute("burgee.kind", r.kind);
+  if (r.tier !== undefined) span.setAttribute("burgee.tier", r.tier);
+  if (r.signals) span.setAttribute("burgee.signals", [...r.signals]);
+  span.setAttribute("burgee.decision", r.decision);
+  span.setAttribute("burgee.reason", r.reason);
+  span.setAttribute("burgee.cost", r.cost);
+  span.setAttribute("burgee.budget.spent", r.spent);
+  span.setAttribute("burgee.budget.cap", r.cap);
+  span.setAttribute("burgee.scorer", r.scorer);
+  if (r.decision === "deny") {
+    span.setAttribute("error.type", r.reason);
+    span.setStatus({ code: SpanStatusCode.ERROR });
+  }
+}
+
+/* The person's answer to a forwarded request: a fixed code, never free text. */
+export function recordPersonAnswer(span: Span, answer: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", spent: number): void {
+  span.setAttribute("burgee.person.answer", answer);
+  span.setAttribute("burgee.budget.spent", spent);
+  if (answer === "reject" || answer === "cancelled" || answer === "error") {
+    span.setAttribute("error.type", answer === "reject" ? "person_rejected" : answer === "cancelled" ? "person_cancelled" : "client_error");
+  }
+}
+
+/* Child span for a remote score: an MCP client call, named per the MCP conventions "{method} {tool}". */
+export function startRemoteSpan(host: string): Span {
+  const span = tracer().startSpan("tools/call score_action", { kind: SpanKind.CLIENT });
+  span.setAttribute("mcp.method.name", "tools/call");
+  span.setAttribute("gen_ai.tool.name", "score_action");
+  span.setAttribute("gen_ai.operation.name", "execute_tool");
+  span.setAttribute("server.address", host);
+  return span;
+}

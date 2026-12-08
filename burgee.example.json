@@ -1,0 +1,7 @@
+{
+  "budget": { "cap": 100, "points": { "1": 1, "2": 10 } },
+  "whenNoPerson": "deny",
+  "allowAlways": "downgrade",
+  "routineCommands": [],
+  "scoring": { "mode": "local", "url": "https://mcp.johndfowler.com/mcp", "timeoutMs": 3000 }
+}
