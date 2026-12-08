@@ -39,7 +39,8 @@ const PROMPT = [
 ].join(" ");
 
 mkdirSync("demo/live", { recursive: true });
-const base = join("demo/live", model.replace(/\//g, "_"));
+const base = join(process.cwd(), "demo/live", model.replace(/\//g, "_"));
+const shown = (f) => f.replace(process.cwd() + "/", "");
 const child = spawn(process.execPath, [new URL("../dist/cli.js", import.meta.url).pathname, "--trace-file", `${base}.spans.jsonl`, "--", FX, "acp", "--ask", "--provider", "gateway", "--model", model], {
   cwd: ws,
   env: { ...process.env, FX_MAX_AGENT_STEPS: "12", FX_AUTO_UPGRADE: "0", FX_SOUND: "0" },
@@ -71,4 +72,4 @@ if (s.error) throw new Error(JSON.stringify(s.error));
 const p = await request(3, "session/prompt", { sessionId: s.result.sessionId, prompt: [{ type: "text", text: PROMPT }] });
 console.error(`\nstopReason: ${p.result?.stopReason ?? JSON.stringify(p.error)}`);
 await writer.close(); child.kill(); log.end();
-console.error(`wrote ${base}.jsonl and ${base}.spans.jsonl`);
+console.error(`wrote ${shown(base)}.jsonl and ${shown(base)}.spans.jsonl`);

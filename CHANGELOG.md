@@ -2,6 +2,17 @@
 
 All notable changes to burgee. Dates are UTC.
 
+## Unreleased
+
+### Added
+
+- Live demo results in the README: three recorded fx sessions on Vercel Token Pass featured models (`demo/live/`, `demo/burgee-live-glm-5.3.cast`, `demo/burgee-live-glm-5.3.png`).
+- Prior art: Authrizd on binding approval to the exact effect.
+
+### Fixed
+
+- `scripts/live-demo.mjs` wrote the spans file inside the throwaway folder instead of `demo/live/`.
+
 ## 0.1.0 (2026-12-08)
 
 First release.
