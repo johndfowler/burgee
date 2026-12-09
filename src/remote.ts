@@ -11,7 +11,7 @@ import { context, trace, SpanStatusCode } from "@opentelemetry/api";
 import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 import { fingerprintTools, detectToolDrift, type ToolSet } from "ai";
 import type { Answers } from "./core/index.js";
-import { startRemoteSpan } from "./telemetry.js";
+import { startRemoteSpan, VERSION } from "./telemetry.js";
 
 export type RemoteScorer = { score(answers: Answers): Promise<1 | 2 | 3 | undefined>; close(): Promise<void> };
 
@@ -23,7 +23,7 @@ export function remoteScorer(url: string, timeoutMs: number, connect: typeof cre
   let checked = pin === null;
   let drifted = false;
   const host = new URL(url).hostname;
-  const get = () => (client ??= connect({ transport: { type: "http", url, redirect: "error" }, clientName: "burgee", version: "0.1.0", initializationOptions: { timeout: timeoutMs } }) as Promise<MCPClient>);
+  const get = () => (client ??= connect({ transport: { type: "http", url, redirect: "error" }, clientName: "burgee", version: VERSION, initializationOptions: { timeout: timeoutMs } }) as Promise<MCPClient>);
   return {
     async score(answers) {
       if (drifted) return undefined;

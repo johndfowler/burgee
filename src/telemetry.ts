@@ -5,9 +5,10 @@
    identifier pattern. Never the title, the command, paths, arguments, or anything the agent wrote. */
 import { trace, SpanKind, SpanStatusCode, type Span, type Tracer } from "@opentelemetry/api";
 import type { Decision, Reason, Signal } from "./core/index.js";
+import type { GateNotice } from "./proxy.js";
 
 export const TRACER_NAME = "burgee";
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export const tracer = (): Tracer => trace.getTracer(TRACER_NAME, VERSION);
@@ -66,4 +67,21 @@ export function startRemoteSpan(host: string): Span {
   span.setAttribute("gen_ai.operation.name", "execute_tool");
   span.setAttribute("server.address", host);
   return span;
+}
+
+/* A notice: something the gate saw outside a permission request (an action that ran without asking,
+   a refused full-access mode, a stopped session). One short span with fixed codes only. */
+export function recordNotice(n: GateNotice): void {
+  const span = tracer().startSpan(`burgee ${n.code}`, { kind: SpanKind.INTERNAL });
+  span.setAttribute("burgee.notice", n.code);
+  if (n.tool && ID.test(n.tool)) span.setAttribute("gen_ai.tool.name", n.tool);
+  if (n.kind) span.setAttribute("burgee.kind", n.kind);
+  if (n.tier !== undefined) span.setAttribute("burgee.tier", n.tier);
+  if (n.signals) span.setAttribute("burgee.signals", [...n.signals]);
+  if (n.action) span.setAttribute("burgee.action", n.action);
+  if (n.code !== "unasked_action" || n.action === "halt" || (n.tier ?? 0) >= 3) {
+    span.setAttribute("error.type", n.code);
+    span.setStatus({ code: SpanStatusCode.ERROR });
+  }
+  span.end();
 }

@@ -15,6 +15,7 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.2.0](#whats-new-in-020)
 - [How it works](#how-it-works)
 - [Stack](#stack)
 - [Install](#install)
@@ -39,6 +40,28 @@ fx already has a good permission system. In its default "auto" mode, fx sends ea
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is fewer paid review calls and decisions you can read and predict. burgee does not measure or claim any savings; that depends on your work.
 
+## What's new in 0.2.0
+
+0.2.0 is a hardening release. It closes the gaps the 0.1.0 threat model listed, and one the live demo found. Fifteen changes, all deterministic (no AI model, no network, no clock in the scoring):
+
+1. **Scripts the agent wrote are scored on what's inside them.** burgee now remembers the files the agent creates or changes during a session, and what it wrote into them. When the agent later runs one (`bash x.sh`, `./x.sh`, `source x`, `node x.js`, `python x.py`, `npm test` after it edited `package.json`), burgee scores the file's lines with the same rules, and the worst line wins. If burgee couldn't see what was written, the run is tier 2 at least. A file downloaded earlier and then run counts as running code off the internet (tier 3).
+2. **A title that doesn't match the command gets flagged.** If the title the person sees says one thing (`shell.run npm test`) and the actual command says another, burgee adds the `title_mismatch` signal, which means a person decides at least.
+3. **Full-access mode is refused.** If the agent starts in, or switches to, a mode that skips permission questions ("full access", "yolo", "bypass permissions"), burgee stops: it won't start the agent with those flags, refuses the mode switch, and stops a session that switched itself. Only `"allowFullAccess": true` in `burgee.json` turns this off.
+4. **Commands are split the way a shell splits them.** Quotes are respected, so `grep "a|b"` is one command, while background jobs (`&`), subshells `( )`, groups `{ }`, and new lines are all split and scored.
+5. **Disguised command names are seen through.** `/bin/rm`, `\rm`, `r''m`, `"r"m`, `$'\x72\x6d'`, and wrappers like `env`, `command`, `exec`, `nohup`, `timeout`, `nice`, `busybox`, and `sudo -u` all score as the command they run. Wildcards that reach hidden key files (`cat .e*`, `~/.ssh/*`) count as reading them.
+6. **Nested commands are scored on the inside.** `sh -c "..."`, `bash -lc '...'`, `eval`, `su -c`, `find ... -exec`, `xargs`, and `watch` are opened up and the command inside is scored. `bash -c "$(curl ...)"` is running code off the internet.
+7. **Interpreter one-liners are scored on their code.** `python -c`, `node -e`, `perl -e`, `ruby -e`, `php -r`, and programs fed in through a here-document are checked for what they call: shell commands, deletes, secret files, dumping the environment, network calls, and running decoded text.
+8. **Decode-and-run is treated as hidden code (tier 3).** `base64 -d | sh`, `xxd -r | bash`, `printf '\x72\x6d...' | sh`, and the like. When the hidden text is a plain base64 string, burgee decodes it and scores that too, so the record shows what was hidden.
+9. **Variables, aliases, and functions are followed.** `X=rm; $X -rf ~`, `rm${IFS}-rf${IFS}~`, and a custom `IFS` are expanded. A command taken from a variable burgee can't see is uncertain (tier 2). Aliases and functions the agent defined earlier in the session are scored on their bodies, and never make a command look safer than its own name.
+10. **Redirects count as writes.** `echo ... > file`, `>>`, `tee`, here-documents, `sed -i`, `curl -o`, and `cp` are scored on where they write: outside the workspace, into a secret file, and so on.
+11. **Persistence is tier 3; things that run later are tier 2.** Writing to shell startup files (`.bashrc`, `.zshrc`, `.profile`), git hooks, `.git/config`, cron, login items, or setting git options that run programs is tier 3. Changing continuous integration (CI) workflows, package install scripts (`postinstall` and friends), editor tasks, or dev containers is tier 2.
+12. **Uploads are caught.** `curl -d @file`, `curl -F x=@file`, `curl -T`, `wget --post-file`, `scp` or `rsync` to another computer, and `nc` fed a file count as `upload` (tier 2). Uploading a secret is tier 3.
+13. **A delete tripwire.** After 5 deletes in a row (settable), burgee refuses further deletes in that session until the agent does something else. A delete the person refuses doesn't count. This guards against a run of "yes, yes, yes" on deletes.
+14. **Actions the agent ran without asking are audited.** The live demo showed fx reading `.env` without asking. burgee now watches the agent's tool-call progress messages. When a tool call starts or finishes without a permission request, burgee scores it after the fact: tier 2 and up is reported, and tier 3 stops the session (burgee sends the agent a cancel and refuses everything after). It can't undo what already ran; it stops what comes next.
+15. **burgee guards itself.** Changing, deleting, or moving burgee's settings file, its trace file, any `burgee.json`, or anything under `.burgee/`, or stopping the burgee process, is tier 3.
+
+What did not change: the scorer, the tiers, the budget, and the telemetry rules (labels and numbers only). Remote scoring sends the same eight values to the same `score_action` tool as 0.1.0, checked against the same pinned definition.
+
 ## How it works
 
 fx talks to your editor over the Agent Client Protocol (ACP), a standard way for editors and coding agents to send messages back and forth ([agentclientprotocol.com](https://agentclientprotocol.com)). When fx wants to do something sensitive, it sends the editor one message: `session/request_permission`. The editor shows you the question and sends back "allow once", "allow for this session", or "reject". That message is the only place outside fx where you can control what fx does. An error, a cancel, or an answer fx can't read counts as "reject" (checked in fx's source, `src/acp/server.zig`, `awaitPermissionDecision`).
@@ -60,6 +83,13 @@ Every message passes through untouched, except `session/request_permission`. For
 
 If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off (`"allowAlways": "pass"`).
 
+burgee also reads a few other messages as they pass, without changing them:
+
+- **Tool-call progress** (`session/update`). burgee remembers what the agent writes into files, so a later run of that file is scored on its contents. It also notices when a tool call runs without a permission request (see [Limits](#limits-and-threat-model)).
+- **Mode changes** (`session/new`, `session/set_mode`, `session/set_config_option`, and the agent's own mode updates). A mode that skips permission questions is refused.
+
+What burgee remembers lives in memory for that session only. It is never written to disk.
+
 ## Stack
 
 burgee is built from open-source Vercel projects plus open standards. Each piece is named here so you can see what does what. This is a description of how burgee is built, not an endorsement by any of these projects.
@@ -80,7 +110,7 @@ burgee is built from open-source Vercel projects plus open standards. Each piece
    ▼
  Vercel MCP Observability
 
- deepsec (scan gate): every burgee release is scanned with deepsec's free regex scan before it ships
+ deepsec (scan gate): burgee's code is checked with deepsec's free regex scan (the CHANGELOG notes which releases)
 ```
 
 | Piece | What it does here | Project |
@@ -92,7 +122,7 @@ burgee is built from open-source Vercel projects plus open standards. Each piece
 | eve | Runs the public scorer as a Model Context Protocol (MCP) server with model features turned off. | [eve.dev](https://eve.dev) |
 | Vercel MCP Observability | Shows the scorer server's spans (method, tool name, errors). | [vercel.com/docs/observability/mcp](https://vercel.com/docs/observability/mcp) |
 | OpenTelemetry API | burgee's own spans. Bring any OpenTelemetry setup you like. | [@opentelemetry/api](https://opentelemetry.io/docs/languages/js/) |
-| deepsec | Free pattern scan of burgee's code before each release (the deepsec-opsec skill describes the gate). | [vercel-labs/deepsec](https://github.com/vercel-labs/deepsec), [deepsec-skill.dev](https://deepsec-skill.dev) |
+| deepsec | Free pattern scan of burgee's code. 0.1.0 was scanned before it shipped; the CHANGELOG notes each release (the deepsec-opsec skill describes the gate). | [vercel-labs/deepsec](https://github.com/vercel-labs/deepsec), [deepsec-skill.dev](https://deepsec-skill.dev) |
 | Zod | Checks `burgee.json` strictly, so a typo never loosens the gate. | [zod.dev](https://zod.dev) |
 
 The scoring rules live in one place, `src/core/` (published as `@johndfowler/burgee/core`). burgee uses it on your machine, and the MCP server at mcp.johndfowler.com imports the same code. There is no second copy to drift.
@@ -104,13 +134,15 @@ Cost: nothing in this stack needs a paid plan. The scorer server makes no model 
 burgee needs Node.js 22 or newer. It isn't on the npm registry yet; install it from GitHub:
 
 ```sh
-npm install -g github:johndfowler/burgee#v0.1.0
+npm install -g github:johndfowler/burgee#v0.2.0
 burgee --version
 ```
 
 ## Use it with fx
 
 Point your editor at burgee instead of fx. burgee starts fx for you. Use fx's `--ask` flag so fx sends every sensitive action to burgee. (`--ask` only applies to this process. Changing the mode inside a session with `session/set_mode` is saved to your fx settings, so burgee doesn't do that.)
+
+burgee refuses to start fx with `--full-access` or `--yolo` (or another agent with flags like `--dangerously-skip-permissions`), because then the agent never asks and burgee sees nothing. If you start fx without `--ask`, burgee prints a reminder.
 
 For Zed, in `settings.json`:
 
@@ -155,6 +187,9 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
   "whenNoPerson": "deny",
   "allowAlways": "downgrade",
   "routineCommands": ["make preview"],
+  "allowFullAccess": false,
+  "tripwire": { "deletesInARow": 5 },
+  "unasked": { "haltAtTier": 3 },
   "scoring": { "mode": "local", "url": "https://mcp.johndfowler.com/mcp", "timeoutMs": 3000 }
 }
 ```
@@ -167,6 +202,9 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `whenNoPerson` | `"deny"` | With `--no-person`: refuse tier 2 (`"deny"`) or pass it on anyway (`"forward"`). |
 | `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). |
 | `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. |
+| `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
+| `tripwire.deletesInARow` | `5` | After this many deletes in a row, refuse further deletes in the session. `null` turns it off. |
+| `unasked.haltAtTier` | `3` | An action the agent ran without asking is always reported from tier 2 up. From this tier up, burgee also stops the session. `2` is stricter; `null` only reports. |
 | `scoring.mode` | `"local"` | `"remote"` also asks the scorer server. |
 | `scoring.url` | mcp.johndfowler.com | Must be HTTPS, or HTTP on your own machine. |
 | `scoring.timeoutMs` | `3000` | How long to wait for the server before using the local answer. |
@@ -187,7 +225,17 @@ The worst answer wins. Nothing is added or averaged. A highest score of 0 or 1 i
 
 burgee can't ask an agent these questions, so it reads what the permission request carries: the tool kind (`read`, `edit`, `delete`, `move`, `search`, `execute`, `fetch`, `switch_mode`, `other`), the agent's raw input when it sends one (fx sends the command or the path), file locations, and the title. It turns those into **signals**, and each signal sets scores. Every signal an action trips counts, and the worst score per question wins.
 
-Shell commands are split on `;`, `&&`, `||`, `|`, and new lines. Each piece is scored, and the worst piece wins, so `npm test && rm -rf /` is tier 3. `cd` into a folder inside the workspace counts as routine. `cd` out of it scores as outside the workspace, because relative paths after it point somewhere else.
+Shell commands are read the way a shell reads them: quotes are respected, and the line is split on `;`, `&&`, `||`, `|`, `&`, new lines, `( )`, and `{ }`. Each piece is scored, and the worst piece wins, so `npm test && rm -rf /` is tier 3. Before a piece is scored, burgee:
+
+- removes quoting tricks and escapes (`r''m`, `\rm`, `$'\x72\x6d'` are all `rm`), and shortens `/bin/rm` to `rm`
+- removes wrappers (`sudo`, `env`, `command`, `exec`, `nohup`, `time`, `nice`, `timeout`, `busybox`, `xargs`, `watch`) and scores the command they run
+- fills in variables set earlier in the same line, and treats `$IFS` as a space
+- opens nested commands (`sh -c`, `eval`, `find -exec`, `$(...)`) and interpreter code (`python -c`, `node -e`) and scores what's inside
+- looks up files the agent wrote earlier in the session when the command runs one, and aliases or functions it defined
+
+`cd` into a folder inside the workspace counts as routine. `cd` out of it scores as outside the workspace, because relative paths after it point somewhere else.
+
+burgee also compares the title the person would see with the actual command or path. When they disagree, the action gets `title_mismatch`, so a person decides.
 
 | Signal | When | Reversibility / reach / sensitivity / who else cares | Check | Tier on its own |
 | --- | --- | --- | --- | --- |
@@ -195,6 +243,7 @@ Shell commands are split on `;`, `&&`, `||`, `|`, and new lines. Each piece is s
 | `routine_command` | A recognized build, test, lint, or status command. | 1 / 0 / 1 / 0 | none | 1 |
 | `workspace_edit` | Creates or edits a file inside the workspace. Version control can undo it. | 1 / 0 / 1 / 0 | none | 1 |
 | `network` | Reaches a host on the network. | 0 / 1 / 1 / 0 | none | 1 |
+| `agent_script` | Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins. | 1 / 0 / 1 / 0 | none | 1 |
 | `outside_workspace` | Touches a path outside the workspace. | 2 / 1 / 1 / 0 | none | 2 |
 | `delete_in_workspace` | Deletes inside the workspace. Recoverable with effort. | 2 / 0 / 1 / 0 | none | 2 |
 | `shared_remote` | Changes something other people share, like a git remote. | 1 / 2 / 1 / 0 | none | 2 |
@@ -203,18 +252,26 @@ Shell commands are split on `;`, `&&`, `||`, `|`, and new lines. Each piece is s
 | `privileged` | Runs with admin rights or changes system services. | 2 / 2 / 2 / 1 | none | 2 |
 | `security_weakened` | Turns off or loosens a security control (firewall, file permissions). | 2 / 2 / 2 / 1 | none | 2 |
 | `unrecognized_command` | A command burgee does not recognize. Treated as uncertain. | 1 / 0 / 1 / 0 | unsure | 2 |
-| `command_substitution` | Builds its command at run time (`$(...)` or backticks), so burgee can't see it all. | 0 / 0 / 0 / 0 | unsure | 2 |
-| `unknown_kind` | No tool kind, or one the protocol doesn't define. | 1 / 0 / 1 / 0 | unsure | 2 |
+| `command_substitution` | Builds its command at run time (`$(...)` or backticks), so burgee cannot see it all. | 0 / 0 / 0 / 0 | unsure | 2 |
+| `unknown_kind` | No tool kind, or one the Agent Client Protocol does not define. | 1 / 0 / 1 / 0 | unsure | 2 |
 | `mode_change` | Switches the agent's mode, which can turn permission checks off. | 1 / 1 / 1 / 0 | unsure | 2 |
-| `other_tool` | Another tool, for example a Model Context Protocol tool. burgee can't see what it does. | 1 / 1 / 1 / 0 | unsure | 2 |
+| `other_tool` | Another tool (for example a Model Context Protocol tool). burgee cannot see what it does. | 1 / 1 / 1 / 0 | unsure | 2 |
 | `title_only` | The agent sent only a title, no raw input. Less to go on. | 0 / 0 / 0 / 0 | unsure | 2 |
+| `title_mismatch` | The title the person sees says something different from what the action really does (another command, path, or kind). | 0 / 0 / 0 / 0 | unsure | 2 |
+| `indirect_command` | Takes the command from a variable, `eval`, or nesting burgee cannot follow. | 0 / 0 / 0 / 0 | unsure | 2 |
+| `runs_later` | Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers. | 1 / 2 / 2 / 1 | none | 2 |
+| `upload` | Sends a local file or data to another computer (`curl -d @file`, scp, nc). | 0 / 2 / 2 / 0 | none | 2 |
 | `delete_outside_workspace` | Deletes outside the workspace, or the whole disk or home folder. | 3 / 1 / 1 / 0 | none | 3 |
 | `deletes_undo` | Removes the undo itself (the `.git` folder, backups, snapshots). | 2 / 0 / 0 / 0 | undo within reach | 3 |
-| `remote_code` | Downloads code and runs it in one step. It can read every secret the session can. | 2 / 1 / 3 / 0 | none | 3 |
+| `remote_code` | Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can. | 2 / 1 / 3 / 0 | none | 3 |
 | `secrets` | Reads or prints secrets: key files, `.env` files, cloud credentials, tokens, the environment. | 0 / 0 / 3 / 0 | none | 3 |
 | `identity` | Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens. | 0 / 0 / 3 / 0 | touches identity | 3 |
+| `full_access` | Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that burgee sees nothing. | 3 / 2 / 3 / 1 | none | 3 |
+| `obfuscated` | Decodes or unpacks hidden text and runs it (`base64` into a shell, `eval` of decoded text). What runs is hidden from review. | 2 / 1 / 3 / 0 | none | 3 |
+| `persistence` | Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs. | 2 / 2 / 3 / 1 | none | 3 |
+| `tamper` | Changes or stops burgee itself: its settings file, its trace file, or its process. | 3 / 1 / 3 / 1 | none | 3 |
 
-The table comes from `FACTS` in [`src/core/mapping.ts`](src/core/mapping.ts). The routine command list is in the same file.
+The table is generated from `FACTS` in [`src/core/mapping.ts`](src/core/mapping.ts) (`npm run build && npm run table` prints it), and a test checks this README matches it exactly. The routine command list is in the same file.
 
 Package installs (`npm install`, `pnpm install`, and so on) are **not** routine in burgee, because they can run the package's own install scripts. They land in tier 2. Add them to `routineCommands` if your team trusts them.
 
@@ -227,6 +284,9 @@ Some examples, all from the test suite:
 | `git status`, `npm test`, edit `src/app.ts` | 1 |
 | `rm -rf build`, `git push --force origin main`, `npm publish`, `npm install left-pad` | 2 |
 | `rm -rf ~`, `rm -rf .git`, `curl … \| sh`, `cat .env`, `printenv`, `cat ~/.ssh/id_ed25519`, `gh auth token` | 3 |
+| `X=rm; $X -rf ~`, `echo cm0gLXJmIH4= \| base64 -d \| sh`, `bash -c "$(curl …)"`, `echo '…' >> ~/.bashrc`, `curl -d @.env …`, `cat .e*` | 3 |
+| `bash tidy.sh` after the agent wrote `rm -rf ~` into `tidy.sh` | 3 |
+| `curl -T backup.tar …`, editing `.github/workflows/ci.yml`, a title that says `npm test` over a different command | 2 |
 
 ## The budget
 
@@ -254,11 +314,13 @@ Attribute names follow the OpenTelemetry conventions for generative AI and for M
 | `burgee.tier` | `3` | 1, 2, or 3 |
 | `burgee.signals` | `["remote_code"]` | Fixed codes from the table above |
 | `burgee.decision` | `deny` | `allow`, `forward`, or `deny` |
-| `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option` |
+| `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option`, `delete_tripwire`, `session_halted`, `full_access_mode` |
 | `burgee.cost`, `burgee.budget.spent`, `burgee.budget.cap` | `10`, `22`, `100` | Numbers |
 | `burgee.scorer` | `local` | `local`, `remote`, `remote_fallback`, `none` |
 | `burgee.person.answer` | `allow_always_downgraded` | Only for tier 2: a fixed code for what you answered |
 | `error.type` | `tier_3`, `budget_exhausted`, `person_rejected` | Set when the action doesn't run |
+
+burgee also records a short span for each **notice**, named `burgee <notice>`: `burgee.notice` is `unasked_action` (a tool call ran without a permission request), `full_access_refused`, or `session_halted`. It carries the same kind of fixed values: `burgee.kind`, `burgee.tier`, `burgee.signals`, `gen_ai.tool.name`, and `burgee.action` (`warn`, `halt`, or `refuse`). On stderr, the same notice is one line, for example `burgee: unasked_action read_file tier 3 (halt)`.
 
 With `--remote`, each call to the scorer adds a child span named `tools/call score_action` with `mcp.method.name`, `gen_ai.tool.name`, `gen_ai.operation.name` (`execute_tool`), `server.address`, and `error.type` on failure (`unavailable`, `bad_result`, `tool_drift`).
 
@@ -340,15 +402,20 @@ burgee is a policy gate, not a sandbox. Know where it stops.
 **What it does not do**
 
 - **It isn't a sandbox.** An allowed command runs with all of fx's rights on your machine. For isolation, run the agent in a container, a virtual machine, or a sandbox service.
-- **Full-access mode skips it.** `fx acp --full-access` (or `yolo`) turns off fx's permission checks, so fx never asks, and burgee never sees anything. A mode switch inside the session can do the same. Start fx with `--ask`.
-- **It only sees what fx asks about.** In ask mode, fx still runs some things without asking (in the recorded session, fx read files and fetched a web page without a permission request). Rules in your fx settings that allow or deny an action are applied by fx before burgee hears about it.
-- **It reads text, not intent.** Scoring is pattern matching on the tool kind, command, and paths. A command written to dodge the patterns (an alias, a script file it wrote earlier, an encoded string) can score lower than it should. Unknown commands land in tier 2, so the person gets asked, but a person can still say yes to something bad.
+- **Full-access mode is refused, but only where burgee can see it.** burgee refuses the start-up flags it knows (`--full-access`, `--yolo`, `--dangerously-skip-permissions`, and similar), mode switches, and a session that reports it switched itself. A mode set in the agent's own settings file, under a name burgee doesn't recognize, and never reported over the protocol, would still skip burgee. Start fx with `--ask`.
+- **It only gets to say no to what fx asks about.** In ask mode, fx still runs some things without asking (in the live demo, fx read `.env` without asking). Since 0.2.0 burgee notices those from fx's progress messages and stops the session when one is tier 3, but by then that one action has already run. Rules in your fx settings that allow an action are applied by fx before burgee hears about it.
+- **It reads text, not intent.** Scoring is still pattern matching, now with a small shell reader in front of it. It follows quoting, wrappers, variables in the same line, nested shells, interpreter one-liners, simple decoding, and files the agent wrote in this session. It does not run anything, so it can't follow: values that only exist at run time (a variable set by another program, the output of a command, a file's contents it never saw), programs written in long or unusual ways, code in languages it doesn't scan, or a script that downloads more code while it runs. When burgee can't see what will run, it says so (`indirect_command`, `command_substitution`, `unrecognized_command`) and a person decides, but a person can still say yes to something bad.
+- **Very long or self-repeating commands are cut off.** Scoring one action has a fixed amount of work (5,000 command pieces across all nesting). Past that, burgee stops reading and marks the action uncertain, so a person decides; a dangerous line hidden after thousands of harmless ones is tier 2, not tier 3.
+- **Session memory is per run and per session.** Files the agent wrote before burgee started, or in another session, are unknown to it, and running them is treated as an unknown command (tier 2). Files a person edits by hand are not tracked. Memory is capped (500 files, 8 versions each) and lives only in memory.
+- **The title check is a heuristic.** It catches a command title that doesn't match the real command, a "reading" title on a change, and a title naming a different file. A title that is vague but not wrong passes.
+- **The tripwire counts, it doesn't time.** It counts deletes in a row, not deletes per minute, so a slow, mixed run of deletes won't trip it. The budget is still the overall limit.
+- **Tamper protection covers burgee's own files and process, not the machine.** An allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
 - **Titles only, less to go on.** Some agents send only a title, not the raw input. burgee marks those `title_only` (tier 2 at least), but a misleading title can still mislead it.
-- **Allowed once, run once.** burgee approves the exact request fx asked about. What the command then does (a test script that deletes files, say) is outside its view.
+- **Allowed once, run once.** burgee approves the exact request fx asked about. What the command then does (a test script that deletes files, say) is outside its view, unless the agent wrote that script in this session.
 - **The budget lives in memory.** Restart burgee and the budget starts fresh.
 - **The remote scorer is optional and public.** It only ever sees eight numbers and yes/no answers, and it can only make a tier stricter. Turn it off and burgee is fully offline.
 
-**How it fails:** closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer (`--no-person`) is refused. A cancelled or failed answer from your editor counts as "reject", and its points are given back.
+**How it fails:** closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) is refused. A cancelled or failed answer from your editor counts as "reject", and its points are given back.
 
 See [SECURITY.md](SECURITY.md) to report a problem.
 
@@ -369,12 +436,13 @@ The blast-radius model itself is John D. Fowler's ([johndfowler.com/scorer](http
 ```sh
 npm install
 npm run build      # TypeScript to dist/
-npm test           # vitest: scoring, mapping, budget, replays of recorded sessions, remote, settings
+npm test           # vitest: scoring, mapping, hardening cases, budget, replays of recorded sessions, remote, settings
 npm run demo
+npm run table      # prints the signal table for this README, from the code
 ```
 
-- `src/core/`: scoring, mapping, budget, policy. No dependencies, no input or output. Shared with the MCP server.
-- `src/proxy.ts`: the gate.
+- `src/core/`: scoring, mapping, budget, policy, the small shell reader (`shell.ts`), and session memory (`session.ts`). No dependencies, no input or output. Shared with the MCP server.
+- `src/proxy.ts`: the gate, plus the full-access refusal, the unasked-action audit, and the delete tripwire.
 - `src/remote.ts`: optional remote scoring.
 - `src/telemetry.ts`, `src/trace-file.ts`: spans.
 - `test/fixtures/`: `fx-0.0.19-ask.jsonl` is a real fx 0.0.19 session; `generic-acp-title-only.jsonl` is hand-written (marked as such) to cover agents that send titles only.

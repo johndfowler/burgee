@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { loadConfig } from "./config.js";
+import { loadConfig, skipsPermissions } from "./config.js";
 import { runGate } from "./proxy.js";
 import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
@@ -53,6 +53,18 @@ const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" :
 let config;
 try { config = loadConfig(configPath); } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
 if (values.remote) config.scoring.mode = "remote";
+
+/* Fail closed: an agent started with its permission questions turned off never asks burgee anything. */
+const skip = skipsPermissions(agentCmd.slice(1));
+if (skip && !config.allowFullAccess) {
+  process.stderr.write(`burgee: refusing to start: "${skip}" turns off the agent's permission questions, so burgee would see nothing.\n` +
+    `burgee: start the agent in ask mode instead (for fx: fx acp --ask). To allow it anyway, set "allowFullAccess": true in burgee.json.\n`);
+  process.exit(2);
+}
+if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !values.quiet)
+  process.stderr.write("burgee: note: fx without --ask runs in its default mode and may not ask burgee about every action. Use fx acp --ask.\n");
+const { resolve } = await import("node:path");
+const protectedPaths = [configPath, values["trace-file"]].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
@@ -70,6 +82,9 @@ await runGate(client, agent, {
   personAvailable: !values["no-person"],
   remote,
   cwd: process.cwd(),
+  protectedPaths,
+  onNotice: values.quiet ? undefined : (n) =>
+    process.stderr.write(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}\n`),
   onDecision: values.quiet ? undefined : (e) =>
     process.stderr.write(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason}) budget ${e.spent}/${e.cap}\n`),
 });

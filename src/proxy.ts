@@ -5,14 +5,20 @@
      - tier 2, within budget  -> forwards it to the client, so a person decides
      - tier 3, or over budget -> answers "reject" itself
    Framing uses the ACP TypeScript SDK's ndJsonStream; message shapes are the SDK's types.
-   Everything the gate does not understand passes through untouched, so ACP extensions keep working. */
+   Everything the gate does not understand passes through untouched, so ACP extensions keep working.
+   0.2.0 adds four guards around that seam:
+     - session memory: files the agent wrote and aliases it defined, so running them later is scored on their contents
+     - full-access refusal: a session that starts in, or switches to, a mode that skips permission questions is stopped
+     - unasked-action audit: a tool call that runs without a permission request is scored after the fact; risky ones are
+       reported, and the riskiest stop the session
+     - a delete tripwire: too many deletes in a row and further deletes are refused */
 import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { decide, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type Reason } from "./core/index.js";
+import { decide, emptySession, isDelete, isFullAccessMode, learnToolCall, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, policyOf, type GateConfig } from "./config.js";
-import { recordDecision, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
+import { recordDecision, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
@@ -25,6 +31,7 @@ const PermissionParams = z.looseObject({
     name: z.string().nullish(),
     rawInput: z.unknown().optional(),
     locations: z.array(z.looseObject({ path: z.unknown().optional() })).nullish(),
+    content: z.array(z.unknown()).nullish(),
   }),
   options: z.array(z.looseObject({ optionId: z.string(), kind: z.string(), name: z.string().optional() })).min(1),
 });
@@ -40,6 +47,18 @@ export type GateEvent = {
   cap: number;
 };
 
+/* Something the gate noticed outside a permission request. Fixed codes only. */
+export type GateNotice = {
+  sessionId: string;
+  code: "unasked_action" | "full_access_refused" | "session_halted";
+  tool?: string;
+  kind?: string;
+  tier?: 1 | 2 | 3;
+  signals?: Signal[];
+  /* For unasked_action: "warn" (reported) or "halt" (the session was stopped). */
+  action?: "warn" | "halt" | "refuse";
+};
+
 export type GateOptions = {
   config: GateConfig;
   /* Is there a person on the client side who can answer? false in CI. */
@@ -49,9 +68,29 @@ export type GateOptions = {
   cwd?: string;
   /* Called for every decision (the CLI prints a one-line summary to stderr). */
   onDecision?: (e: GateEvent) => void;
+  /* Called for every notice: an action that ran without asking, a refused full-access mode, a stopped session. */
+  onNotice?: (n: GateNotice) => void;
+  /* Paths burgee guards for itself (its settings file, its trace file). Any change to them is tier 3. */
+  protectedPaths?: readonly string[];
 };
 
-type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan> };
+/* Everything the gate keeps for one session. In memory only. */
+type SessionState = {
+  budget: BudgetState;
+  memory: SessionView;
+  /* Tool calls the agent asked about, and the latest facts seen for each tool call. */
+  asked: Set<string>;
+  audited: Set<string>;
+  seen: Map<string, ToolCallFacts>;
+  deletesInARow: number;
+  /* Set once the session is stopped. Every later request is refused with this reason. */
+  halted?: Reason;
+  /* Mode ids and config values that turn permission questions off, as the agent described them. */
+  fullAccessIds: Set<string>;
+};
+const MAX_SEEN = 2000;
+
+type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean };
 const key = (id: unknown) => JSON.stringify(id);
 const isRequest = (m: AnyMessage): m is AnyMessage & { method: string; id: string | number; params?: unknown } =>
   "method" in m && "id" in m && m.id !== undefined && m.id !== null;
@@ -66,12 +105,82 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const personAvailable = opts.personAvailable ?? true;
   const toClient = client.writable.getWriter();
   const toAgent = agent.writable.getWriter();
-  const budgets = new Map<string, BudgetState>();
+  const sessions = new Map<string, SessionState>();
   const cwds = new Map<string, string>();
-  const pendingNew = new Map<string, string>(); /* client request id -> cwd, for session/new */
+  const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string }>(); /* client request id -> session/new, load, resume */
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
+  const protectedPaths = opts.protectedPaths ?? [];
+  const haltAt = cfg.unasked.haltAtTier;
 
-  const stateOf = (s: string) => budgets.get(s) ?? newBudget();
+  const sessionOf = (id: string): SessionState => {
+    let s = sessions.get(id);
+    if (!s) { s = { budget: newBudget(), memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set() }; sessions.set(id, s); }
+    return s;
+  };
+  const stateOf = (s: string) => sessionOf(s).budget;
+  const setBudget = (s: string, b: BudgetState) => { sessionOf(s).budget = b; };
+  const notice = (n: GateNotice) => { recordNotice(n); opts.onNotice?.(n); };
+
+  /* Stops a session: tells the agent to cancel its current turn, and refuses everything after. */
+  async function halt(sessionId: string, reason: Reason): Promise<void> {
+    const st = sessionOf(sessionId);
+    if (st.halted) return;
+    st.halted = reason;
+    await toAgent.write({ jsonrpc: "2.0", method: AGENT_METHODS.session_cancel, params: { sessionId } } as AnyMessage);
+    notice({ sessionId, code: "session_halted" });
+  }
+
+  /* Mode ids, names, and fx metadata that mean "no permission questions". */
+  function learnModes(st: SessionState, result: unknown): boolean {
+    if (cfg.allowFullAccess) return false;
+    const r = (result ?? {}) as { modes?: { currentModeId?: unknown; availableModes?: unknown }; configOptions?: unknown };
+    const avail = Array.isArray(r.modes?.availableModes) ? r.modes!.availableModes as Array<Record<string, unknown>> : [];
+    for (const m of avail) if (typeof m.id === "string" && (isFullAccessMode(m.id) || isFullAccessMode(m.name))) st.fullAccessIds.add(m.id);
+    let on = typeof r.modes?.currentModeId === "string" && (st.fullAccessIds.has(r.modes.currentModeId) || isFullAccessMode(r.modes.currentModeId));
+    for (const o of Array.isArray(r.configOptions) ? r.configOptions as Array<Record<string, unknown>> : []) {
+      if (o.category !== "mode" && o.id !== "mode") continue;
+      for (const v of Array.isArray(o.options) ? o.options as Array<Record<string, unknown>> : []) {
+        const meta = (v._meta as { fx?: { permissionMode?: unknown } } | undefined)?.fx?.permissionMode;
+        if (typeof v.value === "string" && (isFullAccessMode(v.value) || isFullAccessMode(v.name) || meta === "yolo" || isFullAccessMode(meta))) st.fullAccessIds.add(v.value);
+      }
+      if (typeof o.currentValue === "string" && (st.fullAccessIds.has(o.currentValue) || isFullAccessMode(o.currentValue))) on = true;
+    }
+    return on;
+  }
+  const isFullAccess = (st: SessionState, id: unknown) => !cfg.allowFullAccess && typeof id === "string" && (st.fullAccessIds.has(id) || isFullAccessMode(id));
+
+  /* A tool call notification (session/update tool_call or tool_call_update). Remember what it writes; audit it if it ran unasked. */
+  async function onToolCallUpdate(sessionId: string, u: Record<string, unknown>): Promise<void> {
+    const id = typeof u.toolCallId === "string" ? u.toolCallId : undefined;
+    if (!id) return;
+    const st = sessionOf(sessionId);
+    const prev = st.seen.get(id) ?? {};
+    const facts: ToolCallFacts = { ...prev };
+    if (typeof u.kind === "string") facts.kind = u.kind;
+    if (typeof u.title === "string") facts.title = u.title;
+    if (typeof u.name === "string") facts.name = u.name;
+    if (u.rawInput !== undefined) facts.rawInput = u.rawInput;
+    if (Array.isArray(u.locations)) facts.locations = u.locations as ToolCallFacts["locations"];
+    if (Array.isArray(u.content)) facts.content = u.content;
+    st.seen.delete(id);
+    st.seen.set(id, facts);
+    while (st.seen.size > MAX_SEEN) st.seen.delete(st.seen.keys().next().value!);
+    const cwd = cwds.get(sessionId) ?? opts.cwd;
+    /* Learn when the call's input arrives, or when it carries a file diff (not on every chunk of command output). */
+    if (u.rawInput !== undefined || (Array.isArray(u.content) && u.content.some((c) => (c as { type?: unknown })?.type === "diff"))) st.memory = learnToolCall(st.memory, facts, { cwd });
+
+    const status = u.status;
+    if ((status === "in_progress" || status === "completed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
+      st.audited.add(id);
+      const mapped = mapToolCall(facts, { cwd, routineCommands: cfg.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+      const tier = score(mapped.answers).tier;
+      if (tier >= 2) {
+        const stop = haltAt !== null && tier >= haltAt;
+        notice({ sessionId, code: "unasked_action", tool: toolLabel(facts), kind: mapped.kind, tier, signals: mapped.signals, action: stop ? "halt" : "warn" });
+        if (stop) await halt(sessionId, "session_halted");
+      }
+    }
+  }
 
   const pick = (options: PermissionOption[], kind: "allow_once" | "reject_once"): PermissionOption | undefined =>
     options.find((o) => o.kind === kind) ?? (kind === "reject_once" ? options.find((o) => o.kind === "reject_always") : undefined);
@@ -94,7 +203,18 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const tool = toolLabel({ kind: tc.kind, name: tc.name });
     const span = startDecisionSpan(tool, tc.toolCallId);
     const cwd = cwds.get(p.sessionId) ?? opts.cwd;
-    const mapped = mapToolCall({ kind: tc.kind, name: tc.name, title: tc.title, rawInput: tc.rawInput, locations: tc.locations }, { cwd, routineCommands: cfg.routineCommands });
+    const st = sessionOf(p.sessionId);
+    st.asked.add(tc.toolCallId);
+    /* The permission request's own fields win; a field it leaves out is taken from the tool call notification, if any. */
+    const seen = st.seen.get(tc.toolCallId) ?? {};
+    const facts: ToolCallFacts = {
+      kind: tc.kind ?? seen.kind, name: tc.name ?? seen.name, title: tc.title ?? seen.title,
+      rawInput: tc.rawInput !== undefined ? tc.rawInput : seen.rawInput, locations: tc.locations ?? seen.locations,
+      content: (tc as { content?: unknown[] | null }).content ?? seen.content,
+    };
+    const mapped = mapToolCall(facts, { cwd, routineCommands: cfg.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+    /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. */
+    st.memory = learnToolCall(st.memory, facts, { cwd });
     let tier = score(mapped.answers).tier;
     let scorer: "local" | "remote" | "remote_fallback" = "local";
     if (opts.remote) {
@@ -103,7 +223,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
     }
     const state = stateOf(p.sessionId);
-    let { decision, reason, cost } = decide(tier, state, policy, personAvailable);
+    let { decision, reason, cost } = st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, personAvailable, mapped.signals, st.deletesInARow);
     const options = p.options as PermissionOption[];
     let chosen: PermissionOption | undefined;
     if (decision === "allow") {
@@ -114,14 +234,15 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap });
 
+    if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
     if (decision === "allow") {
-      budgets.set(p.sessionId, spend(state, tier, budget));
+      setBudget(p.sessionId, spend(state, tier, budget));
       span.end();
       await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason } } });
     } else if (decision === "forward") {
       /* Reserve the points now; give them back if the person says no. */
-      budgets.set(p.sessionId, spend(state, tier, budget));
-      forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span });
+      setBudget(p.sessionId, spend(state, tier, budget));
+      forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals) });
       await toClient.write(msg as AnyMessage);
     } else {
       span.end();
@@ -150,7 +271,11 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         out = { jsonrpc: "2.0", id: msg.id, result: { ...(msg.result as object), outcome: { outcome: "selected", optionId: once.optionId } } } as AnyMessage;
       } else code = "allow_always";
     } else code = "reject";
-    if (code === "reject" || code === "cancelled" || code === "error") budgets.set(pending.sessionId, refund(stateOf(pending.sessionId), pending.tier, budget));
+    if (code === "reject" || code === "cancelled" || code === "error") {
+      setBudget(pending.sessionId, refund(stateOf(pending.sessionId), pending.tier, budget));
+      const st = sessionOf(pending.sessionId);
+      if (pending.deleted && st.deletesInARow > 0) st.deletesInARow--;
+    }
     recordPersonAnswer(pending.span, code, stateOf(pending.sessionId).spent);
     pending.span.end();
     return out;
@@ -165,9 +290,24 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         continue;
       }
       if (isRequest(m)) {
-        const params = (m.params ?? {}) as { cwd?: unknown; sessionId?: unknown };
-        if (m.method === AGENT_METHODS.session_new && typeof params.cwd === "string") pendingNew.set(key(m.id), params.cwd);
-        if ((m.method === AGENT_METHODS.session_load || m.method === AGENT_METHODS.session_resume) && typeof params.cwd === "string" && typeof params.sessionId === "string") cwds.set(params.sessionId, params.cwd);
+        const params = (m.params ?? {}) as { cwd?: unknown; sessionId?: unknown; modeId?: unknown; configId?: unknown; value?: unknown };
+        if (m.method === AGENT_METHODS.session_new || m.method === AGENT_METHODS.session_load || m.method === AGENT_METHODS.session_resume) {
+          pendingNew.set(key(m.id), { cwd: typeof params.cwd === "string" ? params.cwd : undefined, sessionId: typeof params.sessionId === "string" ? params.sessionId : undefined, method: m.method });
+          if (m.method !== AGENT_METHODS.session_new && typeof params.cwd === "string" && typeof params.sessionId === "string") cwds.set(params.sessionId, params.cwd);
+        }
+        const sid = typeof params.sessionId === "string" ? params.sessionId : undefined;
+        /* Refuse a switch into a mode that skips permission questions. */
+        if (sid && ((m.method === AGENT_METHODS.session_set_mode && isFullAccess(sessionOf(sid), params.modeId))
+          || (m.method === AGENT_METHODS.session_set_config_option && isFullAccess(sessionOf(sid), params.value)))) {
+          notice({ sessionId: sid, code: "full_access_refused", action: "refuse" });
+          await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT.full_access_mode } } as AnyMessage);
+          continue;
+        }
+        /* A stopped session gets no more turns. */
+        if (sid && sessions.get(sid)?.halted && m.method === AGENT_METHODS.session_prompt) {
+          await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT[sessions.get(sid)!.halted!] } } as AnyMessage);
+          continue;
+        }
       }
       await toAgent.write(m);
     }
@@ -180,9 +320,38 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         continue;
       }
       if (isResponse(m) && pendingNew.has(key(m.id))) {
-        const sid = (m.result as { sessionId?: unknown } | undefined)?.sessionId;
-        if (typeof sid === "string") cwds.set(sid, pendingNew.get(key(m.id))!);
+        const req = pendingNew.get(key(m.id))!;
         pendingNew.delete(key(m.id));
+        const r = m.result as { sessionId?: unknown } | undefined;
+        const sid = typeof r?.sessionId === "string" ? r.sessionId : req.sessionId;
+        if (sid && req.cwd) cwds.set(sid, req.cwd);
+        /* Started in a mode that skips permission questions: refuse to run the session at all. */
+        if (sid && r && learnModes(sessionOf(sid), r)) {
+          sessionOf(sid).halted = "full_access_mode";
+          notice({ sessionId: sid, code: "full_access_refused", action: "refuse" });
+          await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT.full_access_mode } } as AnyMessage);
+          continue;
+        }
+      }
+      if ("method" in m && m.method === CLIENT_METHODS.session_update) {
+        const params = (m as { params?: { sessionId?: unknown; update?: Record<string, unknown> } }).params;
+        const sid = typeof params?.sessionId === "string" ? params.sessionId : undefined;
+        const u = params?.update;
+        if (sid && u && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update")) await onToolCallUpdate(sid, u);
+        /* The agent switched itself into a mode that skips permission questions: stop the session. */
+        if (sid && u && !cfg.allowFullAccess && ((u.sessionUpdate === "current_mode_update" && isFullAccess(sessionOf(sid), u.currentModeId))
+          || (u.sessionUpdate === "config_option_update" && learnModes(sessionOf(sid), { configOptions: u.configOptions })))) {
+          notice({ sessionId: sid, code: "full_access_refused", action: "halt" });
+          await halt(sid, "full_access_mode");
+        }
+      }
+      /* fs/write_text_file from the agent: remember what it writes (the client decides whether to write it). */
+      if (isRequest(m) && m.method === CLIENT_METHODS.fs_write_text_file) {
+        const params = (m.params ?? {}) as { sessionId?: unknown; path?: unknown; content?: unknown };
+        if (typeof params.sessionId === "string" && typeof params.path === "string" && typeof params.content === "string") {
+          const st = sessionOf(params.sessionId);
+          st.memory = learnToolCall(st.memory, { kind: "edit", rawInput: { path: params.path, content: params.content } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd });
+        }
       }
       await toClient.write(m);
     }
@@ -191,6 +360,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   await Promise.race([pumpFromClient(), pumpFromAgent()]);
   /* A forwarded request still open when a side closes never runs: end its span as cancelled. */
   for (const p of forwarded.values()) { recordPersonAnswer(p.span, "cancelled", stateOf(p.sessionId).spent); p.span.end(); }
+  sessions.clear();
   forwarded.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);
 }

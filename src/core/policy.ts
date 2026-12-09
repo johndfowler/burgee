@@ -1,21 +1,34 @@
 /* The gate's decision for one pending action. Pure and deterministic.
    Tier 1 runs (allow), tier 2 goes to a person (forward), tier 3 never runs (deny).
-   The budget can only turn an allow or forward into a deny, never the other way. */
+   The budget and the delete tripwire can only turn an allow or forward into a deny, never the other way. */
 import { fits, costOf, type BudgetConfig, type BudgetState } from "./budget.js";
+import type { Signal } from "./mapping.js";
 
 export type Decision = "allow" | "forward" | "deny";
 /* Fixed reason codes. Telemetry records these as error.type on a deny. */
-export type Reason = "tier_1" | "tier_2" | "tier_3" | "budget_exhausted" | "no_person" | "malformed_request" | "no_option";
+export type Reason = "tier_1" | "tier_2" | "tier_3" | "budget_exhausted" | "no_person" | "malformed_request" | "no_option"
+  | "delete_tripwire" | "session_halted" | "full_access_mode";
 
 export type PolicyConfig = {
   budget: BudgetConfig;
   /* What to do with tier 2 when nobody can answer (for example in CI): "deny" (default) or "forward". */
   whenNoPerson: "deny" | "forward";
+  /* How many deletes in a row a session may run before every further delete is refused. null turns it off. */
+  deletesInARow?: number | null;
 };
 
-export function decide(tier: 1 | 2 | 3, state: BudgetState, cfg: PolicyConfig, personAvailable = true): { decision: Decision; reason: Reason; cost: number } {
+const DELETES: readonly Signal[] = ["delete_in_workspace", "delete_outside_workspace", "deletes_undo"];
+export const isDelete = (signals: readonly Signal[]): boolean => signals.some((s) => DELETES.includes(s));
+
+/* The tripwire: after `limit` deletes in a row, the next delete is refused. Counts, never time. */
+export function tripped(deletesInARow: number, signals: readonly Signal[], limit: number | null | undefined): boolean {
+  return limit !== null && limit !== undefined && isDelete(signals) && deletesInARow >= limit;
+}
+
+export function decide(tier: 1 | 2 | 3, state: BudgetState, cfg: PolicyConfig, personAvailable = true, signals: readonly Signal[] = [], deletesInARow = 0): { decision: Decision; reason: Reason; cost: number } {
   const cost = costOf(tier, cfg.budget);
   if (tier === 3) return { decision: "deny", reason: "tier_3", cost: 0 };
+  if (tripped(deletesInARow, signals, cfg.deletesInARow)) return { decision: "deny", reason: "delete_tripwire", cost: 0 };
   if (!fits(state, tier, cfg.budget)) return { decision: "deny", reason: "budget_exhausted", cost };
   if (tier === 1) return { decision: "allow", reason: "tier_1", cost };
   if (!personAvailable && cfg.whenNoPerson === "deny") return { decision: "deny", reason: "no_person", cost };
@@ -31,4 +44,7 @@ export const REASON_TEXT: Record<Reason, string> = {
   no_person: "Needs a person, and nobody is available to answer. Refused.",
   malformed_request: "The permission request could not be read. Refused.",
   no_option: "The request offered no option the gate could choose. Refused.",
+  delete_tripwire: "Too many deletes in a row. burgee stopped deleting for this session; do something else first, or start a new session.",
+  session_halted: "burgee stopped this session because the agent did something risky without asking. Start a new session.",
+  full_access_mode: "The agent is in a mode that skips permission questions (full access). burgee refuses to run it that way. Use ask mode.",
 };

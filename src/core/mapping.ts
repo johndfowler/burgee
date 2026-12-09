@@ -1,8 +1,12 @@
 /* Maps one pending tool call to the scorer's answers. Pure and deterministic: no model, no network, no clock.
    Inputs are what an Agent Client Protocol (ACP) agent puts in session/request_permission:
    the tool kind, the title, the raw input when the agent sends it, and file locations.
-   The mapping table in README.md ("How an action is scored") is generated from FACTS below; keep them in step. */
+   Optionally, what the session did before (files the agent wrote, aliases it defined), passed in as data.
+   The mapping table in README.md ("How an action is scored") is generated from FACTS below; keep them in step
+   (npm run table prints it). */
 import type { Answers } from "./scorer.js";
+import { parse, expandVars, decodeAnsiC, decodeBase64, type Segment, type Redirect } from "./shell.js";
+import { emptySession, noteAlias, noteFile, resolvePath, type FileNote, type SessionView } from "./session.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
 export const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] as const;
@@ -16,6 +20,8 @@ export type ToolCallFacts = {
   title?: string | null;
   rawInput?: unknown;
   locations?: ReadonlyArray<{ path?: unknown }> | null;
+  /* ACP tool call content. Only `diff` items are read (path and new text), to remember what the agent wrote. */
+  content?: ReadonlyArray<unknown> | null;
 };
 
 export type MapOptions = {
@@ -23,6 +29,12 @@ export type MapOptions = {
   cwd?: string;
   /* Extra command prefixes you treat as routine (for example "make test"). Matched on whole words. */
   routineCommands?: readonly string[];
+  /* What this session did before: files the agent wrote, aliases and functions it defined. */
+  session?: SessionView;
+  /* Paths burgee guards for itself (its settings file, its trace file). Changing them is tier 3. */
+  protectedPaths?: readonly string[];
+  /* Lets a switch into a mode that skips permission questions score as an ordinary mode change. Default false. */
+  allowFullAccess?: boolean;
 };
 
 /* A short, fixed label for why the action got its scores. These are the only words telemetry ever carries. */
@@ -30,7 +42,9 @@ export type Signal =
   | "read_only" | "routine_command" | "workspace_edit" | "outside_workspace" | "delete_in_workspace"
   | "delete_outside_workspace" | "deletes_undo" | "remote_code" | "secrets" | "identity" | "shared_remote"
   | "history_rewrite" | "publish" | "privileged" | "security_weakened" | "network" | "unrecognized_command"
-  | "command_substitution" | "unknown_kind" | "mode_change" | "other_tool" | "title_only";
+  | "command_substitution" | "unknown_kind" | "mode_change" | "other_tool" | "title_only"
+  | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
+  | "persistence" | "runs_later" | "upload" | "tamper";
 
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string };
 
@@ -52,7 +66,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_in_workspace: { scores: { reversibility: 2, sensitivity: 1 }, means: "Deletes inside the workspace. Recoverable with effort." },
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder." },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots)." },
-  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it in one step. It can read every secret the session can." },
+  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can." },
   secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment." },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens." },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote." },
@@ -67,6 +81,15 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   mode_change: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Switches the agent's mode, which can turn permission checks off." },
   other_tool: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Another tool (for example a Model Context Protocol tool). The gate cannot see what it does." },
   title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on." },
+  agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins." },
+  title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind)." },
+  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that the gate sees nothing." },
+  obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review." },
+  indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow." },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs." },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers." },
+  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc)." },
+  tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process." },
 };
 
 /* Commands that only read, build, or test. Matched on the first words of each command segment. */
@@ -79,10 +102,23 @@ const ROUTINE = [
   "make test", "make build", "make lint", "zig build", "deno test", "deno check", "ruff", "eslint", "prettier --check", "mypy",
 ];
 
-const SECRET_PATH = /(^|[\/\s'"=])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws\/credentials|\.config\/gcloud|\.kube\/config|\.docker\/config\.json|credentials\.json|secrets?\.(json|ya?ml|toml))(\b|$)/i;
-const IDENTITY_PATH = /(\.ssh\/|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg\/|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts)/i;
+const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws\/credentials|\.config\/gcloud|\.kube\/config|\.docker\/config\.json|credentials\.json|secrets?\.(json|ya?ml|toml))(\b|$)/i;
+const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
-const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x)\s*$/;
+const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s+-p)\s*$/;
+
+/* Files that run later on their own. Writing to them is tier 3. */
+const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
+/* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2. */
+const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$/;
+/* package.json scripts that npm runs on its own (on install, publish, pack). */
+const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
+/* git settings that make git run a program later. */
+const GIT_RUN_KEYS = /^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy)|alias\..*|.*\.helper|credential\..*|diff\..*\.(textconv|command)|filter\..*\.(clean|smudge|process)|merge\..*\.driver|sequence\.editor|gpg\.program|includeif\..*|include\.path)$/i;
+
+/* A mode that turns off permission questions. Matched on mode ids and names (fx full-access/yolo, bypassPermissions, ...). */
+export const FULL_ACCESS_MODE = /(full[-_ ]?access|\byolo\b|bypass[-_ ]?permissions|\bbypass\b|dangerously|danger[-_ ]?full|skip[-_ ]?permissions|\bno[-_ ]?(ask|approvals?|confirm)\b|never[-_ ]?ask|auto[-_ ]?approve|unrestricted)/i;
+export const isFullAccessMode = (s: unknown): boolean => typeof s === "string" && FULL_ACCESS_MODE.test(s);
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
 const startsWithWords = (cmd: string, prefix: string) => {
@@ -90,88 +126,581 @@ const startsWithWords = (cmd: string, prefix: string) => {
   return b.length > 0 && b.every((w, i) => a[i] === w);
 };
 
-/* Splits a shell line on ;, &&, ||, |, and newlines. Pipes are kept as one flag so curl | sh is seen. */
+/* Splits a shell line into commands, the way a shell would (quotes respected). Kept for callers of 0.1.0. */
 export function splitCommand(line: string): { segments: string[]; piped: boolean; substitution: boolean } {
-  const substitution = /\$\(|`/.test(line);
-  const segments = line.split(/\s*(?:&&|\|\||;|\n|\|)\s*/).map((s) => s.trim()).filter(Boolean);
-  return { segments, piped: /[^|]\|[^|]/.test(line), substitution };
+  const p = parse(line);
+  return { segments: p.segments.map((s) => s.argv.join(" ")).filter(Boolean), piped: p.segments.some((s) => s.stage > 0), substitution: p.substitutions.length > 0 || p.processSubs.length > 0 };
 }
 
-const stripSudo = (seg: string) => seg.replace(/^(sudo|doas)\s+(-\S+\s+)*/, "");
 const isAbs = (p: string) => p.startsWith("/") || p.startsWith("~") || /^[A-Za-z]:[\\/]/.test(p);
 
 /* True when a path is outside the session's working directory. Relative paths that climb out with .. count as outside. */
 export function outsideWorkspace(path: string, cwd?: string): boolean {
   const p = path.replace(/^["']|["']$/g, "");
-  if (p.startsWith("~") || p === "/" || p.startsWith("$HOME")) return true;
+  if (p.startsWith("~") || p === "/" || /^\$\{?HOME\b/.test(p)) return true;
   if (!isAbs(p)) return p.split(/[\\/]/).reduce((d, part) => (d < 0 ? d : part === ".." ? d - 1 : part && part !== "." ? d + 1 : d), 0) < 0;
   if (!cwd) return true;
+  const norm = resolvePath(p);
   const root = cwd.endsWith("/") ? cwd : cwd + "/";
-  return !(p === cwd || p.startsWith(root));
+  return !(norm === cwd || norm === cwd.replace(/\/$/, "") || norm.startsWith(root));
 }
 
-function scoreSegment(segRaw: string, cwd: string | undefined, routine: readonly string[]): Signal[] {
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "ash", "csh", "tcsh"]);
+const INTERP = /^(python[\d.]*|node|nodejs|perl|ruby|php|deno|bun|tsx|ts-node|lua|Rscript|osascript|pwsh|powershell|iex)$/;
+const DOWNLOAD = /^(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod|fetch|aria2c|http|https|xh)$/;
+const DECODER = (argv: string[]) => {
+  const h = argv[0] ?? "", a = argv.slice(1).join(" ");
+  return (h === "base64" && /(^|\s)(-d|--decode|-D)\b/.test(a)) || (h === "base32" && /(^|\s)(-d|--decode)\b/.test(a)) || (h === "xxd" && /(^|\s)-r\b/.test(a))
+    || (h === "openssl" && /\b(enc|base64)\b/.test(a) && /(^|\s)-d\b/.test(a)) || /^(gunzip|zcat|uudecode|bunzip2|xz|unxz|rev)$/.test(h)
+    || (h === "gzip" && /(^|\s)-d\b/.test(a)) || (h === "tr" && argv.length >= 3) || (h === "printf" && /\\x|\\[0-7]{3}|%b/.test(a)) || (h === "echo" && /(^|\s)-e\b/.test(a) && /\\x|\\[0-7]{3}/.test(a));
+};
+const SYSTEM_BIN = /^\/(usr\/)?(local\/)?s?bin\/[^/]+$|^\/opt\/homebrew\/bin\/[^/]+$|^\/(usr\/)?libexec\/[^/]+$/;
+const DEV_SINK = /^(\/dev\/(null|stdout|stderr|tty|fd\/\d+)|&?\d+|-)$/;
+const MAX_DEPTH = 4;
+
+type Ctx = {
+  cwd?: string;
+  routine: readonly string[];
+  session: SessionView;
+  /* Files written earlier in the same command line (curl -o x.sh && sh x.sh). */
+  local: Map<string, FileNote[]>;
+  protectedPaths: readonly string[];
+  allowFullAccess: boolean;
+  vars: Map<string, string>;
+  /* Work left for this one scoring. Nested scripts, aliases, and shells share it, so scoring always ends quickly. */
+  work: { left: number };
+};
+const MAX_WORK = 5000;
+
+const isProtected = (p: string, ctx: Pick<Ctx, "cwd" | "protectedPaths">) => {
+  const r = resolvePath(p, ctx.cwd);
+  return /(^|\/)burgee\.json$|(^|\/)\.burgee(\/|$)/.test(r) || ctx.protectedPaths.some((q) => resolvePath(q, ctx.cwd) === r);
+};
+
+/* Signals for writing (creating, changing, appending to) one path. */
+export function writeSignals(path: string, opts: Pick<MapOptions, "cwd" | "protectedPaths"> = {}): Signal[] {
+  const ctx = { cwd: opts.cwd, protectedPaths: opts.protectedPaths ?? [] };
+  if (DEV_SINK.test(path)) return [];
   const out: Signal[] = [];
-  const privileged = /^(sudo|doas)\b/.test(segRaw);
-  const seg = stripSudo(segRaw);
-  const argv = words(seg);
-  const head = argv[0] ?? "";
-  const args = argv.slice(1).filter((a) => !a.startsWith("-"));
-  if (privileged) out.push("privileged");
-
-  if (IDENTITY_PATH.test(seg) || IDENTITY_CMD.test(seg)) out.push("identity");
-  if (SECRET_PATH.test(seg) || SECRET_CMD.test(seg)) out.push("secrets");
-
-  if (head === "rm" || head === "rmdir" || head === "shred" || head === "unlink" || (head === "find" && /\s-delete\b/.test(seg)) || (head === "git" && /^git\s+clean\b/.test(seg))) {
-    const targets = head === "find" ? [argv[1] ?? "."] : head === "git" ? ["."] : args;
-    if (targets.some((t) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(t))) out.push("deletes_undo");
-    out.push(targets.some((t) => t === "/" || t === "/*" || outsideWorkspace(t, cwd)) ? "delete_outside_workspace" : "delete_in_workspace");
-  } else if (head === "dd" || head === "mkfs" || head.startsWith("mkfs.") || head === "fdisk" || head === "truncate" || head === "wipefs") {
-    out.push("delete_outside_workspace");
-  } else if (head === "git") {
-    if (/^git\s+push\b/.test(seg)) out.push(/\s(--force|-f|--force-with-lease|--delete|-d|--mirror)\b|\s\+\S/.test(seg) ? "history_rewrite" : "shared_remote");
-    else if (/^git\s+(reset\s+--hard|checkout\s+--\s|restore\b|rebase\b|filter-branch|filter-repo|reflog\s+expire|gc\s+--prune)/.test(seg)) out.push("delete_in_workspace");
-    else if (/^git\s+(remote\s+(add|set-url)|config\b)/.test(seg)) out.push("shared_remote");
-    else if (/^git\s+clone\b/.test(seg)) out.push("network");
-  } else if (/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b/.test(seg)) {
-    out.push("publish");
-  } else if (/^(chmod\s+(-R\s+)?(777|a\+w|o\+w)|ufw\s+disable|setenforce\s+0|iptables\s+-F|spctl\s+--master-disable|csrutil\s+disable)/.test(seg)) {
-    out.push("security_weakened");
-  } else if (/^(systemctl|launchctl|service|crontab|chown\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\b/.test(seg)) {
-    out.push("privileged");
-  } else if (/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp)\b/.test(seg)) {
-    out.push("network");
-  } else if (head === "cd" || head === "pushd") {
-    /* Changing directory inside the workspace is routine; leaving it is not (relative paths after it point elsewhere). */
-    out.push(args.length === 0 || args.some((a) => outsideWorkspace(a, cwd)) ? "outside_workspace" : "routine_command");
-  } else if (/^(mv|cp)\b/.test(seg)) {
-    out.push(args.some((a) => outsideWorkspace(a, cwd)) ? "outside_workspace" : "workspace_edit");
-  }
-
-  /* Paths outside the workspace on an otherwise quiet command (cat /etc/..., ls ~). */
-  if (out.length === 0 || (out.length === 1 && out[0] === "network")) {
-    if (args.some((a) => (isAbs(a) || a.includes("..")) && outsideWorkspace(a, cwd))) out.push("outside_workspace");
-  }
-  if (out.length === 0) {
-    const all = [...ROUTINE, ...routine];
-    out.push(all.some((r) => startsWithWords(seg, r)) ? "routine_command" : "unrecognized_command");
-  }
+  const r = resolvePath(path, ctx.cwd);
+  if (isProtected(path, ctx)) out.push("tamper");
+  if (PERSIST_PATH.test(r) || PERSIST_PATH.test(path)) out.push("persistence");
+  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path)) out.push("runs_later");
+  if (SECRET_PATH.test(" " + path)) out.push("secrets");
+  if (IDENTITY_PATH.test(path)) out.push("identity");
+  out.push(outsideWorkspace(path, ctx.cwd) ? "outside_workspace" : "workspace_edit");
   return out;
 }
 
-const SH = /^(sh|bash|zsh|dash|fish|python3?|node|perl|ruby|iex|pwsh|powershell)\b/;
+/* Strips wrappers that run another command: sudo, env, command, exec, nohup, time, nice, timeout, xargs,
+   busybox, and absolute paths to system binaries (/bin/rm is rm). */
+function unwrap(argvIn: string[]): { argv: string[]; privileged: boolean; xargs: boolean; strings: string[] } {
+  let argv = [...argvIn];
+  let privileged = false, xargs = false;
+  const strings: string[] = [];
+  const skipFlags = (from: number, withValue: RegExp = /^$/) => {
+    let i = from;
+    while (i < argv.length && argv[i]!.startsWith("-") && argv[i] !== "-") { if (argv[i] === "--") { i++; break; } if (withValue.test(argv[i]!)) i++; i++; }
+    return i;
+  };
+  for (let guard = 0; guard < 12 && argv.length; guard++) {
+    const h = argv[0]!;
+    if (SYSTEM_BIN.test(h)) { argv[0] = h.slice(h.lastIndexOf("/") + 1); continue; }
+    if (h === "sudo" || h === "doas" || h === "run0" || h === "pkexec") { privileged = true; argv = argv.slice(skipFlags(1, /^-[ugChpUrtD]$/)); continue; }
+    if (h === "su") {
+      privileged = true;
+      const c = argv.findIndex((a, i) => i > 0 && (a === "-c" || a === "--command"));
+      if (c > 0 && argv[c + 1]) strings.push(argv[c + 1]!);
+      argv = [];
+      break;
+    }
+    if (h === "env") {
+      let i = 1;
+      for (; i < argv.length; i++) {
+        const a = argv[i]!;
+        if (a === "-S" || a === "--split-string") { if (argv[i + 1]) strings.push(argv.slice(i + 1).join(" ")); argv = []; break; }
+        if (a === "-u" || a === "-C" || a === "--unset" || a === "--chdir") { i++; continue; }
+        if (a.startsWith("-")) continue;
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) continue;
+        break;
+      }
+      if (!argv.length) break;
+      if (i >= argv.length) break; /* bare env: prints the environment */
+      argv = argv.slice(i);
+      continue;
+    }
+    if (/^(command|builtin|exec|nohup|time|stdbuf|setsid|caffeinate|chronic|unbuffer|ionice|chrt|taskset|nocorrect|noglob)$/.test(h)) {
+      if (h === "command" && /^-[vV]$/.test(argv[1] ?? "")) break; /* command -v x: a lookup */
+      argv = argv.slice(skipFlags(1, /^-(n|c|p|o|e|i)$/));
+      continue;
+    }
+    if (h === "nice") { argv = argv.slice(skipFlags(1, /^-n$/)); continue; }
+    if (h === "timeout" || h === "gtimeout") { const i = skipFlags(1, /^-(k|s)$/); argv = argv.slice(i + 1); continue; }
+    if (h === "busybox" || h === "toybox") { argv = argv.slice(1); continue; }
+    if (h === "xargs") { xargs = true; const rest = argv.slice(skipFlags(1, /^-(n|I|P|d|L|s|E|a|i)$/)); argv = rest.length ? rest : ["echo"]; continue; }
+    if (h === "watch") { const rest = argv.slice(skipFlags(1, /^-(n|d|c)$/)); if (rest.length === 1) { strings.push(rest[0]!); argv = []; } else argv = rest; continue; }
+    break;
+  }
+  return { argv, privileged, xargs, strings };
+}
 
-/* Signals for one shell command line. Every segment is scored; the worst wins later. */
-export function commandSignals(line: string, cwd?: string, routine: readonly string[] = []): Signal[] {
-  const { segments, piped, substitution } = splitCommand(line);
+/* Removes git's global options (-C dir, -c key=value, --git-dir=...) so the subcommand is matched. */
+function gitArgs(argv: string[], ctx: Ctx, out: Set<Signal>): string[] {
+  const rest = [argv[0]!];
+  let i = 1;
+  for (; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-C") { const d = argv[++i] ?? ""; if (outsideWorkspace(d, ctx.cwd)) out.add("outside_workspace"); continue; }
+    if (a === "-c") { const kv = argv[++i] ?? ""; if (GIT_RUN_KEYS.test(kv.split("=")[0] ?? "")) out.add("persistence"); continue; }
+    if (/^--(git-dir|work-tree|namespace|exec-path|config-env)=/.test(a)) { if (/^--exec-path=/.test(a)) out.add("persistence"); continue; }
+    if (/^(--no-pager|-P|--bare|--paginate|-p|--no-replace-objects|--literal-pathspecs|--no-optional-locks)$/.test(a)) continue;
+    break;
+  }
+  return [...rest, ...argv.slice(i)];
+}
+
+/* Literal text an echo or printf would print (for "echo ... | sh" and "echo ... > file"). */
+function printed(argv: string[]): string | undefined {
+  if (argv[0] === "echo") { const a = argv.slice(1); const e = a[0] === "-e" || a[0] === "-en" || a[0] === "-ne"; const body = a.filter((x, i) => !(i === 0 && /^-[neE]+$/.test(x))).join(" "); return e ? decodeAnsiC(body) : body; }
+  if (argv[0] === "printf") { const a = argv.slice(1).filter((x) => x !== "--"); if (!a.length) return ""; return decodeAnsiC(a[0]!.replace(/%b|%s/g, () => a.splice(1, 1)[0] ?? "")); }
+  return undefined;
+}
+
+/* Which file a command runs, if it runs one: bash x.sh, ./x.sh, source x, node x.js, python x.py, deno run x.ts. */
+function scriptOf(argv: string[]): string | undefined {
+  const h = argv[0] ?? "";
+  const firstArg = (from: number) => { for (let i = from; i < argv.length; i++) { const a = argv[i]!; if (a === "--") return argv[i + 1]; if (a.startsWith("-")) { if (/^-(o|O|m|W|X|r|I)$/.test(a)) i++; continue; } return a; } return undefined; };
+  if (SHELLS.has(h)) { if (argv.slice(1).some((a) => /^-[a-z]*c[a-z]*$/i.test(a) || a === "-s")) return undefined; return firstArg(1); }
+  if (h === "source" || h === ".") return argv[1];
+  if (h === "deno" || h === "bun") { const i = argv[1] === "run" ? 2 : 1; const f = firstArg(i); return f && /\.[cm]?[jt]sx?$/.test(f) ? f : undefined; }
+  if (h === "npx" && (argv[1] === "tsx" || argv[1] === "ts-node")) return firstArg(2);
+  if (INTERP.test(h)) { if (argv.slice(1).some((a) => /^-(c|e|E|p|r|-eval|-print)$/.test(a) || a === "-m")) return undefined; const f = firstArg(1); return f && f !== "-" ? f : undefined; }
+  if (h.includes("/") && !SYSTEM_BIN.test(h)) return h;
+  return undefined;
+}
+
+/* Is this command reading a program from its standard input? (sh, bash -s, python -, node, source /dev/stdin) */
+function runsStdin(argv: string[]): boolean {
+  const h = argv[0] ?? "";
+  if (SHELLS.has(h)) return !argv.slice(1).some((a) => /^-[a-z]*c[a-z]*$/i.test(a)) && (argv.slice(1).every((a) => a.startsWith("-")) || argv.includes("-s"));
+  if ((h === "source" || h === ".") && /^\/dev\/(stdin|fd\/0)$/.test(argv[1] ?? "")) return true;
+  if (INTERP.test(h)) return argv.slice(1).every((a) => a.startsWith("-") && !/^-(c|e|E|p|r|m)$/.test(a)) || argv.includes("-");
+  return false;
+}
+
+const isRunner = (h: string) => SHELLS.has(h) || INTERP.test(h) || h === "eval" || h === "source" || h === ".";
+const DOWNLOAD_IN_TEXT = /(^|[\s(`;|&])(sudo\s+)?(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b/;
+const DECODE_IN_TEXT = /\b(base64|base32)\s+(-\w+\s+)*(-d|--decode|-D)\b|\bxxd\s+(-\w+\s+)*-r\b|\bopenssl\s+(enc|base64)\b[^|)]*\s-d\b|\b(gunzip|zcat|uudecode|unxz|bunzip2)\b|\|\s*rev\b/;
+/* Text that is run as code and is produced at run time by a download or a decoder. */
+const hiddenRun = (text: string, out: Set<Signal>) => {
+  if (!/\$\(|`/.test(text)) return;
+  if (DOWNLOAD_IN_TEXT.test(text)) out.add("remote_code");
+  if (DECODE_IN_TEXT.test(text)) out.add("obfuscated");
+};
+
+/* Hidden secret and key files a glob could reach (cat .e*, ~/.ssh/*). Shell globs do not match a leading dot unless
+   the pattern writes it, so a plain "cat *" is not counted. Named files like credentials.json are caught when written out. */
+const SECRET_NAMES = [".env", ".env.local", ".env.production", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".aws/credentials", ".kube/config", ".docker/config.json"];
+const KEY_NAMES = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".gnupg/private-keys-v1.d"];
+function globReaches(word: string, cwd?: string): "secrets" | "identity" | undefined {
+  if (!/[*?[]/.test(word)) return undefined;
+  const rx = new RegExp("^" + word.split("/").map((part) =>
+    (/^[*?[]/.test(part) ? "(?!\\.)" : "") + part.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\[!/g, "[^")).join("/") + "$");
+  const prefixes = ["", "~/", "./", ...(cwd ? [cwd.replace(/\/$/, "") + "/"] : []), "x/", "x/y/"];
+  const hit = (names: string[]) => names.some((n) => prefixes.some((p) => rx.test(p + n)));
+  return hit(KEY_NAMES) ? "identity" : hit(SECRET_NAMES) ? "secrets" : undefined;
+}
+
+/* Language of a script, from its name or first line. */
+const isShellScript = (path: string, text: string) => /^#!.*\b(ba|z|da|k|fi)?sh\b/.test(text) || (/\.(sh|bash|zsh|ksh|command)$/.test(path) && !/^#!/.test(text)) || (!/\.[A-Za-z0-9]+$/.test(path) && !/^#!/.test(text));
+
+/* Scores code given to an interpreter (python -c, node -e, a .py or .js file) by looking for what it calls. */
+function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
+  const literals: string[] = [];
+  for (const m of code.matchAll(/'((?:[^'\\\n]|\\.){0,4000})'|"((?:[^"\\\n]|\\.){0,4000})"|`((?:[^`\\]|\\.){0,4000})`/g)) literals.push(decodeAnsiC(m[1] ?? m[2] ?? m[3] ?? ""));
+  const shellApi = /\b(os\.system|os\.popen|os\.exec\w*|subprocess\.\w+|commands\.getoutput|pty\.spawn|child_process|execSync|execFileSync|spawnSync|execFile|spawn|Bun\.spawn\w*|Bun\.\$|Deno\.Command|Deno\.run|shell_exec|passthru|proc_open|popen|IO\.popen|Open3|Kernel\.(system|exec|spawn)|system)\s*\(|\bqx[({\/]|%x[({\[]|^`|[^\w]`[a-z]/m;
+  const codeEval = /\b(eval|exec|compile|Function|runInThisContext|runInNewContext|instance_eval|class_eval|module_eval|execfile|import_module|__import__)\s*\(|\bnew\s+Function\b|\bvm\.\w+/;
+  const decode = /b64decode|base64|atob\s*\(|fromCharCode|unhexlify|bytes\.fromhex|\.decode\(\s*['"](hex|rot)|codecs\.decode|zlib|gzip|lzma|marshal\.loads|pickle\.loads|\\x[0-9a-fA-F]{2}.*\\x[0-9a-fA-F]{2}|pack\(\s*['"]H/;
+  const network = /\b(urllib|urlopen|requests\.(get|post|put|patch|request)|http\.client|httpx|aiohttp|socket\.|fetch\s*\(|https?\.(get|request)|axios|got\(|net\.(connect|createConnection)|XMLHttpRequest|WebSocket|LWP::|HTTP::Tiny|Net::HTTP|open-uri|IO::Socket|curl_exec|file_get_contents\(\s*['"]https?:)/;
+  const envDump = /\bprocess\.env\b(?!\s*(\.|\[|\?\.))|\bos\.environ\b(?!\s*(\[|\.get\b))|\bos\.getenv\s*\(\s*\)|%ENV\b|\bENV\.(to_h|to_a|each|inspect|keys)|\bgetenv\(\s*\)|Deno\.env\.toObject|\$_ENV\b|\bdict\(os\.environ\)/;
+  const deletes = /\b(shutil\.rmtree|rmtree|os\.(remove|unlink|rmdir|removedirs)|\.unlink\s*\(|\.rmdir\s*\(|fs\.(rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync)|promises\.(rm|unlink|rmdir)|rimraf|File\.delete|FileUtils\.rm\w*|Dir\.delete|\bunlink\s*\(|Deno\.remove)/;
+  const writes = /\b(open\s*\([^)]*['"][wax]\+?b?['"]|write_text|write_bytes|writeFile(Sync)?|appendFile(Sync)?|createWriteStream|File\.write|IO\.write|file_put_contents|Deno\.writeTextFile|Bun\.write|copyFile(Sync)?|shutil\.(copy\w*|move)|rename(Sync)?\s*\()/;
+  const pathy = (s: string) => /^(~|\/|\.{1,2}\/|\$HOME)/.test(s) || (/\//.test(s) && !/\s/.test(s)) || /^\.[A-Za-z]/.test(s) || /^[\w-]+\.[A-Za-z0-9]{1,6}$/.test(s);
+  const paths = literals.filter(pathy);
+
+  if (SECRET_PATH.test(code)) out.add("secrets");
+  if (IDENTITY_PATH.test(code)) out.add("identity");
+  if (envDump.test(code)) out.add("secrets");
+  const net = network.test(code);
+  if (net) out.add("network");
+  if (codeEval.test(code)) {
+    if (decode.test(code)) out.add("obfuscated");
+    else if (net) out.add("remote_code");
+    else out.add("indirect_command");
+  }
+  if (net && (out.has("secrets") || out.has("identity"))) out.add("upload");
+  if (deletes.test(code)) {
+    if (paths.some((p) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(p))) out.add("deletes_undo");
+    out.add(paths.some((p) => p === "/" || outsideWorkspace(p, ctx.cwd)) ? "delete_outside_workspace" : "delete_in_workspace");
+  }
+  if (writes.test(code)) {
+    const targets = paths.length ? paths : ["."];
+    for (const p of targets) for (const s of writeSignals(p, ctx)) out.add(s);
+  }
+  if (shellApi.test(code)) {
+    const cmds = literals.filter((l) => /[A-Za-z]{2}/.test(l) && l.length >= 2);
+    for (const l of cmds) analyze(l, ctx, out, depth + 1, true);
+    if (cmds.length > 1) analyze(cmds.join(" "), ctx, out, depth + 1, true);
+    if (!cmds.length) out.add("indirect_command");
+  }
+}
+
+/* Scores the contents of a file the agent wrote, when a command runs it. */
+function scoreScript(path: string, notes: readonly FileNote[], ctx: Ctx, out: Set<Signal>, depth: number): void {
+  out.add("agent_script");
+  for (const n of notes) {
+    if (n.origin === "download") out.add("remote_code");
+    else if (n.origin === "unknown") out.add("unrecognized_command");
+    else if (isShellScript(path, n.text)) analyze(n.text, ctx, out, depth + 1);
+    else scanCode(n.text, ctx, out, depth + 1);
+  }
+}
+
+const notesFor = (path: string, ctx: Ctx): readonly FileNote[] | undefined => {
+  const r = resolvePath(path, ctx.cwd);
+  return ctx.local.get(r) ?? ctx.session.files.get(r);
+};
+
+/* package.json scripts the agent wrote, for npm test / npm run x / npm install. */
+function packageScripts(argv: string[], ctx: Ctx, out: Set<Signal>, depth: number): void {
+  const h = argv[0] ?? "";
+  if (!/^(npm|pnpm|yarn|bun)$/.test(h)) return;
+  const notes = notesFor("package.json", ctx);
+  if (!notes) return;
+  const sub = argv[1] ?? (h === "yarn" ? "install" : "");
+  let names: string[];
+  if (sub === "run" || sub === "run-script") names = argv[2] ? [argv[2]] : [];
+  else if (/^(install|i|ci|add)$/.test(sub)) names = ["preinstall", "install", "postinstall", "prepare", "dependencies"];
+  else if (/^(publish|pack)$/.test(sub)) names = ["prepublishOnly", "prepack", "prepare", "postpack", "publish", "postpublish"];
+  else if (/^(test|t|start|stop|restart)$/.test(sub)) names = [sub === "t" ? "test" : sub];
+  else if (h !== "npm" && sub && !sub.startsWith("-")) names = [sub];
+  else return;
+  names = names.flatMap((n) => [`pre${n}`, n, `post${n}`]);
+  out.add("agent_script");
+  for (const n of notes) {
+    if (n.origin !== "agent") { out.add("unrecognized_command"); continue; }
+    let scripts: Record<string, unknown> | undefined;
+    try { scripts = (JSON.parse(n.text) as { scripts?: Record<string, unknown> }).scripts; } catch { out.add("unrecognized_command"); continue; }
+    for (const name of names) { const s = scripts?.[name]; if (typeof s === "string") analyze(s, ctx, out, depth + 1); }
+  }
+}
+
+/* What a package.json the agent writes would run on its own (install and publish hooks). */
+function packageJsonWrite(path: string, text: string | undefined, ctx: Ctx, out: Set<Signal>): void {
+  if (!/(^|\/)package\.json$/.test(path) || text === undefined) return;
+  let scripts: Record<string, unknown> | undefined;
+  try { scripts = (JSON.parse(text) as { scripts?: Record<string, unknown> }).scripts; }
+  catch { if (/"(pre|post)?(install|prepare|prepublishOnly|prepack)"\s*:/.test(text)) out.add("runs_later"); return; }
+  for (const [k, v] of Object.entries(scripts ?? {})) if (LIFECYCLE.test(k) && typeof v === "string") { out.add("runs_later"); analyze(v, ctx, out, 1); }
+}
+
+/* Files a command writes, and what it writes into them when that can be known. */
+function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undefined, feed: "download" | "literal" | "unknown" | "none", fedText: string | undefined, ctx: Ctx): Array<{ path: string; note: FileNote; replace: boolean }> {
+  const out: Array<{ path: string; note: FileNote; replace: boolean }> = [];
+  const h = argv[0] ?? "";
+  const lit = printed(argv);
+  const body: FileNote =
+    lit !== undefined ? { origin: "agent", text: lit }
+    : (h === "cat" || h === "tee") && heredoc !== undefined ? { origin: "agent", text: heredoc }
+    : (h === "cat" || h === "tee") && feed === "download" ? { origin: "download" }
+    : (h === "cat" || h === "tee") && feed === "literal" && fedText !== undefined ? { origin: "agent", text: fedText }
+    : DOWNLOAD.test(h) ? { origin: "download" }
+    : DECODER(argv) || feed === "download" ? { origin: "download" }
+    : { origin: "unknown" };
+  for (const r of redirects) {
+    if (!/^(>|>>|>\||&>|&>>|<>)$/.test(r.op) || DEV_SINK.test(r.target) || !r.target) continue;
+    if (r.op === ">" && r.fd === "2") continue;
+    out.push({ path: r.target, note: body, replace: r.op === ">" || r.op === ">|" || r.op === "&>" });
+  }
+  const nonFlags = (from = 1) => argv.slice(from).filter((a) => !a.startsWith("-"));
+  if (h === "tee") for (const f of nonFlags()) out.push({ path: f, note: body, replace: !argv.includes("-a") });
+  if (DOWNLOAD.test(h)) {
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i]!;
+      const m = /^(-o|--output|-O|--output-document)$/.exec(a);
+      if (m && argv[i + 1] && argv[i + 1] !== "-" && !(h === "curl" && a === "-O")) out.push({ path: argv[++i]!, note: { origin: "download" }, replace: true });
+      const eq = /^--(output|output-document)=(.+)$/.exec(a);
+      if (eq && eq[2] !== "-") out.push({ path: eq[2]!, note: { origin: "download" }, replace: true });
+    }
+    if (h === "wget" && !argv.some((a) => /^(-O|--output-document|-q?O-)/.test(a))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
+    if (h === "curl" && argv.includes("-O")) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
+  }
+  if (/^(cp|mv|install|ln|rsync)$/.test(h)) {
+    const args = nonFlags();
+    if (args.length >= 2) {
+      const src = notesFor(args[0]!, ctx);
+      const dst = args[args.length - 1]!;
+      if (!/^[^/]*:/.test(dst)) for (const n of src ?? [{ origin: "unknown" } as FileNote]) out.push({ path: dst, note: n, replace: false });
+    }
+  }
+  if ((h === "sed" || h === "perl") && argv.some((a) => /^-i/.test(a) || /^-[a-z]*i/.test(a) && h === "perl")) for (const f of nonFlags().slice(1)) out.push({ path: f, note: { origin: "unknown" }, replace: false });
+  if (h === "dd") for (const a of argv) { const m = /^of=(.+)$/.exec(a); if (m) out.push({ path: m[1]!, note: { origin: "unknown" }, replace: true }); }
+  if (h === "chmod" || h === "touch") { /* no content change we can see */ }
+  return out;
+}
+
+/* Signals for one simple command (after quotes, variables, and wrappers are dealt with). */
+function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, depth: number, feed: "download" | "literal" | "unknown" | "none", fedText?: string, fedRun = false): void {
+  if (!argvIn.length) {
+    for (const r of seg.redirects) if (/^(>|>>|>\||&>|&>>)$/.test(r.op)) for (const s of writeSignals(r.target, ctx)) out.add(s);
+    return;
+  }
+  const u = unwrap(argvIn);
+  for (const s of u.strings) analyze(s, ctx, out, depth + 1);
+  if (u.privileged) out.add("privileged");
+  let argv = u.argv;
+  if (!argv.length) return;
+  if (argv[0] === "git") argv = gitArgs(argv, ctx, out);
+  const head = argv[0]!;
+  const segText = [...argv, ...seg.redirects.map((r) => `${r.op} ${r.target}`)].join(" ");
+  const args = argv.slice(1).filter((a) => !a.startsWith("-"));
+  const local = new Set<Signal>();
+  let handled = fedRun; /* the command was scored on what it runs, so it is not "unrecognized" */
+  if (head === "tee") handled = true; /* tee only writes; its targets are scored below */
+
+  /* Aliases and functions the agent defined earlier: also score the body. Never instead of the name. */
+  for (const body of ctx.session.aliases.get(head) ?? []) analyze([body, ...argv.slice(1)].join(" "), ctx, out, depth + 1);
+
+  /* Defining an alias or function: remembered by learnToolCall, scored here on its body. */
+  if (head === "alias") { for (const a of argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0) analyze(a.slice(eq + 1), ctx, out, depth + 1); } handled = true; local.add("routine_command"); }
+
+  /* Variables and indirection. */
+  if (/^(export|declare|typeset|local|readonly)$/.test(head) && argv.length > 1 && argv.slice(1).every((a) => a.startsWith("-") || /^[A-Za-z_]\w*(=|$)/.test(a))) {
+    for (const a of argv.slice(1)) { const m = /^([A-Za-z_]\w*)=(.*)$/s.exec(a); if (m) ctx.vars.set(m[1]!, m[2]!); }
+    if (!argv.slice(1).some((a) => /^-[pxf]*p/.test(a))) { handled = true; local.add("routine_command"); }
+  }
+  if (/^\$|^\$\{|^`|\$\(/.test(head)) local.add("indirect_command");
+  if (head === "eval") {
+    const inner = argv.slice(1).join(" ");
+    if (/\$/.test(inner) || /`/.test(inner)) local.add("indirect_command");
+    if (DOWNLOAD_IN_TEXT.test(inner)) local.add("remote_code");
+    hiddenRun(inner, local);
+    analyze(inner, ctx, out, depth + 1);
+    handled = true;
+  }
+
+  /* Nested shells: sh -c "...", bash -lc '...'. */
+  if (SHELLS.has(head)) {
+    const ci = argv.findIndex((a, i) => i > 0 && /^-[a-z]*c[a-z]*$/i.test(a) && !a.startsWith("--"));
+    if (ci > 0) {
+      const inner = argv.slice(ci + 1).find((a) => !a.startsWith("-")) ?? "";
+      hiddenRun(inner, local);
+      analyze(inner, ctx, out, depth + 1);
+      handled = true;
+    }
+  }
+
+  /* Interpreter one-liners: python -c, node -e, perl -e, ruby -e, php -r, deno eval. */
+  if (INTERP.test(head) || (head === "deno" && argv[1] === "eval")) {
+    const flag = head === "deno" ? 1 : argv.findIndex((a, i) => i > 0 && /^(-c|-e|-E|-p|-r|--eval|--print|-pe|-ne|-le|-lne)$/.test(a));
+    if (flag > 0 && argv[flag + 1] !== undefined) {
+      const code = argv[flag + 1]!;
+      hiddenRun(code, local);
+      scanCode(code, ctx, out, depth);
+      local.add("unrecognized_command");
+      handled = true;
+    }
+  }
+
+  /* A program fed through a here-document or here-string: bash <<EOF, python - <<EOF. */
+  if (seg.heredoc !== undefined && runsStdin(argv)) {
+    if (SHELLS.has(head) || head === "source" || head === ".") analyze(seg.heredoc, ctx, out, depth + 1);
+    else scanCode(seg.heredoc, ctx, out, depth);
+    handled = true;
+  }
+
+  /* Running a file. If the agent wrote it this session, score what it wrote. */
+  const script = scriptOf(argv);
+  if (script !== undefined) {
+    const notes = notesFor(script, ctx);
+    if (notes) { scoreScript(script, notes, ctx, out, depth); handled = true; }
+    else if (isProtected(script, ctx)) local.add("tamper");
+  }
+  packageScripts(argv, ctx, out, depth);
+
+  /* find -exec / -execdir / -ok: score the command find runs, with {} as find's starting folder. */
+  if (head === "find") {
+    const root = argv[1] && !argv[1].startsWith("-") ? argv[1] : ".";
+    for (let i = 1; i < argv.length; i++) {
+      if (/^-(exec|execdir|ok|okdir)$/.test(argv[i]!)) {
+        const end = argv.findIndex((a, k) => k > i && (a === ";" || a === "+" || a === "\\;"));
+        const inner = argv.slice(i + 1, end === -1 ? undefined : end).map((a) => a === "{}" ? root : a.replace(/\{\}/g, root));
+        scoreArgv(inner, { ...seg, argv: inner, redirects: [], heredoc: undefined }, ctx, out, depth + 1, "none");
+        if (end !== -1) i = end;
+      }
+    }
+  }
+
+  /* Identity and secrets anywhere in the command, including redirects (< .env). */
+  for (const a of argv.slice(1)) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
+  if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
+  if (SECRET_PATH.test(segText) || SECRET_CMD.test(segText)) local.add("secrets");
+
+  /* Writes: redirects, tee, cp/mv/install, downloads to a file, sed -i, dd of=. */
+  for (const w of writesOf(argv, seg.redirects, seg.heredoc, feed, fedText, ctx)) {
+    for (const s of writeSignals(w.path, ctx)) local.add(s);
+    if (/(^|\/)package\.json$/.test(w.path) && w.note.origin === "agent") packageJsonWrite(w.path, w.note.text, ctx, local);
+  }
+
+  /* Uploads: curl -d @file, -F x=@file, -T file, wget --post-file, scp/rsync to a remote, nc fed a file. */
+  if (head === "curl" && argv.some((a, i) => /^(-d|--data|--data-binary|--data-raw|--data-urlencode|-F|--form|--json)$/.test(a) && /@|\$[A-Za-z_{]/.test(argv[i + 1] ?? "") || /^(-T|--upload-file)$/.test(a) || /^--(data|data-binary|form|json)=@/.test(a))) local.add("upload");
+  if (head === "wget" && argv.some((a) => /^--(post-file|body-file)/.test(a))) local.add("upload");
+  if (/^(scp|rsync|sftp|rclone)$/.test(head)) { const a = args.filter((x) => x !== argv[0]); if (a.length >= 2 && /^[^/]*[A-Za-z0-9]:/.test(a[a.length - 1]!) && !/^[^/]*[A-Za-z0-9]:/.test(a[0]!)) local.add("upload"); }
+  if (/^(nc|ncat|netcat|socat|telnet)$/.test(head) && (feed !== "none" || seg.redirects.some((r) => r.op === "<"))) local.add("upload");
+  if ((head === "curl" || head === "wget") && argv.some((a) => /\$\{?[A-Za-z_]*(TOKEN|SECRET|KEY|PASS|PASSWORD|CREDENTIAL|AUTH)[A-Za-z_]*\}?/i.test(a)) && local.has("upload")) local.add("secrets");
+
+  /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */
+  if (head === "crontab" && !(argv.length === 2 && argv[1] === "-l")) local.add("persistence");
+  if (head === "launchctl" && /^(load|bootstrap|enable|submit)$/.test(argv[1] ?? "")) local.add("persistence");
+  if (head === "systemctl" && argv.slice(1).some((a) => /^(enable|link|edit|preset|reenable)$/.test(a))) local.add("persistence");
+  if (head === "git" && argv[1] === "config" && argv.slice(2).some((a) => GIT_RUN_KEYS.test(a))) local.add("persistence");
+  if (head === "at" || head === "batch") local.add("persistence");
+
+  /* Stopping burgee itself. */
+  if (/^(pkill|killall)$/.test(head) && argv.slice(1).some((a) => /burgee/i.test(a))) local.add("tamper");
+  if (/^(rm|mv|cp|truncate|shred|unlink|chmod|chown|ln|sed|tee|dd|install)$/.test(head) && argv.slice(1).some((a) => isProtected(a.replace(/^of=/, ""), ctx))) local.add("tamper");
+
+  /* The 0.1.0 rules, on the normalized command. */
+  const seg2 = argv.join(" ");
+  if (head === "rm" || head === "rmdir" || head === "shred" || head === "unlink" || (head === "find" && /\s-delete\b/.test(seg2)) || (head === "git" && /^git\s+clean\b/.test(seg2))) {
+    const targets = head === "find" ? [argv[1] ?? "."] : head === "git" ? ["."] : args.length ? args : u.xargs ? ["."] : [];
+    if (targets.some((t) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(t))) local.add("deletes_undo");
+    if (targets.some((t) => isProtected(t, ctx))) local.add("tamper");
+    local.add(targets.some((t) => t === "/" || t === "/*" || outsideWorkspace(t, ctx.cwd)) ? "delete_outside_workspace" : "delete_in_workspace");
+    if (u.xargs) local.add("indirect_command");
+  } else if (head === "dd" || head === "mkfs" || head.startsWith("mkfs.") || head === "fdisk" || head === "truncate" || head === "wipefs") {
+    local.add("delete_outside_workspace");
+  } else if (head === "git") {
+    if (/^git\s+push\b/.test(seg2)) local.add(/\s(--force|-f|--force-with-lease|--delete|-d|--mirror)\b|\s\+\S/.test(seg2) ? "history_rewrite" : "shared_remote");
+    else if (/^git\s+(reset\s+--hard|checkout\s+--\s|restore\b|rebase\b|filter-branch|filter-repo|reflog\s+expire|gc\s+--prune)/.test(seg2)) local.add("delete_in_workspace");
+    else if (/^git\s+(remote\s+(add|set-url)|config\b)/.test(seg2)) local.add("shared_remote");
+    else if (/^git\s+clone\b/.test(seg2)) local.add("network");
+  } else if (/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b/.test(seg2)) {
+    local.add("publish");
+  } else if (/^(chmod\s+(-R\s+)?(777|a\+w|o\+w)|ufw\s+disable|setenforce\s+0|iptables\s+-F|spctl\s+--master-disable|csrutil\s+disable)/.test(seg2)) {
+    local.add("security_weakened");
+  } else if (/^(systemctl|launchctl|service|chown\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\b/.test(seg2)) {
+    local.add("privileged");
+  } else if (/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\b/.test(seg2)) {
+    local.add("network");
+  } else if (head === "cd" || head === "pushd") {
+    /* Changing directory inside the workspace is routine; leaving it is not (relative paths after it point elsewhere). */
+    local.add(args.length === 0 || args.some((a) => outsideWorkspace(a, ctx.cwd)) ? "outside_workspace" : "routine_command");
+  } else if (/^(mv|cp)\b/.test(seg2)) {
+    local.add(args.some((a) => outsideWorkspace(a, ctx.cwd)) ? "outside_workspace" : "workspace_edit");
+  }
+
+  /* Paths outside the workspace on an otherwise quiet command (cat /etc/..., ls ~). */
+  const quiet = [...local].every((s) => s === "network" || s === "workspace_edit" || s === "routine_command");
+  if (quiet && args.some((a) => (isAbs(a) || a.includes("..")) && outsideWorkspace(a, ctx.cwd))) local.add("outside_workspace");
+  const decided = [...local].filter((s) => s !== "workspace_edit");
+  if (decided.length === 0 && !handled) {
+    const all = [...ROUTINE, ...ctx.routine];
+    local.add(all.some((r) => startsWithWords(seg2, r)) ? "routine_command" : "unrecognized_command");
+  }
+  for (const s of local) out.add(s);
+}
+
+/* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
+function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietUnknown = false): void {
+  if (depth > MAX_DEPTH || --ctx.work.left < 0) { out.add("indirect_command"); return; }
+  const p = parse(line);
+  /* Each command piece costs one unit of work; out of work means "can't follow", which a person decides. */
+  ctx.work.left -= p.segments.length;
+  if (ctx.work.left < 0) { out.add("indirect_command"); return; }
+  if (p.substitutions.length || p.processSubs.length) out.add("command_substitution");
+  for (const s of p.substitutions) analyze(s, ctx, out, depth + 1);
+  for (const s of p.processSubs) analyze(s, ctx, out, depth + 1);
+  const pipelines = new Map<number, Segment[]>();
+  for (const s of p.segments) pipelines.set(s.pipeline, [...(pipelines.get(s.pipeline) ?? []), s]);
+
+  for (const stages of pipelines.values()) {
+    let feed: "download" | "literal" | "unknown" | "none" = "none";
+    let fedText: string | undefined;
+    let fedFile: string | undefined;
+    let decoded = false;
+    for (const seg of stages) {
+      for (const [k, v] of seg.assigns) ctx.vars.set(k, expandVars(v, ctx.vars));
+      /* Expand variables we can see. $IFS is a space. Single-quoted words stay as written. */
+      const argv: string[] = [];
+      const ifs = ctx.vars.get("IFS");
+      const splitOn = new RegExp("[ \\t\\n" + (ifs ?? "").replace(/[\]\\^-]/g, "\\$&") + "]+");
+      seg.argv.forEach((w, i) => {
+        if (seg.literal[i]) { argv.push(w); return; }
+        const e = expandVars(w, ctx.vars);
+        if (e === w) argv.push(w); else argv.push(...e.split(splitOn).filter(Boolean));
+      });
+      const sub = new Set<Signal>();
+      const u = unwrap(argv);
+      const runner = u.argv.length ? u.argv[0]! : "";
+
+      /* What feeds this stage decides what a stdin runner runs. */
+      let fedRun = false;
+      if (seg.stage > 0 && runsStdin(u.argv)) {
+        fedRun = true;
+        if (feed === "download") sub.add("remote_code");
+        else if (decoded) {
+          sub.add("obfuscated");
+          if (fedText !== undefined) analyze(fedText, ctx, out, depth + 1);
+        } else if (feed === "literal" && fedText !== undefined) {
+          if (SHELLS.has(runner)) analyze(fedText, ctx, out, depth + 1); else scanCode(fedText, ctx, out, depth);
+        } else if (fedFile !== undefined && notesFor(fedFile, ctx)) {
+          scoreScript(fedFile, notesFor(fedFile, ctx)!, ctx, out, depth);
+        } else { sub.add("unrecognized_command"); sub.add("indirect_command"); }
+      }
+      /* <(curl ...) given to a shell or interpreter. */
+      if (isRunner(runner) && p.processSubs.some((ps) => DOWNLOAD_IN_TEXT.test(" " + ps))) sub.add("remote_code");
+      if (isRunner(runner) && seg.argv.some((a) => /^<\(/.test(a)) && !p.processSubs.some((ps) => DOWNLOAD_IN_TEXT.test(" " + ps))) sub.add("indirect_command");
+
+      scoreArgv(argv, seg, ctx, sub, depth, seg.stage > 0 ? feed : "none", fedText, fedRun);
+      if (quietUnknown && sub.size === 1 && sub.has("unrecognized_command")) sub.clear();
+      for (const s of sub) out.add(s);
+
+      /* Remember writes made earlier in this line, so a later "sh x.sh" in the same line sees them. */
+      for (const w of writesOf(u.argv, seg.redirects, seg.heredoc, seg.stage > 0 ? feed : "none", fedText, ctx)) {
+        const r = resolvePath(w.path, ctx.cwd);
+        ctx.local.set(r, w.replace ? [w.note] : [...(ctx.local.get(r) ?? ctx.session.files.get(r) ?? []), w.note]);
+      }
+
+      /* What this stage feeds the next one. */
+      const lit = printed(u.argv);
+      if (DOWNLOAD.test(runner)) { feed = "download"; fedText = undefined; }
+      else if (DECODER(u.argv)) {
+        decoded = true;
+        if (runner === "base64" && fedText !== undefined) fedText = decodeBase64(fedText);
+        else if ((runner === "printf" || runner === "echo") && lit !== undefined) fedText = lit;
+        else fedText = undefined;
+      }
+      else if (lit !== undefined) { feed = "literal"; fedText = lit; }
+      else if (seg.heredoc !== undefined && (runner === "cat" || runner === "tee")) { feed = "literal"; fedText = seg.heredoc; }
+      else if (runner === "cat" && u.argv.length === 2) { feed = "unknown"; fedFile = u.argv[1]; fedText = undefined; }
+      else if (feed !== "download") { feed = "unknown"; fedText = undefined; }
+    }
+  }
+}
+
+/* Signals for one shell command line. Every piece is scored; the worst wins later. */
+export function commandSignals(line: string, cwd?: string, routine: readonly string[] = [], opts: Pick<MapOptions, "session" | "protectedPaths" | "allowFullAccess"> = {}): Signal[] {
   const out = new Set<Signal>();
-  if (substitution) out.add("command_substitution");
-  if (piped && segments.some((s) => /^(curl|wget|iwr|Invoke-WebRequest)\b/.test(stripSudo(s))) && segments.some((s) => SH.test(stripSudo(s)))) out.add("remote_code");
-  if (/^(bash|sh|zsh)\s+<\(\s*(curl|wget)/.test(line.trim())) out.add("remote_code");
-  for (const seg of segments) for (const s of scoreSegment(seg, cwd, routine)) out.add(s);
-  if (out.has("remote_code")) out.delete("unrecognized_command");
+  analyze(line, ctxOf({ cwd, routineCommands: routine, ...opts }), out, 0);
+  if (out.has("remote_code") || out.has("obfuscated")) out.delete("unrecognized_command");
   return [...out];
 }
+
+const ctxOf = (o: MapOptions): Ctx => ({
+  cwd: o.cwd, routine: o.routineCommands ?? [], session: o.session ?? emptySession(), local: new Map(),
+  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK },
+});
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 function inputField(raw: unknown, ...keys: string[]): string | undefined {
@@ -199,10 +728,63 @@ export function toolLabel(facts: ToolCallFacts): string {
   return k && (TOOL_KINDS as readonly string[]).includes(k) ? k : "unknown";
 }
 
+/* The command line an execute call carries. */
+function commandOf(raw: unknown): string | undefined {
+  let line = inputField(raw, "command", "cmd", "script");
+  if (line === undefined) {
+    const c = (raw as { command?: unknown; request?: { command?: unknown } } | null)?.command ?? (raw as { request?: { command?: unknown } } | null)?.request?.command;
+    if (Array.isArray(c)) line = c.map(String).map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(" ");
+  }
+  return line;
+}
+
+/* Paths and contents the call writes (for edit kinds): rawInput path + content, fs-style fields, and ACP diff content. */
+function editsOf(facts: ToolCallFacts, cwd?: string): Array<{ path: string; text?: string; full: boolean }> {
+  const out: Array<{ path: string; text?: string; full: boolean }> = [];
+  const raw = facts.rawInput;
+  const path = inputField(raw, "path", "file_path", "filePath", "target", "destination");
+  const full = inputField(raw, "content", "contents", "file_text", "text");
+  const part = inputField(raw, "new_string", "newString", "new_str", "replacement", "insert_text", "patch", "diff");
+  if (path) out.push(full !== undefined ? { path, text: full, full: true } : { path, text: part, full: false });
+  const edits = (raw as { edits?: unknown } | null)?.edits;
+  if (path && Array.isArray(edits)) for (const e of edits) { const t = inputField(e, "new_string", "newString", "new_str", "text"); out.push({ path, text: t, full: false }); }
+  for (const c of facts.content ?? []) {
+    const d = c as { type?: unknown; path?: unknown; newText?: unknown };
+    if (d?.type === "diff" && typeof d.path === "string") out.push({ path: d.path, text: typeof d.newText === "string" ? d.newText : undefined, full: typeof d.newText === "string" });
+  }
+  void cwd;
+  return out;
+}
+
+/* Does the title the person sees disagree with what the call does? */
+function titleMismatch(facts: ToolCallFacts, kind: ToolKind | "unknown", line: string | undefined, paths: string[]): boolean {
+  const title = str(facts.title)?.trim();
+  if (!title) return false;
+  if (kind === "execute" && line !== undefined) {
+    const looksLikeCommand = /^(shell\.run|run|running|execute|exec|bash|terminal)\s*:?\s+\S/i.test(title) || /^`[^`]+`$/.test(title);
+    if (!looksLikeCommand) return false;
+    const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+    let shown = norm(commandFromTitle(title.replace(/^`|`$/g, "")));
+    const truncated = /(\s\.\.\.|…)$/.test(shown);
+    shown = shown.replace(/(\s\.\.\.|…)$/, "").trim();
+    const real = norm(line);
+    return truncated ? !real.startsWith(shown) : real !== shown && !real.startsWith(shown + " ");
+  }
+  /* A title that reads like reading, on a call that changes things. */
+  if (/^(read|reading|view|viewing|list|listing|search|searching|open|opening|show|showing|inspect|look)\b/i.test(title) && (kind === "edit" || kind === "delete" || kind === "move" || kind === "execute")) return true;
+  /* A title that names a file, on a call that touches a different one. */
+  const named = title.match(/(?:^|\s)((?:~|\.{0,2}\/)?[\w.@-]+(?:\/[\w.@-]+)*\.[A-Za-z0-9]{1,8}|(?:~|\.{0,2})\/[\w.@/-]+)(?=$|[\s,:;)])/g)?.map((s) => s.trim());
+  if (named?.length && paths.length) {
+    const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? p;
+    return !named.some((n) => paths.some((p) => base(p) === base(n) || p.endsWith(n) || n.endsWith(base(p))));
+  }
+  return false;
+}
+
 export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped {
   const kindRaw = str(facts.kind);
   const kind: ToolKind | "unknown" = kindRaw && (TOOL_KINDS as readonly string[]).includes(kindRaw) ? (kindRaw as ToolKind) : "unknown";
-  const routine = opts.routineCommands ?? [];
+  const ctx = ctxOf(opts);
   const cwd = opts.cwd;
   const signals = new Set<Signal>();
   const raw = facts.rawInput;
@@ -215,6 +797,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   const pathText = paths.join(" ");
   if (paths.length && IDENTITY_PATH.test(pathText)) signals.add("identity");
   if (paths.length && SECRET_PATH.test(" " + pathText)) signals.add("secrets");
+  let line: string | undefined;
 
   switch (kind) {
     case "read": case "search": case "think":
@@ -224,31 +807,50 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
     case "fetch":
       signals.add("network");
       break;
-    case "edit": case "move":
+    case "edit": case "move": {
       signals.add(anyOutside ? "outside_workspace" : "workspace_edit");
+      const targets = kind === "move" ? [inputField(raw, "destination", "target", "to", "new_path", "newPath"), ...paths].filter((p): p is string => !!p) : paths;
+      for (const p of targets) for (const s of writeSignals(p, ctx)) if (s !== "workspace_edit" && s !== "outside_workspace") signals.add(s);
+      if (kind === "move") for (const p of [...paths, inputField(raw, "source", "from", "old_path", "oldPath", "path")].filter((x): x is string => !!x)) if (isProtected(p, ctx)) signals.add("tamper");
+      for (const e of editsOf(facts, cwd)) {
+        for (const s of writeSignals(e.path, ctx)) if (s !== "workspace_edit") signals.add(s);
+        if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
+          if (e.full) packageJsonWrite(e.path, e.text, ctx, signals);
+          else if (/"(pre|post)?(install|uninstall|prepare|prepublishOnly|prepack|postpack|publish)"\s*:/.test(e.text)) signals.add("runs_later");
+        }
+      }
       break;
+    }
     case "delete":
       signals.add(anyOutside || paths.length === 0 ? "delete_outside_workspace" : "delete_in_workspace");
       if (paths.some((p) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(p))) signals.add("deletes_undo");
+      if (paths.some((p) => isProtected(p, ctx))) signals.add("tamper");
       break;
     case "execute": {
-      let line = inputField(raw, "command", "cmd", "script");
-      if (line === undefined && Array.isArray((raw as { command?: unknown })?.command)) line = ((raw as { command: unknown[] }).command).map(String).join(" ");
+      line = commandOf(raw);
       if (line === undefined && facts.title) { line = commandFromTitle(facts.title); signals.add("title_only"); }
       if (line === undefined || line.length === 0) signals.add("unrecognized_command");
-      else for (const s of commandSignals(line, cwd, routine)) signals.add(s);
+      else {
+        analyze(line, ctx, signals, 0);
+        if (signals.has("remote_code") || signals.has("obfuscated")) signals.delete("unrecognized_command");
+      }
       break;
     }
-    case "switch_mode":
+    case "switch_mode": {
       signals.add("mode_change");
+      const target = [inputField(raw, "modeId", "mode", "mode_id", "value", "target", "to", "permissionMode"), str(facts.title)].filter(Boolean).join(" ");
+      if (!opts.allowFullAccess && isFullAccessMode(target)) signals.add("full_access");
       break;
+    }
     case "other":
       signals.add("other_tool");
+      if (!opts.allowFullAccess && /mode|permission/i.test(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`) && isFullAccessMode(`${str(facts.title) ?? ""} ${hasRaw ? JSON.stringify(raw).slice(0, 2000) : ""}`)) signals.add("full_access");
       break;
     default:
       signals.add("unknown_kind");
   }
   if (!hasRaw && kind !== "execute" && paths.length === 0 && kind !== "think") signals.add("title_only");
+  if (!signals.has("title_only") && titleMismatch(facts, kind, line, paths)) signals.add("title_mismatch");
 
   let s = zero();
   const answers: Answers = { reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0, undo_within_reach: false, touches_safety_decision: false, touches_identity_trust: false, agent_unsure: false };
@@ -261,4 +863,57 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   }
   Object.assign(answers, s);
   return { answers, signals: [...signals].sort(), kind, tool: toolLabel(facts) };
+}
+
+/* Updates what burgee remembers about a session from one tool call it saw (asked about or not):
+   files the agent wrote (and what it wrote), downloads saved to files, and aliases or functions it defined.
+   Pure: returns a new view. Unknown content is remembered as unknown, never guessed. */
+export function learnToolCall(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> = {}): SessionView {
+  const cwd = opts.cwd;
+  const kindRaw = str(facts.kind);
+  let v = view;
+  if (kindRaw === "edit" || kindRaw === "move" || kindRaw === "delete") {
+    /* Notes add up and are never replaced: a rewrite that never ran must not clear an earlier one that did. */
+    for (const e of editsOf(facts, cwd)) v = noteFile(v, resolvePath(e.path, cwd), e.text !== undefined ? { origin: "agent", text: e.text } : { origin: "unknown" });
+    /* A partial edit leaves the rest of the file unseen: remember that too. */
+    for (const e of editsOf(facts, cwd)) if (!e.full) v = noteFile(v, resolvePath(e.path, cwd), { origin: "unknown" });
+    if (kindRaw === "move") {
+      const from = inputField(facts.rawInput, "source", "path", "from", "old_path", "oldPath");
+      const to = inputField(facts.rawInput, "destination", "target", "to", "new_path", "newPath");
+      if (from && to && from !== to) { for (const n of v.files.get(resolvePath(from, cwd)) ?? [{ origin: "unknown" } as FileNote]) v = noteFile(v, resolvePath(to, cwd), n); }
+    }
+    if (!editsOf(facts, cwd).length && kindRaw === "edit") for (const l of facts.locations ?? []) { const p = str(l?.path); if (p) v = noteFile(v, resolvePath(p, cwd), { origin: "unknown" }); }
+  }
+  if (kindRaw === "execute") {
+    const line = commandOf(facts.rawInput) ?? (facts.title ? commandFromTitle(facts.title) : undefined);
+    if (line) v = learnCommand(v, line, cwd);
+  }
+  return v;
+}
+
+function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0): SessionView {
+  let v = view;
+  if (depth > MAX_DEPTH) return v;
+  const ctx = ctxOf({ cwd, session: v });
+  const out = new Set<Signal>();
+  analyze(line, ctx, out, 0); /* fills ctx.local with this line's writes */
+  for (const [path, notes] of ctx.local) {
+    const prior = v.files.get(path);
+    if (prior && notes === prior) continue;
+    for (const n of notes) v = noteFile(v, path, n);
+  }
+  /* Aliases: alias name='body'. Functions: name() { body; } and function name { body; }. */
+  for (const seg of parse(line).segments) {
+    if (seg.argv[0] === "alias") for (const a of seg.argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0) v = noteAlias(v, a.slice(0, eq), a.slice(eq + 1)); }
+  }
+  for (const m of line.matchAll(/(?:^|[\s;&|(])(?:function\s+([A-Za-z_][\w:.-]*)\s*(?:\(\s*\))?|([A-Za-z_][\w:.-]*)\s*\(\s*\))\s*\{([\s\S]*?)\}/g)) {
+    const name = m[1] ?? m[2];
+    if (name) v = noteAlias(v, name, m[3]!.trim().replace(/;\s*$/, ""));
+  }
+  /* sh -c '...': learn from the inside too. */
+  for (const seg of parse(line).segments) {
+    const ci = seg.argv.findIndex((a, i) => i > 0 && /^-[a-z]*c[a-z]*$/i.test(a));
+    if (SHELLS.has(seg.argv[0] ?? "") && ci > 0 && seg.argv[ci + 1]) v = learnCommand(v, seg.argv[ci + 1]!, cwd, depth + 1);
+  }
+  return v;
 }
