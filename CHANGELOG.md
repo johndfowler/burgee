@@ -18,6 +18,7 @@ A policy dial: presets and declared scopes. burgee stays strict by design and de
 
 - The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast), from `scripts/demo.mjs`) now also shows `rm -rf build` running as tier 1 under `standard` with `build/` declared as scratch, and asking a person under `strict`. The recording now has a fixed timestamp, so regenerating it gives the same file. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
 - `burgee.example.json` and the README settings section document `preset` and `scopes`.
+- **Scorer (MCP server, 1.2.0):** the server card name is now `io.github.johndfowler/blast-radius-scorer`, its name in the official MCP Registry. `initialize` reports `blast-radius-scorer` 1.2.0 (eve's own version was showing), the `/mcp` route sends the same security headers as the other routes, and the output schema is back to whole numbers (tier 1 to 3, scores 0 to 3). Tool names, descriptions, and input schemas are unchanged, so the `PINNED_SCORE_ACTION` fingerprint still matches.
 
 ### Added (ATT&CK IDs, session taint, and the drill)
 
