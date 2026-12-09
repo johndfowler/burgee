@@ -71,6 +71,7 @@ Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is l
 ### Changed (status line and approval prompts)
 
 - The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast)) shows the status line after each step. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
+- With a remote approval server, the "waiting for a reviewer (id ...)" note prints above the status line, so redrawing the line never hides the approval id.
 
 ## 0.3.0 (2026-12-09)
 

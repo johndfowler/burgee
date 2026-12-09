@@ -85,7 +85,12 @@ const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
-const approvalHandler = config.approvals ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs) : undefined;
+const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset });
+/* The approval id goes above the status line, so a redrawn line never swallows it. */
+const approvalHandler = config.approvals
+  ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs, fetch,
+      status ? { onPending: (id) => status.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) } : {})
+  : undefined;
 const pendingSinks: Array<Promise<void>> = [];
 const eventSink = config.events
   ? (evt: Parameters<ReturnType<typeof httpEventSink>>[0]) => {
@@ -101,7 +106,6 @@ child.on("error", (e) => { process.stderr.write(`burgee: could not start agent: 
 const client = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>);
 const agent = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>);
 
-const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset });
 status?.start();
 
 await runGate(client, agent, {
