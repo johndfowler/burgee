@@ -13,14 +13,12 @@ Monorepo reorganization and Vercel platform integration release. Scoring stays d
 - **One-step distribution and automation:** Static browser bundle in `packages/drop` (Vercel Drop), Agent Skills (`skills/burgee/SKILL.md`), Vercel Plugin / Claude Plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `mcp.json`, `.mcp.json`), and `@vercel/sdk` automation (`scripts/vercel-setup.ts`).
 - **Six labeled framework examples:** [`examples/nuxt`](examples/nuxt), [`examples/sveltekit`](examples/sveltekit), [`examples/nitro`](examples/nitro), [`examples/tanstack-start`](examples/tanstack-start), [`examples/fastapi`](examples/fastapi) (Python 3.12 tested in CI), and [`examples/xmcp`](examples/xmcp).
 - **`COVERAGE.md` and ADR 0007:** Honest product-by-product coverage table (recording `Passport`, `Vercel Agent`, and `v0` as skipped) and repository hygiene tests.
-
-### Added
-
 - **Spend guard on the trace viewer.** The two routes that cost money are off unless switched on. `/api/sandbox/run` starts a live Vercel Sandbox run only when `BURGEE_LIVE_SANDBOX=on`; otherwise it answers 403 and the recorded replay still works. `/api/explain` calls a model only when `BURGEE_LIVE_EXPLAIN=on`; otherwise it returns the offline explanation. Each also has a per-day cap (`BURGEE_LIVE_SANDBOX_DAILY_CAP`, default 5; `BURGEE_LIVE_EXPLAIN_DAILY_CAP`, default 50). The cap is counted in memory per server instance, so it limits a burst; the off switch is the hard stop. A bad cap value counts as 0 (off).
 
 ### Changed
 
 - Continuous integration in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `pnpm` + Turborepo across Node.js 22, Node.js 24 (including `eve build`), and Python 3.12 (`pytest`), with all GitHub Actions pinned to verified 40-character commit hashes (`actions/checkout`, `pnpm/action-setup`, `actions/setup-node`, `actions/setup-python`).
+- The six framework examples deploy to Vercel only from `main` (each has `git.deploymentEnabled` in its `vercel.json`); pull request previews build only the trace viewer and the scorer. With Vercel's skip-unaffected-projects setting already on, a push now builds only the projects it changed. This keeps the team under the Hobby plan's daily deployment limit.
 
 ## 0.2.0 (2026-12-09)
 
