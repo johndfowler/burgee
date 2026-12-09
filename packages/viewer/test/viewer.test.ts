@@ -6,6 +6,7 @@ import {
   createTier2Approval,
   resolveTier2Approval,
 } from "../lib/approval-store.js";
+import { redactTelemetryEvent, sanitizeTelemetryUrl } from "../lib/browser-telemetry.js";
 import {
   issueApprovalCredential,
   verifyApprovalCredential,
@@ -237,9 +238,24 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
 
     const plan = buildSetupPlan({ dryRun: true, subdomains: ["viewer.burgee.johndfowler.com"] });
     expect(plan.dryRun).toBe(true);
+    expect(plan.projects[0]?.webAnalytics).toBe(true);
+    expect(plan.projects[0]?.speedInsights).toBe(true);
     expect(plan.flags.map((f) => f.slug)).toEqual(["remote-scorer", "allow-always-mode", "session-budget-cap"]);
 
     const dry = await runVercelSetup({ dryRun: true });
     expect(dry.plan.dryRun).toBe(true);
+  });
+
+  it("redacts query tokens and hashes from Web Analytics and Speed Insights event URLs", () => {
+    expect(sanitizeTelemetryUrl("https://example.com/viewer?_vercel_share=secret123&token=abc#hash")).toBe(
+      "https://example.com/viewer",
+    );
+    expect(sanitizeTelemetryUrl("/?_vercel_share=secret123")).toBe("/");
+    expect(
+      redactTelemetryEvent({ url: "https://example.com/?_vercel_share=secret123", type: "pageview" }),
+    ).toEqual({
+      url: "https://example.com/",
+      type: "pageview",
+    });
   });
 });
