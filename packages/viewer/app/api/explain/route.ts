@@ -2,6 +2,7 @@ import { streamText } from "ai";
 import { getVercelOidcToken } from "@vercel/functions/oidc";
 import { guardWithBotId } from "@/lib/bot-guard";
 import { buildOfflineExplanation, ExplainInputSchema, verifyDeterministicMinimumTier } from "@/lib/explain";
+import { claimLiveRun } from "@/lib/live-guard";
 import { recordMetric, withViewerSpan } from "@/lib/metrics";
 import { DEFAULT_TOKEN_PASS_MODEL, isAllowedTokenPassModel } from "@/lib/token-pass-models";
 
@@ -38,8 +39,10 @@ export async function POST(request: Request): Promise<Response> {
   const deterministicMin = verifyDeterministicMinimumTier(input.signals);
   const effectiveTier = (input.tier >= deterministicMin ? input.tier : deterministicMin) as 1 | 2 | 3;
   const verifiedInput = { ...input, tier: effectiveTier };
-  const gatewayToken =
-    process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken().catch(() => process.env.VERCEL_OIDC_TOKEN));
+  const live = claimLiveRun("explain");
+  const gatewayToken = live.allowed
+    ? process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken().catch(() => process.env.VERCEL_OIDC_TOKEN))
+    : undefined;
 
   return await withViewerSpan("burgee.viewer.explain", { "burgee.tier": effectiveTier, "gen_ai.request.model": model }, async () => {
     recordMetric("burgee.explain.request", 1, {

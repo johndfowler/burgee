@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Added
+
+- **Spend guard on the trace viewer.** The two routes that cost money are off unless switched on. `/api/sandbox/run` starts a live Vercel Sandbox run only when `BURGEE_LIVE_SANDBOX=on`; otherwise it answers 403 and the recorded replay still works. `/api/explain` calls a model only when `BURGEE_LIVE_EXPLAIN=on`; otherwise it returns the offline explanation. Each also has a per-day cap (`BURGEE_LIVE_SANDBOX_DAILY_CAP`, default 5; `BURGEE_LIVE_EXPLAIN_DAILY_CAP`, default 50). The cap is counted in memory per server instance, so it limits a burst; the off switch is the hard stop. A bad cap value counts as 0 (off).
+
 ### Changed
 
 - Continuous integration pins its two GitHub Actions to full commit hashes instead of moving tags: `actions/checkout` v4.4.0 (`11d5960a`) and `actions/setup-node` v4.4.0 (`49933ea5`). A moved tag can no longer change what runs in the build. Found by the deepsec scan of 0.2.0 below.
