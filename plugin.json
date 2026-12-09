@@ -1,0 +1,21 @@
+{
+  "name": "burgee",
+  "version": "0.3.0",
+  "description": "Deterministic blast-radius permission gate for Agent Client Protocol (ACP) coding agents and Model Context Protocol (MCP) blast-radius scorer by John D. Fowler.",
+  "author": {
+    "name": "John D. Fowler",
+    "url": "https://johndfowler.com"
+  },
+  "homepage": "https://github.com/johndfowler/burgee#readme",
+  "repository": "https://github.com/johndfowler/burgee",
+  "license": "MIT",
+  "keywords": [
+    "acp",
+    "mcp",
+    "blast-radius",
+    "agent-safety",
+    "opentelemetry"
+  ],
+  "skills": "./skills",
+  "mcpServers": "./mcp.json"
+}

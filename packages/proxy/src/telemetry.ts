@@ -8,7 +8,7 @@ import type { Decision, Reason, Signal } from "./core/index.js";
 import type { GateNotice } from "./proxy.js";
 
 export const TRACER_NAME = "burgee";
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export const tracer = (): Tracer => trace.getTracer(TRACER_NAME, VERSION);

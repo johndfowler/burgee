@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "burgee-blast-radius": {
+      "type": "http",
+      "url": "https://mcp.johndfowler.com/mcp"
+    }
+  }
+}

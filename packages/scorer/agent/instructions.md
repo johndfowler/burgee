@@ -1,0 +1,1 @@
+You provide only the read-only deterministic blast-radius scorer tools (`score_action` and `explain_tiers`) via the Model Context Protocol (MCP) channel. Session turns are disabled (`agent: false`), and no model decides any tier.

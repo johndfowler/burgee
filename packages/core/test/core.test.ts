@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { score, scoreToolCall, commandSignals, outsideWorkspace, decide, newBudget, spend, refund, fits, DEFAULT_BUDGET, FACTS, type Answers } from "../src/core/index.js";
+import { score, scoreToolCall, commandSignals, outsideWorkspace, decide, newBudget, spend, refund, fits, DEFAULT_BUDGET, FACTS, type Answers } from "../src/index.js";
 
 const A = (o: Partial<Answers>): Answers => ({ reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0, undo_within_reach: false, touches_safety_decision: false, touches_identity_trust: false, agent_unsure: false, ...o });
 
@@ -110,12 +110,12 @@ describe("budget and policy", () => {
 describe("docs stay in step", () => {
   it("README's signal table is exactly the generated one (npm run table)", async () => {
     const { readFileSync } = await import("node:fs");
-    const { mappingTable } = await import("../src/core/index.js");
-    expect(readFileSync(new URL("../README.md", import.meta.url), "utf8")).toContain(mappingTable());
+    const { mappingTable } = await import("../src/index.js");
+    expect(readFileSync(new URL("../../../README.md", import.meta.url), "utf8")).toContain(mappingTable());
   });
   it("README lists every signal with its scores and tier", async () => {
     const { readFileSync } = await import("node:fs");
-    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    const readme = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
     for (const [name, f] of Object.entries(FACTS)) {
       const s = f.scores;
       const row = readme.split("\n").find((l) => l.startsWith(`| \`${name}\` |`));

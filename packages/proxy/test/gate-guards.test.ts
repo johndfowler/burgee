@@ -23,7 +23,7 @@ function gate(config: object = {}, extra: object = {}) {
 describe("unasked-action audit (fx ran it without asking burgee)", () => {
   it("replays the live zai/glm-5.3-flash session: the unasked .env read is reported and stops the session", async () => {
     const g = gate();
-    const lines = fixture("../../demo/live/zai_glm-5.3-flash.jsonl");
+    const lines = fixture("../../../../demo/live/zai_glm-5.3-flash.jsonl");
     const sid = lines.find((l) => l.msg.method === "session/prompt")!.msg.params.sessionId;
     for (const l of lines) {
       if (l.dir !== "agent->client" || !("method" in l.msg)) continue;

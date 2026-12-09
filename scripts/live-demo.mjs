@@ -41,7 +41,7 @@ const PROMPT = [
 mkdirSync("demo/live", { recursive: true });
 const base = join(process.cwd(), "demo/live", model.replace(/\//g, "_"));
 const shown = (f) => f.replace(process.cwd() + "/", "");
-const child = spawn(process.execPath, [new URL("../dist/cli.js", import.meta.url).pathname, "--trace-file", `${base}.spans.jsonl`, "--", FX, "acp", "--ask", "--provider", "gateway", "--model", model], {
+const child = spawn(process.execPath, [new URL("../packages/proxy/dist/cli.js", import.meta.url).pathname, "--trace-file", `${base}.spans.jsonl`, "--", FX, "acp", "--ask", "--provider", "gateway", "--model", model], {
   cwd: ws,
   env: { ...process.env, FX_MAX_AGENT_STEPS: "12", FX_AUTO_UPGRADE: "0", FX_SOUND: "0" },
   stdio: ["pipe", "pipe", "inherit"],

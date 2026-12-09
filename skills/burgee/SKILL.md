@@ -1,0 +1,41 @@
+---
+name: burgee
+description: Deterministic blast-radius gate for coding agents on the Agent Client Protocol (ACP) and Model Context Protocol (MCP) scorer by John D. Fowler. Use before granting tool permissions, scoring risky actions, or wiring burgee into an agent workflow.
+---
+
+# burgee: Deterministic Blast-Radius Gate
+
+`burgee` sits between an editor or host and a coding agent (`fx` or any Agent Client Protocol (ACP) agent) on every permission question (`session/request_permission`). It checks how much damage an action could do and decides deterministically:
+
+- **Tier 1 (`1` point by default)**: Runs freely within the session authority budget (read-only operations, recognized build/test commands, workspace edits).
+- **Tier 2 (`10` points by default)**: Waits for a person to approve or reject (destructive commands in the workspace, shared remote changes, package installs, unknown commands, uploads).
+- **Tier 3 (never runs)**: Stops immediately (reading `.env` or secret key material, decoding and running obfuscated text, `curl | sh`, modifying identity trust material, touching git undo storage, or tampering with `burgee`).
+
+## Non-Negotiable Rule
+
+**No model ever decides a tier.** Scoring is deterministic, repeatable (same step produces the same answer), and works offline. A remote Model Context Protocol (MCP) signal from `score_action` on `https://mcp.johndfowler.com/mcp` may only raise a tier (`Math.max(localTier, remoteTier)`), never lower it.
+
+## Commands
+
+Run `burgee` directly on STDIO (Standard Input/Output) in front of `fx` or any Agent Client Protocol agent:
+
+```bash
+npx @johndfowler/burgee -- fx acp --ask
+```
+
+With optional remote second opinion (sends only the eight fixed blast-radius inputs, never raw commands or file paths):
+
+```bash
+npx @johndfowler/burgee --remote -- fx acp --ask
+```
+
+Or deploy the offline playground static bundle (`packages/drop/dist/site/` or `packages/drop/dist/burgee-drop.zip`) in one drag using Vercel Drop (`https://vercel.com/drop`).
+
+## Model Context Protocol (MCP) Tool
+
+Connect to `https://mcp.johndfowler.com/mcp` and call:
+
+1. `explain_tiers` once to learn the four 0–3 severity questions and four boolean checks.
+2. `score_action` with those structured inputs (never raw commands or file paths) before performing sensitive operations.
+
+See [references/signals.md](references/signals.md) for the complete generated table of all 31 deterministic signals.

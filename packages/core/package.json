@@ -1,0 +1,36 @@
+{
+  "name": "@johndfowler/burgee-core",
+  "version": "0.3.0",
+  "description": "Pure, deterministic blast-radius scoring, command mapping, session memory, and authority budget rules for burgee. Zero runtime dependencies.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/johndfowler/burgee.git",
+    "directory": "packages/core"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
