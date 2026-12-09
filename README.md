@@ -122,7 +122,7 @@ burgee is built from open-source Vercel projects plus open standards. Each piece
 | eve | Runs the public scorer as a Model Context Protocol (MCP) server with model features turned off. | [eve.dev](https://eve.dev) |
 | Vercel MCP Observability | Shows the scorer server's spans (method, tool name, errors). | [vercel.com/docs/observability/mcp](https://vercel.com/docs/observability/mcp) |
 | OpenTelemetry API | burgee's own spans. Bring any OpenTelemetry setup you like. | [@opentelemetry/api](https://opentelemetry.io/docs/languages/js/) |
-| deepsec | Free pattern scan of burgee's code. 0.1.0 was scanned before it shipped; the CHANGELOG notes each release (the deepsec-opsec skill describes the gate). | [vercel-labs/deepsec](https://github.com/vercel-labs/deepsec), [deepsec-skill.dev](https://deepsec-skill.dev) |
+| deepsec | Free pattern scan of burgee's code. 0.1.0 was scanned before it shipped and 0.2.0 just after; the CHANGELOG notes each result (the deepsec-opsec skill describes the gate). | [vercel-labs/deepsec](https://github.com/vercel-labs/deepsec), [deepsec-skill.dev](https://deepsec-skill.dev) |
 | Zod | Checks `burgee.json` strictly, so a typo never loosens the gate. | [zod.dev](https://zod.dev) |
 
 The scoring rules live in one place, `src/core/` (published as `@johndfowler/burgee/core`). burgee uses it on your machine, and the MCP server at mcp.johndfowler.com imports the same code. There is no second copy to drift.

@@ -2,6 +2,12 @@
 
 All notable changes to burgee. Dates are UTC.
 
+## Unreleased
+
+### Changed
+
+- Continuous integration pins its two GitHub Actions to full commit hashes instead of moving tags: `actions/checkout` v4.4.0 (`11d5960a`) and `actions/setup-node` v4.4.0 (`49933ea5`). A moved tag can no longer change what runs in the build. Found by the deepsec scan of 0.2.0 below.
+
 ## 0.2.0 (2026-12-09)
 
 A hardening release: fifteen changes that close gaps listed in the 0.1.0 threat model and one found in the live demo. Scoring stays deterministic: no AI model, no network, no clock.
@@ -46,9 +52,16 @@ A hardening release: fifteen changes that close gaps listed in the 0.1.0 threat 
 
 - The scorer, tiers, budget, and telemetry rules. Remote scoring sends the same eight values to the same pinned `score_action` tool.
 
-### Not done in this release
+### deepsec scan (run after release, 2026-12-09)
 
-- The deepsec free regex scan was not run before 0.2.0 shipped: the release build environment could not run it. It will be run, and the result noted here.
+The deepsec free regex scan was not run before 0.2.0 shipped. It was run afterward on the 0.2.0 code (commit `37cb23c`), twice: once by John D. Fowler in a separate cloud workspace and once in the build workspace. Both gave the same result. Only the free commands ran (`init --plan`, `scan`, `status`, `report`, `export`); no Vercel sign-in, no AI model, no `process` step.
+
+- 74 of 198 pattern checks applied (Node.js, GitHub Actions). 14 pattern matches in 11 files. These are leads for a person to read, not confirmed problems.
+- 10 "weak cipher" matches in `src/`: false alarms. burgee does no encryption; the pattern matched ordinary words in comments and strings.
+- 1 "remote code" match, `spawn` in `src/cli.ts`: by design. burgee starts the agent command the person typed after `--`, as a list of arguments with no shell.
+- 2 "URL regex" matches in `src/core/mapping.ts`: false alarms. The pattern reads a file name out of a `wget` address for scoring; it doesn't decide whether a URL is trusted.
+- 1 "unpinned action" match in `.github/workflows/ci.yml`: real. Fixed in Unreleased above.
+- `report` and `export` list 0 findings, because the free scan doesn't produce findings; only the paid AI step does, and it wasn't run.
 
 ## 0.1.0 (2026-12-08)
 
