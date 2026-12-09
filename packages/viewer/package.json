@@ -1,0 +1,56 @@
+{
+  "name": "@johndfowler/burgee-viewer",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Trace viewer, live Vercel Sandbox fx demo, durable Workflow SDK tier-2 approvals, Chat SDK responder, Flags SDK controls, and Queues SDK decision consumer for burgee.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/bundle-cli.mjs && next dev",
+    "build": "node scripts/bundle-cli.mjs && next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/react": "^4.0.198",
+    "@chat-adapter/catalog": "^4.47.0",
+    "@chat-adapter/slack": "^4.47.0",
+    "@chat-adapter/state-memory": "^4.47.0",
+    "@chat-adapter/web": "^4.47.0",
+    "@flags-sdk/vercel": "^1.6.2",
+    "@johndfowler/burgee": "workspace:*",
+    "@johndfowler/burgee-core": "workspace:*",
+    "@opentelemetry/api": "^1.9.1",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/react": "0.1.0-beta.24",
+    "@vercel/config": "^0.15.2",
+    "@vercel/connect": "^2.9.9",
+    "@vercel/functions": "^3.12.2",
+    "@vercel/otel": "^2.3.0",
+    "@vercel/queue": "^0.11.1",
+    "@vercel/sandbox": "^5.2.0",
+    "ai": "^7.1.2",
+    "botid": "^1.5.15",
+    "chat": "^4.47.0",
+    "flags": "^4.6.1",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "streamdown": "^2.8.1",
+    "workflow": "^5.9.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

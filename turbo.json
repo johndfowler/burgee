@@ -5,9 +5,11 @@
       "dependsOn": ["^build"],
       "outputs": [
         "dist/**",
+        "assets/**",
         ".next/**",
         "!.next/cache/**",
         ".output/**",
+        ".vercel/output/**",
         ".svelte-kit/**",
         ".xmcp/**"
       ]
