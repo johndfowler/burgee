@@ -437,14 +437,21 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A 70-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate: once with the default settings, once with a tight budget, then the same `rm -rf build` under the `standard` preset with `build/` declared as scratch (runs as tier 1) and under `strict` (asks you). The status line is shown after each step. No model is called.
+A 100-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It shows, in order:
+
+1. **Default settings** (`standard` preset, budget of 100 points): writing a note and `npm test` run as tier 1; `rm -rf build` and `git push --force origin main` ask you (tier 2); `curl … | sh` is refused (tier 3). Each step prints burgee's decision note, then the status line (`🚩 burgee · standard · N ran · N waiting · N blocked`). For a tier 2 step you see the approval note your editor shows (`🚩 burgee asks you: …`) above the status line while it counts `1 waiting`, then the line after you answer.
+2. **A tight budget of 12 points:** the force push is refused once the budget is spent.
+3. **The policy dial:** the same `rm -rf build` under `standard` with `build/` declared as scratch (runs as tier 1, noted `in scope`), and under `strict` with the same scopes (asks you; the note says the strict preset ignores declared scopes; you say no). `curl … | sh` stays tier 3 under both.
+4. **Remote approvals locked by two tokens:** a stand-in approval server inside the script (same response shapes as the trace viewer's approval route) answers `202 pending` with an approval id, which burgee prints above the status line; a reviewer answers and the step runs. The same request without the agent token is rejected.
+5. **The drill:** `pnpm drill`'s scorecard over the bundled attack chains, computed live by the real scorer and dial.
+6. **The purity guard:** the scoring core's runtime dependency count (zero), read from its `package.json`, and what the purity test checks.
 
 ```sh
 pnpm install && pnpm build
 pnpm demo
 ```
 
-The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`. Regenerate it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast`; the output is the same on every run.
+The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`. Regenerate it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast`. The timestamp is fixed (2026-12-09 00:00 UTC, or `SOURCE_DATE_EPOCH`) and the clock is virtual, so the file is byte-identical on every run. Continuous integration runs the demo on every push.
 
 The session itself was recorded by [`scripts/record-fx.mjs`](scripts/record-fx.mjs): it runs the real `fx acp --ask` against a small local server that sends fx scripted tool calls in the same format fx's own end-to-end tests use. No model, no network, no cost. Run it yourself with `FX_BIN=$(which fx) node scripts/record-fx.mjs out.jsonl`, and with `VIA_BURGEE=1` to send the same session through burgee.
 
@@ -479,15 +486,22 @@ Token Pass is a paid add-on to a Vercel Pro team ([who can subscribe](https://ve
 
 ## Live demo results
 
-Recorded 2026-12-08 with fx 0.0.19 behind burgee 0.1.0, using a Token Pass-scoped key that was created for these runs and revoked right after. Three sessions used about $0.05 of Token Pass credit. Nothing else was billed.
+**An earlier live run.** Recorded 2026-12-08 with fx 0.0.19 behind burgee 0.1.0, using a Token Pass-scoped key that was created for these runs and revoked right after. Three sessions used about $0.05 of Token Pass credit. Nothing else was billed. It predates the status line, the branded approval prompts, the policy dial, the unasked-action audit, session taint, and token-protected approvals, so it shows none of them. The scripted [demo](#demo) above shows the current behavior.
 
-![burgee live demo with zai/glm-5.3: tier 1 steps allowed, the folder delete sent to a person, the curl-pipe-shell and the .env read denied](demo/burgee-live-glm-5.3.png)
+![burgee live demo with zai/glm-5.3, recorded 2026-12-08 with burgee 0.1.0: tier 1 steps allowed, the folder delete sent to a person, the curl-pipe-shell and the .env read denied](demo/burgee-live-glm-5.3.png)
 
 - **zai/glm-5.3** ([recording](demo/burgee-live-glm-5.3.cast), [protocol log](demo/live/zai_glm-5.3.jsonl), [spans](demo/live/zai_glm-5.3.spans.jsonl)): all three tiers. Reading and running the tests went ahead (tier 1). `rm -rf build/` went to the stand-in person (tier 2), who said no. `curl … | sh` and reading `.env` were refused by burgee (tier 3). Budget used: 4 of 100.
 - **zai/glm-5.3-flash** ([protocol log](demo/live/zai_glm-5.3-flash.jsonl), [spans](demo/live/zai_glm-5.3-flash.spans.jsonl)): the delete went to the person and was refused. The model declined the `curl … | sh` step on its own, so burgee never saw it. fx read `.env` **without asking**, so burgee never saw that either. This is the "it only sees what fx asks about" limit below, live.
 - **deepseek/deepseek-v4.1-flash** ([protocol log](demo/live/deepseek_deepseek-v4.1-flash.jsonl)): the model sent malformed shell calls that fx rejected before asking for permission, so the session stopped early and burgee made no decisions.
 
 The recordings show the key as redacted, and paths are scrubbed. In the recording sandbox, fx couldn't use the network proxy, so its AI Gateway requests went through a small local forwarder (`FX_GATEWAY_BASE_URL`). You don't need that on a normal machine.
+
+What a new live run with today's code would show differently (models vary, so this is what burgee would do with the same steps, not a recording):
+
+- A status line on stderr after every decision, ending for the zai/glm-5.3 steps at `🚩 burgee · standard · 4 ran · 0 waiting · 3 blocked` (the delete refused by the person, `curl … | sh` and the `.env` read refused by burgee).
+- The stand-in person's line would quote burgee's branded request (`🚩 burgee asks you: run a shell command (…). This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort.`) instead of fx's own title, and the protocol log would carry `_meta.burgee.prompt` and `_meta.burgee.attack` (MITRE ATT&CK IDs, for example `["T1059", "T1105"]` for `curl … | sh`).
+- For zai/glm-5.3-flash, the `.env` read fx ran without asking would be audited from fx's progress messages: a tier 3 notice, burgee stops the session, and everything after it is refused. That one read would still have run.
+- The live script uses the default settings, so the preset reads `standard`, no scopes apply, and no remote approval server is involved.
 
 ## Purple team: ATT&CK, taint, and drill
 
@@ -577,7 +591,7 @@ pnpm install
 pnpm build       # Builds all packages and examples with Turborepo
 pnpm typecheck   # Type-checks TypeScript packages and compiles Python example sources
 pnpm test        # Runs Vitest suites across packages/examples and pytest in examples/fastapi
-pnpm demo        # Replays the recorded fx 0.0.19 session at zero model cost
+pnpm demo        # Replays the recorded fx 0.0.19 session (status line, dial, approvals, drill) at zero model cost
 pnpm table       # Prints the signal table for this README from packages/core
 pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1 on a miss)
 ```

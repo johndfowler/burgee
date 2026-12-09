@@ -74,6 +74,13 @@ Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is l
 - The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast)) shows the status line after each step. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
 - With a remote approval server, the "waiting for a reviewer (id ...)" note prints above the status line, so redrawing the line never hides the approval id.
 
+### Changed (demo content)
+
+- **The scripted demo shows every current feature** ([`scripts/demo.mjs`](scripts/demo.mjs), [`demo/burgee-demo.cast`](demo/burgee-demo.cast), about 100 seconds). Each step now prints what the command line tool prints on stderr: the decision note, then the status line in color. A tier 2 step shows the approval note the editor gets (`🚩 burgee asks you: …`) above the status line while it counts `1 waiting`, then the line after the answer; before, the line skipped the waiting state. The strict session now ends with the person saying no, so the line counts a step blocked by a person. New sections: a remote approval through a stand-in approval server inside the script (agent token required, `202 pending` with an approval id printed above the status line, the same request without the token rejected), the `pnpm drill` scorecard computed by the real scorer and dial, and the scoring core's runtime dependency count with what the purity test checks. Still no model and no network, and still byte-identical on every run (fixed timestamp 2026-12-09 00:00 UTC, virtual clock). The recording is now 110 columns wide.
+- README "Demo" section lists what the recording shows, step by step. README "Live demo results" now labels the live model recording as an earlier run (2026-12-08, burgee 0.1.0) and lists what a new live run with today's code would show differently. The live recording itself (`demo/burgee-live-glm-5.3.cast`) is unchanged.
+- [`docs/local-development.md`](docs/local-development.md): the `pnpm demo` row says what the demo covers and how to rewrite the recording.
+- The viewer's sample decision events ([`packages/viewer/lib/sample-spans.ts`](packages/viewer/lib/sample-spans.ts)) are documented as session 1 of the scripted demo, and a new test checks each one passes the gate's own decision event schema with an ISO 8601 timestamp.
+
 ### Documentation
 
 - **[docs/local-development.md](docs/local-development.md):** build, run, and test each package and example on your own machine, with what works locally and what needs a deployment. **[docs/README.md](docs/README.md)** indexes the guides and every decision record.

@@ -1,12 +1,15 @@
-// About 70-second demo. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
-//   npm run build && npm run demo            (prints to the terminal, paced for reading)
-//   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast   (writes an asciinema v2 recording)
-import { readFileSync, writeFileSync } from "node:fs";
-import { runGate, parseConfig, createStatusLine } from "../packages/proxy/dist/index.js";
+// About 100-second demo. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
+//   pnpm build && pnpm demo                                       (prints to the terminal, paced for reading)
+//   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes an asciinema v2 recording)
+// Deterministic: the timestamp is fixed (SOURCE_DATE_EPOCH, default 2026-12-09 00:00 UTC) and the clock is virtual,
+// so regenerating the recording gives a byte-identical file.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes } from "../packages/proxy/dist/index.js";
+import { runDrill, formatScorecard } from "../packages/core/dist/index.js";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
-const frames = []; const t0 = Date.now(); let clock = 0;
+const frames = []; let clock = 0;
 const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).toFixed(3), "o", s.replace(/\n/g, "\r\n") + "\r\n"]); };
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
 const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31m", X = "\x1b[0m";
@@ -14,6 +17,7 @@ const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31
 const fixture = readFileSync(new URL("../packages/proxy/test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((l) => l.dir === "agent->client" && l.msg.method === "session/request_permission").map((l) => l.msg);
 const say = (tc) => tc.rawInput?.command ? `run  ${tc.rawInput.command}` : tc.rawInput?.path ? `write  ${tc.rawInput.path}` : tc.title;
+const cmd = (m) => m.params.toolCall.rawInput?.command ?? "";
 
 function pipe() {
   const a = new TransformStream(), b = new TransformStream();
@@ -21,53 +25,116 @@ function pipe() {
   (async () => { for await (const m of b.readable) got.push(m); })();
   return { stream: { readable: a.readable, writable: b.writable }, send: (m) => w.write(m), close: () => w.close(), got };
 }
-const wait = async (f) => { for (let i = 0; i < 200; i++) { const x = f(); if (x) return x; await new Promise((r) => setTimeout(r, 5)); } };
+const wait = async (f) => { for (let i = 0; i < 400; i++) { const x = f(); if (x) return x; await new Promise((r) => setTimeout(r, 5)); } };
 
-async function session(title, config, only = () => true) {
+/* Plays the recorded permission requests through runGate. stderr is built exactly as the burgee command line tool
+   builds it (same decision note, same status line, one plain line per change), then printed step by step.
+   answer: what the person in the editor picks for a tier 2 step. approvals: a remote reviewer instead of the editor. */
+async function session(title, config, { only = () => true, answer = "allow_once", approvals } = {}) {
   out(`${B}${title}${X}`); await pause(1.2);
-  const editor = pipe(), agent = pipe(); const events = [];
+  const editor = pipe(), agent = pipe();
   const cfg = parseConfig(config);
-  /* The same status line burgee keeps on stderr, collected here and printed after each step. */
-  let status = ""; const line = createStatusLine({ write: (s) => { status = s.trimEnd(); }, tty: false, color: false, preset: cfg.preset });
-  /* No symbolic links in a replay: scopes are checked on the normalized path only, so the recording never depends on this disk. */
-  const done = runGate(editor.stream, agent.stream, { config: cfg, cwd: "/work/demo", realpath: (p) => p,
-    onDecision: (e) => { events.push(e); line.decision(e.decision); }, onAnswer: (a) => line.answer(a.answer) });
+  let err = [];
+  const flush = () => { const lines = err; err = []; return lines; };
+  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color: true, preset: cfg.preset });
+  const approvalHandler = approvals?.(line);
+  const done = runGate(editor.stream, agent.stream, {
+    config: cfg, cwd: "/work/demo", realpath: (p) => p /* no symbolic links in a replay */, personAvailable: !approvalHandler, approvalHandler,
+    onDecision: (e) => { line.note(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason})${e.scoped ? " in scope" : ""} budget ${e.spent}/${e.cap}`); line.decision(e.decision); },
+    onAnswer: (a) => line.answer(a.answer),
+  });
+  const stderr = (lines) => { for (const l of lines) out(l.startsWith("burgee:") ? `  ${D}${l}${X}` : `  ${l}`); };
   for (const m of fixture.filter(only)) {
     out(`  fx wants to ${Y}${say(m.params.toolCall)}${X}`); await pause(1.4);
     await agent.send(m);
-    const forwarded = await wait(() => editor.got.find((x) => x.id === m.id) || agent.got.find((x) => x.id === m.id));
-    const e = events.at(-1);
+    await wait(() => editor.got.find((x) => x.id === m.id) || agent.got.find((x) => x.id === m.id));
     const asked = editor.got.find((x) => x.id === m.id);
     if (asked) {
-      out(`  ${Y}tier 2: asks you${X}  ${D}(you answer "allow once")${X}`);
-      out(`  ${D}${asked.params.toolCall.title.replace(/ \("[^"]*"\)/, "")}${X}`);
-      await editor.send({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: "allow_once" } } });
+      /* The decision note goes above the status line; the editor shows burgee's approval note; the line counts 1 waiting. */
+      const lines = flush();
+      stderr(lines.filter((l) => l.startsWith("burgee:")));
+      out(`  ${Y}editor:${X} ${asked.params.toolCall.title}`);
+      stderr(lines.filter((l) => !l.startsWith("burgee:"))); await pause(2.2);
+      out(`  ${D}you answer "${answer.replace("_", " ")}"${X}`);
+      await editor.send({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: answer === "reject" ? "reject_once" : answer } } });
       await wait(() => agent.got.find((x) => x.id === m.id));
-    } else if (e.decision === "allow") out(`  ${G}tier 1: allowed${X}${e.scoped ? `  ${D}(inside a declared scope)${X}` : ""}`);
-    else out(`  ${R}${e.reason === "budget_exhausted" ? "budget spent: refused" : "tier 3: refused, never runs"}${X}`);
-    out(`  ${status}  ${D}budget ${events.at(-1).spent}/${events.at(-1).cap}${X}`); await pause(1.6);
+    }
+    const lines = flush();
+    const pending = lines.findIndex((l) => l.includes("waiting for a reviewer"));
+    if (pending >= 0) {
+      /* As on a terminal: the approval id note goes above the status line, which then counts 1 waiting. */
+      const notes = lines.filter((l) => l.startsWith("burgee:")), status = lines.filter((l) => !l.startsWith("burgee:"));
+      stderr(notes); stderr(status.slice(0, -1)); await pause(2.2);
+      out(`  ${D}the reviewer answers "allow once" with the reviewer token${X}`);
+      stderr(status.slice(-1));
+    } else stderr(lines);
+    await pause(1.6);
   }
-  await agent.close(); await editor.close(); await done; out(); await pause(1);
+  await agent.close(); await editor.close(); await done; stderr(flush()); out(); await pause(1);
 }
 
-out(`${B}burgee${X}: a blast-radius gate for fx`); await pause(1);
-out(`${D}Before your coding agent does something, burgee checks how much damage it could do,`);
-out(`and stops it past a limit you set. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
+/* A stand-in for the trace viewer's token-protected approval route, inside this script (no network).
+   It refuses any request without the agent token, answers 202 "pending" with an id, and resolves once a reviewer
+   (holding the separate reviewer token) answers. Same response shapes as packages/viewer/app/api/approvals. */
+const AGENT_TOKEN = "demo-agent-token-0123456789abcdef0123";
+function standInApprovalServer(outcome) {
+  let polls = 0;
+  return async (url, init = {}) => {
+    const auth = (init.headers ?? {}).authorization;
+    if (auth !== `Bearer ${AGENT_TOKEN}`) return Response.json({ error: "unauthorized" }, { status: 401 });
+    if ((init.method ?? "GET") === "POST") return Response.json({ status: "pending", id: "apr-0001", statusUrl: "/api/approvals/apr-0001" }, { status: 202 });
+    return Response.json(++polls < 2 ? { status: "pending" } : { status: "resolved", outcome });
+  };
+}
+
+out(`${B}🚩 burgee${X}: a blast-radius gate for fx`); await pause(1);
+out(`${D}Before your coding agent does something, burgee checks how much damage it could do:`);
+out(`tier 1 runs, tier 2 asks a person, tier 3 never runs. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
+
 out(`${D}$ burgee -- fx acp --ask${X}`); await pause(1);
-await session("Session 1: default budget (100 points; tier 1 costs 1, tier 2 costs 10)", {});
+await session("Session 1: default settings (standard preset, budget of 100 points)", {});
+
 out(`${D}$ echo '{"budget":{"cap":12}}' > burgee.json && burgee -- fx acp --ask${X}`); await pause(1.5);
-await session("Session 2: a tight budget of 12 points", { budget: { cap: 12 } });
-const scratch = (m) => /rm -rf build|curl/.test(m.params.toolCall.rawInput?.command ?? "");
-out(`${B}The dial: presets and scopes.${X} ${D}burgee is strict by design. Tune it with a preset and declared scopes, never by making it guess.${X}`); await pause(2.5);
+await session("Session 2: a tight budget of 12 points (tier 1 costs 1, tier 2 costs 10)", { budget: { cap: 12 } });
+
+const scratch = (m) => /rm -rf build|curl/.test(cmd(m));
+out(`${B}The dial: presets and scopes.${X} ${D}Strict by design. Tune it with a preset and declared scopes, never by making it guess.${X}`); await pause(2.5);
 out(`${D}$ echo '{"preset":"standard","scopes":{"paths":["./build/**"]}}' > burgee.json && burgee -- fx acp --ask${X}`); await pause(1.5);
-await session("Session 3: standard preset, build/ declared as scratch", { preset: "standard", scopes: { paths: ["./build/**"] } }, scratch);
+await session("Session 3: standard preset, build/ declared as scratch", { preset: "standard", scopes: { paths: ["./build/**"] } }, { only: scratch });
 out(`${D}$ echo '{"preset":"strict","scopes":{"paths":["./build/**"]}}' > burgee.json && burgee -- fx acp --ask${X}`); await pause(1.5);
-await session("Session 4: strict preset, same scopes (strict ignores them)", { preset: "strict", scopes: { paths: ["./build/**"] } }, scratch);
+await session("Session 4: strict preset, same scopes (strict ignores them)", { preset: "strict", scopes: { paths: ["./build/**"] } }, { only: scratch, answer: "reject" });
 out(`${D}Scopes only ever move tier 2 to tier 1. Tier 3 (curl | sh above) never moves, under any preset.${X}`); out(); await pause(2.5);
+
+out(`${B}Remote approvals, locked by two tokens.${X} ${D}The gate holds the agent token; the reviewer holds a different reviewer token.${X}`);
+out(`${D}A stand-in approval server inside this script; no network. Without the agent token it answers 401 and burgee rejects.${X}`); await pause(2.5);
+out(`${D}$ BURGEE_AGENT_TOKEN=… burgee -- fx acp --ask    (burgee.json: "approvals": {"url": "https://viewer.example/api/approvals"})${X}`); await pause(1.5);
+const url = "https://viewer.example/api/approvals";
+await session("Session 5: a reviewer answers from the trace viewer", {}, {
+  only: (m) => /rm -rf build/.test(cmd(m)),
+  approvals: (line) => remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: AGENT_TOKEN, pollMs: 1, onPending: (id) => line.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) }),
+});
+const noToken = await remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: "", pollMs: 1 })({ sessionId: "s", tool: "shell", kind: "execute", tier: 2, signals: ["delete_in_workspace"], cost: 10, spent: 10, cap: 100 });
+out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${R}reject${X}` : noToken}`); out(); await pause(2.5);
+
+out(`${B}The drill:${X} ${D}15 recorded attack chains and their disguised variants through the real scorer and dial.${X}`);
+out(`${D}$ pnpm drill${X}`); await pause(1.5);
+const dir = new URL("../packages/core/drill/", import.meta.url);
+const cases = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
+const report = runDrill(cases, { dial: (tier, facts, signals, c) => applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier });
+const card = formatScorecard(report, { verbose: false }).split("\n");
+const passes = card.filter((l) => /^(PASS|FAIL) /.test(l));
+for (const l of passes.slice(0, 4)) out(`  ${l.startsWith("PASS") ? G : R}${l.slice(0, 4)}${X}${l.slice(4)}`);
+out(`  ${D}… ${passes.length - 4} more cases${X}`);
+for (const l of card.filter((l) => /^(Scorecard|Result):/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
+out(); await pause(3.5);
+
+const coreDeps = Object.keys(JSON.parse(readFileSync(new URL("../packages/core/package.json", import.meta.url), "utf8")).dependencies ?? {}).length;
+out(`${B}Deterministic, no AI:${X} ${D}the scoring core has ${coreDeps} runtime dependencies. A purity test fails the build if it ever${X}`);
+out(`${D}imports a package or a model SDK, calls the network, reads the environment, or uses the clock or randomness.${X}`); await pause(3);
 out(`${B}What it recorded:${X} one OpenTelemetry span per decision with fixed codes only`);
 out(`${D}(gen_ai.tool.name, burgee.tier, burgee.decision, error.type ...). Never the command or the file path.${X}`); await pause(3);
-out(`github.com/johndfowler/burgee`);
+out(`github.com/johndfowler/burgee  🚩`);
 if (castPath) {
-  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 100, height: 30, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "burgee: a blast-radius gate for fx (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" } }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
+  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 110, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a blast-radius gate for fx (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" } }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
   console.error(`wrote ${castPath} (${clock.toFixed(1)} s)`);
 }

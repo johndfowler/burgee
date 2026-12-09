@@ -1,4 +1,5 @@
-import { parseConfig } from "@johndfowler/burgee";
+import { ExportedDecisionSchema, parseConfig } from "@johndfowler/burgee";
+import { SAMPLE_RECORDED_SPANS } from "../lib/sample-spans.js";
 import { describe, expect, it } from "vitest";
 import { redactTelemetryEvent, sanitizeTelemetryUrl } from "../lib/browser-telemetry.js";
 import { appendDecisionEvent } from "../lib/decision-log.js";
@@ -105,6 +106,13 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
         ],
       },
     });
+  });
+
+  it("ships sample decision events that pass the gate's own event schema", () => {
+    for (const { id: _id, source: _source, ...event } of SAMPLE_RECORDED_SPANS) {
+      expect(ExportedDecisionSchema.safeParse(event).success).toBe(true);
+      expect(new Date(event.timestamp).toISOString()).toBe(event.timestamp);
+    }
   });
 
   it("replays recorded fx 0.0.19 demo deterministically at zero cost", async () => {
