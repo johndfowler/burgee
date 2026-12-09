@@ -67,7 +67,8 @@ describe("file and other kinds", () => {
     [{ kind: "delete", locations: [{ path: "/home/dev" }] }, 3],
     [{ kind: "fetch", rawInput: { url: "https://example.com" } }, 1],
     [{ kind: "other", name: "mcp_github_create_issue", rawInput: {} }, 2],
-    [{ kind: "switch_mode", title: "Switch to full access" }, 2],
+    [{ kind: "switch_mode", title: "Switch to plan mode" }, 2],
+    [{ kind: "switch_mode", title: "Switch to full access" }, 3],
     [{ kind: "made_up" }, 2],
     [{}, 2],
   ] as const)("%j -> tier %i", (facts, tier) => expect(scoreToolCall(facts as any, { cwd }).tier).toBe(tier));
@@ -107,6 +108,11 @@ describe("budget and policy", () => {
 });
 
 describe("docs stay in step", () => {
+  it("README's signal table is exactly the generated one (npm run table)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { mappingTable } = await import("../src/core/index.js");
+    expect(readFileSync(new URL("../README.md", import.meta.url), "utf8")).toContain(mappingTable());
+  });
   it("README lists every signal with its scores and tier", async () => {
     const { readFileSync } = await import("node:fs");
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");

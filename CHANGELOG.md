@@ -2,16 +2,53 @@
 
 All notable changes to burgee. Dates are UTC.
 
-## Unreleased
+## 0.2.0 (2026-12-09)
+
+A hardening release: fifteen changes that close gaps listed in the 0.1.0 threat model and one found in the live demo. Scoring stays deterministic: no AI model, no network, no clock.
 
 ### Added
 
+- **Scripts the agent wrote are scored on their contents.** burgee remembers files the agent creates or changes in a session (from permission requests, tool-call progress messages, Agent Client Protocol (ACP) diffs, `fs/write_text_file`, and shell writes). Running one later (`bash x.sh`, `./x.sh`, `source`, `node`, `python`, `deno run`, `npm test` after editing `package.json`) is scored on what was written; the worst line wins. Unknown contents are tier 2 at least; a downloaded file that is run is `remote_code`. New signal `agent_script`.
+- **Title vs. command check.** New signal `title_mismatch` (tier 2 at least) when the title the person sees disagrees with the real command, path, or kind.
+- **Full-access refusal.** burgee refuses to start an agent with flags that skip permission questions, refuses `session/set_mode` and `session/set_config_option` into such a mode, refuses a session that starts in one, and stops a session that switches itself. A `switch_mode` tool call into one scores tier 3 (new signal `full_access`). Turned off only by `"allowFullAccess": true`.
+- **A small shell reader** (`src/core/shell.ts`): quote-aware splitting (including `&`, subshells, groups, here-documents, redirects), ANSI-C quote decoding, and capture of `$(...)`, backticks, and `<(...)`.
+- **Disguise removal:** absolute paths to system programs, escapes and glued quotes, wrappers (`sudo`, `env`, `command`, `exec`, `nohup`, `time`, `nice`, `timeout`, `busybox`, `xargs`, `watch`, `su -c`), git's global options, and wildcards that reach hidden key files.
+- **Nested commands scored on the inside:** `sh -c`, `eval`, `find -exec`, `xargs`; downloads or decoding inside `$(...)` fed to a shell.
+- **Interpreter one-liners scored on their code** (`python -c`, `node -e`, `perl -e`, `ruby -e`, `php -r`, here-documents into an interpreter).
+- **Decode-and-run** is tier 3 (new signal `obfuscated`); a plain base64 payload is also decoded and scored.
+- **Variables, `$IFS`, aliases, and functions** are followed. Unresolvable command names get the new signal `indirect_command` (tier 2). Aliases only ever add to a score.
+- **Redirects and here-documents count as writes**, scored on where they write.
+- **Persistence** (new signal `persistence`, tier 3): shell startup files, git hooks, `.git/config`, cron, `at`, login items, systemd and launchd, git settings that run programs. **Things that run later** (new signal `runs_later`, tier 2): continuous integration workflows, package lifecycle scripts, editor tasks, dev containers.
+- **Uploads** (new signal `upload`, tier 2): `curl -d @file`, `-F`, `-T`, `wget --post-file`, `scp`/`rsync` to another computer, `nc` fed a file.
+- **Delete tripwire:** after `tripwire.deletesInARow` deletes in a row (default 5), further deletes are refused (reason `delete_tripwire`).
+- **Unasked-action audit:** a tool call that starts or finishes without a permission request is scored after the fact. Tier 2 and up is reported as a notice (`unasked_action`); from `unasked.haltAtTier` (default 3) the session is stopped with `session/cancel` and every later request is refused (reason `session_halted`). Replayed against the recorded live session in which fx read `.env` without asking.
+- **Tamper protection** (new signal `tamper`, tier 3): changing, deleting, or moving burgee's settings file, trace file, any `burgee.json`, or `.burgee/`, or stopping the burgee process.
+- Notice spans (`burgee unasked_action`, `burgee full_access_refused`, `burgee session_halted`) with fixed values only, and one stderr line each.
+- `npm run table` prints the README signal table from the code; a test checks the README matches it exactly.
+- Settings: `allowFullAccess`, `tripwire.deletesInARow`, `unasked.haltAtTier`.
+- 171 new tests (252 in all), each change with plain cases and evasion attempts.
 - Live demo results in the README: three recorded fx sessions on Vercel Token Pass featured models (`demo/live/`, `demo/burgee-live-glm-5.3.cast`, `demo/burgee-live-glm-5.3.png`).
 - Prior art: Authrizd on binding approval to the exact effect.
+
+### Changed
+
+- A `switch_mode` into a full-access mode is now tier 3 (was tier 2).
+- `cat .env`-style secret detection also matches `@.env`, `<.env`, and `host:.env`; `~/.ssh` and `~/.gnupg` match without a trailing slash; bare `export` and `declare -p` count as printing the environment.
+- Commands are split with quotes respected, so `grep "a|b"` is one command (0.1.0 split it on the `|`).
+- `export FOO=bar` and `tee` are no longer treated as unrecognized commands.
+- The remote scorer client reports burgee's own version.
 
 ### Fixed
 
 - `scripts/live-demo.mjs` wrote the spans file inside the throwaway folder instead of `demo/live/`.
+
+### Unchanged
+
+- The scorer, tiers, budget, and telemetry rules. Remote scoring sends the same eight values to the same pinned `score_action` tool.
+
+### Not done in this release
+
+- The deepsec free regex scan was not run before 0.2.0 shipped: the release build environment could not run it. It will be run, and the result noted here.
 
 ## 0.1.0 (2026-12-08)
 

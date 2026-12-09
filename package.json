@@ -1,6 +1,6 @@
 {
   "name": "@johndfowler/burgee",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "burgee: a blast-radius gate for fx and any Agent Client Protocol coding agent. Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.",
   "license": "MIT",
   "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
@@ -50,7 +50,8 @@
     "prepare": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "demo": "node scripts/demo.mjs"
+    "demo": "node scripts/demo.mjs",
+    "table": "node scripts/mapping-table.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.13.2",
