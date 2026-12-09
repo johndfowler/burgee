@@ -1,6 +1,7 @@
 export * from "./core/index.js";
 export { runGate, type GateOptions, type GateEvent, type GateNotice, type ApprovalPrompt, type ApprovalOutcome } from "./proxy.js";
-export { loadConfig, parseConfig, skipsPermissions, ConfigSchema, DEFAULT_REMOTE_URL, type GateConfig } from "./config.js";
+export { loadConfig, parseConfig, skipsPermissions, effectiveOf, ConfigSchema, DEFAULT_REMOTE_URL, PRESETS, type GateConfig } from "./config.js";
+export { applyScopes, targetsOf, pathInScope, branchInScope, hostInScope, fsRealpath, NO_SCOPES, type Preset, type Scopes, type Targets, type Realpath } from "./scopes.js";
 export { remoteScorer, PINNED_SCORE_ACTION, type RemoteScorer } from "./remote.js";
 export { JsonLinesSpanExporter, traceToFile } from "./trace-file.js";
 export { TRACER_NAME, VERSION } from "./telemetry.js";

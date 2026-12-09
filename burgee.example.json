@@ -1,4 +1,10 @@
 {
+  "preset": "standard",
+  "scopes": {
+    "paths": ["./tmp/**", "./build/**"],
+    "branches": ["feat/*", "scratch/**"],
+    "hosts": ["localhost", "127.0.0.1"]
+  },
   "budget": { "cap": 100, "points": { "1": 1, "2": 10 } },
   "whenNoPerson": "deny",
   "allowAlways": "downgrade",

@@ -22,6 +22,7 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
 - [Install](#install)
 - [Use it with fx](#use-it-with-fx)
 - [Settings (burgee.json)](#settings-burgeejson)
+  - [Presets and scopes](#presets-and-scopes)
 - [How an action is scored](#how-an-action-is-scored)
 - [The budget](#the-budget)
 - [What burgee records](#what-burgee-records)
@@ -91,7 +92,9 @@ Every message passes through untouched, except `session/request_permission`. For
 2. **Checks the budget**. Every action that runs costs points. If the next one would go over the session's limit, burgee answers "reject", whatever the tier.
 3. **Records** the decision as one OpenTelemetry (OTel) span. OpenTelemetry is the open standard for traces and metrics ([opentelemetry.io](https://opentelemetry.io)). Only fixed labels and numbers are recorded, never the command or the file path.
 
-If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off (`"allowAlways": "pass"`, or dynamically via Vercel Flags SDK in the viewer).
+If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off (`"allowAlways": "pass"`, or dynamically via Vercel Flags SDK in the viewer), except under the `strict` preset, which always changes it.
+
+If you declare scopes (scratch folders, throwaway branches, local hosts), a tier 2 action whose every target is inside them runs as tier 1 instead of asking you. Tier 3 never moves. See [Presets and scopes](#presets-and-scopes).
 
 burgee also reads a few other messages as they pass, without changing them:
 
@@ -201,6 +204,12 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 {
   "budget": { "cap": 100, "points": { "1": 1, "2": 10 } },
   "whenNoPerson": "deny",
+  "preset": "standard",
+  "scopes": {
+    "paths": ["./tmp/**", "./build/**"],
+    "branches": ["feat/*", "scratch/**"],
+    "hosts": ["localhost", "127.0.0.1"]
+  },
   "allowAlways": "downgrade",
   "routineCommands": ["make preview"],
   "allowFullAccess": false,
@@ -216,8 +225,12 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `budget.points.1` | `1` | Cost of a tier 1 action that runs. |
 | `budget.points.2` | `10` | Cost of a tier 2 action a person approves. Must be at least the tier 1 cost. |
 | `whenNoPerson` | `"deny"` | With `--no-person`: refuse tier 2 (`"deny"`) or pass it on anyway (`"forward"`). |
-| `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). |
-| `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. |
+| `preset` | `"standard"` | How tight the dial is: `"strict"`, `"standard"`, or `"relaxed"`. `"standard"` is the behavior burgee had before presets existed. See [Presets and scopes](#presets-and-scopes). |
+| `scopes.paths` | `[]` | Scratch paths: globs relative to the repo, such as `./tmp/**`. Not absolute, no `..`, and not starting with a wildcard. |
+| `scopes.branches` | `[]` | Throwaway branches: globs such as `feat/*`. Not a bare wildcard, never `main` or `master`. |
+| `scopes.hosts` | `[]` | Local hosts, matched exactly: `localhost`, `127.0.0.1`, `::1`, or names you list. No wildcards. |
+| `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). `strict` always downgrades. |
+| `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. Ignored under `strict`. |
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
 | `tripwire.deletesInARow` | `5` | After this many deletes in a row, refuse further deletes in the session. `null` turns it off. |
 | `unasked.haltAtTier` | `3` | An action the agent ran without asking is always reported from tier 2 up. From this tier up, burgee also stops the session. `2` is stricter; `null` only reports. |
@@ -227,6 +240,27 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `scoring.pin` | built in | Fingerprint of the server's `score_action` tool. `null` skips the check (for your own server while you build it). |
 
 A full example is in [`burgee.example.json`](burgee.example.json).
+
+### Presets and scopes
+
+burgee is strict by design. It scores the worst plausible day, with no sense of how likely that day is, so some ordinary steps (clearing a build folder, pushing a feature branch) land in tier 2 and ask you. That is on purpose: burgee is not meant to be switched on and forgotten. If it asks too often for your team, tune it with a preset and declared scopes, never by making it guess. There is no model and no probability anywhere in the dial, and the same step with the same settings always gets the same answer.
+
+| Preset | What it does |
+| --- | --- |
+| `strict` | Ignores `routineCommands` and `scopes`, and always turns "allow for this session" into "allow once". Every tier 2 step asks a person. Good for training and for new teams. |
+| `standard` (default) | Exactly the behavior before presets. `routineCommands` and `allowAlways` work as set. A tier 2 step whose every target is inside a declared scope runs as tier 1. |
+| `relaxed` | Everything in `standard`, plus a force push or remote branch delete on a declared throwaway branch also runs as tier 1. |
+
+What a scope covers, and how it is matched:
+
+- **Only tier 2 moves, and only down to tier 1.** Tier 3 (secrets, identity keys, things that run later on their own such as shell startup files and git hooks, code off the internet such as `curl … | sh`, and changes to burgee itself) never moves under any preset or scope. Tier 1 stays tier 1.
+- **Every target must be in scope.** A target is a file path the step reads, writes, moves, or deletes; a branch a push sends to or deletes; a host it reaches or uploads to. One target outside the scopes keeps the step at tier 2.
+- **Fail-closed.** A target burgee cannot name keeps the step at tier 2: variables, `$(...)`, wildcards like `tmp/*`, `git push` without a branch, `HEAD`, commands burgee does not read word by word, and any step that also carries another warning (an unrecognized command, admin rights, a title that disagrees with the command, a script the agent wrote, and so on).
+- **Paths are normalized first.** `./tmp/../src` is `src`, so it is not in `./tmp/**`. A path outside the working folder never matches. `./tmp/**` also covers the `tmp` folder itself.
+- **Symbolic links are followed.** A link inside a scratch folder that points outside it is out of scope. A path that does not exist yet is checked through the nearest folder that does.
+- **Matching uses Node.js's own `path.matchesGlob`.** No new dependency.
+
+When a scope moves a step, the gate's answer carries `_meta.burgee.scoped: true`, and the one-line decision note on stderr says so too, for example `burgee: allow shell tier 1 (tier_1) in scope budget 1/100`.
 
 ## How an action is scored
 
@@ -355,14 +389,14 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A 60-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called.
+A 70-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate: once with the default settings, once with a tight budget, then the same `rm -rf build` under the `standard` preset with `build/` declared as scratch (runs as tier 1) and under `strict` (asks you). No model is called.
 
 ```sh
 pnpm install && pnpm build
 pnpm demo
 ```
 
-The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`.
+The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`. Regenerate it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast`; the output is the same on every run.
 
 The session itself was recorded by [`scripts/record-fx.mjs`](scripts/record-fx.mjs): it runs the real `fx acp --ask` against a small local server that sends fx scripted tool calls in the same format fx's own end-to-end tests use. No model, no network, no cost. Run it yourself with `FX_BIN=$(which fx) node scripts/record-fx.mjs out.jsonl`, and with `VIA_BURGEE=1` to send the same session through burgee.
 
@@ -464,12 +498,13 @@ pnpm table       # Prints the signal table for this README from packages/core
 ```
 
 - [`packages/core`](packages/core): scoring, mapping, budget, policy, shell reader (`shell.ts`), and session memory (`session.ts`). Zero runtime dependencies, zero input/output (I/O). Shared across the proxy, `eve` scorer, viewer, Drop bundle, and examples.
-- [`packages/proxy`](packages/proxy): the CLI ACP gate, full-access refusal, unasked-action audit, delete tripwire, OpenTelemetry spans, and `repo-hygiene` / `packaging` verification tests.
+- [`packages/proxy`](packages/proxy): the CLI ACP gate, the policy dial (presets and scopes, `scopes.ts`), full-access refusal, unasked-action audit, delete tripwire, OpenTelemetry spans, and `repo-hygiene` / `packaging` verification tests.
 - [`packages/scorer`](packages/scorer): `eve` Model Context Protocol (MCP) scorer server (`score_action` and `explain_tiers`).
 - [`packages/viewer`](packages/viewer): Next.js trace viewer, Vercel Sandbox runner, Workflow SDK durable approvals, Chat SDK responder, Flags SDK controls, Queues SDK event ingestion, BotID protection, and UI SDK + Streamdown interface.
 - [`packages/drop`](packages/drop): static browser bundle for Vercel Drop.
 - [`examples/`](examples/): labeled example applications for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI`, and `xmcp`.
 - [`docs/adr/`](docs/adr/): Architecture Decision Records explaining key design boundaries.
+- [`DEPENDENCIES.md`](DEPENDENCIES.md): every dependency, its version and license, and why it is here. Regenerate with `node scripts/gen-deps.mjs` after changing a `package.json`.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). Platform roles are documented in [COVERAGE.md](COVERAGE.md).
 
