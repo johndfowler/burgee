@@ -20,6 +20,7 @@ import { decide, emptySession, isDelete, isFullAccessMode, learnToolCall, mapToo
 import { budgetOf, policyOf, type GateConfig } from "./config.js";
 import { recordDecision, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
+import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
 const PermissionParams = z.looseObject({
@@ -59,11 +60,28 @@ export type GateNotice = {
   action?: "warn" | "halt" | "refuse";
 };
 
+export type ApprovalPrompt = {
+  sessionId: string;
+  tool: string;
+  kind: string;
+  tier: 1 | 2 | 3;
+  signals: readonly Signal[];
+  cost: number;
+  spent: number;
+  cap: number;
+};
+
+export type ApprovalOutcome = "allow_once" | "allow_always" | "reject" | "cancelled";
+
 export type GateOptions = {
   config: GateConfig;
   /* Is there a person on the client side who can answer? false in CI. */
   personAvailable?: boolean;
   remote?: RemoteScorer;
+  /* Optional remote/durable Tier-2 approval handler (e.g. Vercel Workflow + Chat SDK). */
+  approvalHandler?: (prompt: ApprovalPrompt) => Promise<ApprovalOutcome>;
+  /* Optional non-blocking sink for closed-set decision and notice events (e.g. Vercel Queues). */
+  eventSink?: EventSink;
   /* Default working directory when the session did not name one. */
   cwd?: string;
   /* Called for every decision (the CLI prints a one-line summary to stderr). */
@@ -90,7 +108,18 @@ type SessionState = {
 };
 const MAX_SEEN = 2000;
 
-type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean };
+type DecisionMeta = {
+  sessionId: string;
+  tool: string;
+  kind: string;
+  tier?: 1 | 2 | 3;
+  signals?: readonly Signal[];
+  decision: "allow" | "forward" | "deny";
+  reason: Reason;
+  cost: number;
+  scorer: "local" | "remote" | "remote_fallback" | "none";
+};
+type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
 const key = (id: unknown) => JSON.stringify(id);
 const isRequest = (m: AnyMessage): m is AnyMessage & { method: string; id: string | number; params?: unknown } =>
   "method" in m && "id" in m && m.id !== undefined && m.id !== null;
@@ -119,7 +148,43 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   };
   const stateOf = (s: string) => sessionOf(s).budget;
   const setBudget = (s: string, b: BudgetState) => { sessionOf(s).budget = b; };
-  const notice = (n: GateNotice) => { recordNotice(n); opts.onNotice?.(n); };
+  const emitSink = (evt: ExportedEvent) => {
+    if (!opts.eventSink) return;
+    Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
+  };
+  const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error") => {
+    emitSink({
+      type: "decision",
+      sessionId: sanitizeSessionId(meta.sessionId),
+      tool: meta.tool,
+      kind: meta.kind,
+      ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
+      ...(meta.signals ? { signals: [...meta.signals] } : {}),
+      decision: meta.decision,
+      reason: meta.reason,
+      cost: meta.cost,
+      spent,
+      cap: budget.cap,
+      scorer: meta.scorer,
+      ...(personAnswer ? { personAnswer } : {}),
+      timestamp: new Date().toISOString(),
+    });
+  };
+  const notice = (n: GateNotice) => {
+    recordNotice(n);
+    emitSink({
+      type: "notice",
+      sessionId: sanitizeSessionId(n.sessionId),
+      code: n.code,
+      ...(n.tool ? { tool: n.tool } : {}),
+      ...(n.kind ? { kind: n.kind } : {}),
+      ...(n.tier !== undefined ? { tier: n.tier } : {}),
+      ...(n.signals ? { signals: [...n.signals] } : {}),
+      ...(n.action ? { action: n.action } : {}),
+      timestamp: new Date().toISOString(),
+    });
+    opts.onNotice?.(n);
+  };
 
   /* Stops a session: tells the agent to cancel its current turn, and refuses everything after. */
   async function halt(sessionId: string, reason: Reason): Promise<void> {
@@ -182,7 +247,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     }
   }
 
-  const pick = (options: PermissionOption[], kind: "allow_once" | "reject_once"): PermissionOption | undefined =>
+  const pick = (options: PermissionOption[], kind: "allow_once" | "reject_once" | "allow_always"): PermissionOption | undefined =>
     options.find((o) => o.kind === kind) ?? (kind === "reject_once" ? options.find((o) => o.kind === "reject_always") : undefined);
 
   const answer = async (id: string | number, outcome: RequestPermissionResponse) => toAgent.write({ jsonrpc: "2.0", id, result: outcome } as AnyMessage);
@@ -193,6 +258,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       const span = startDecisionSpan("unknown", undefined);
       recordDecision(span, { kind: "unknown", decision: "deny", reason: "malformed_request", cost: 0, spent: 0, cap: budget.cap, scorer: "none" });
       span.end();
+      emitDecision({ sessionId: "unknown", tool: "unknown", kind: "unknown", decision: "deny", reason: "malformed_request", cost: 0, scorer: "none" }, 0);
       opts.onDecision?.({ sessionId: "unknown", tool: "unknown", kind: "unknown", decision: "deny", reason: "malformed_request", spent: 0, cap: budget.cap });
       /* An error answer is a refusal to every ACP agent (fx: error, cancel, or malformed = deny). */
       await toAgent.write({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "burgee: " + REASON_TEXT.malformed_request } } as AnyMessage);
@@ -223,7 +289,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
     }
     const state = stateOf(p.sessionId);
-    let { decision, reason, cost } = st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, personAvailable, mapped.signals, st.deletesInARow);
+    const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
+    let { decision, reason, cost } = st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
     const options = p.options as PermissionOption[];
     let chosen: PermissionOption | undefined;
     if (decision === "allow") {
@@ -231,6 +298,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       if (!chosen) { decision = "deny"; reason = "no_option"; }
     }
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer };
     recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap });
 
@@ -238,14 +306,75 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if (decision === "allow") {
       setBudget(p.sessionId, spend(state, tier, budget));
       span.end();
+      emitDecision(meta, spent);
       await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason } } });
     } else if (decision === "forward") {
       /* Reserve the points now; give them back if the person says no. */
       setBudget(p.sessionId, spend(state, tier, budget));
-      forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals) });
-      await toClient.write(msg as AnyMessage);
+      if (opts.approvalHandler) {
+        let outcome: ApprovalOutcome;
+        try {
+          outcome = await opts.approvalHandler({
+            sessionId: p.sessionId,
+            tool,
+            kind: mapped.kind,
+            tier,
+            signals: mapped.signals,
+            cost,
+            spent,
+            cap: budget.cap,
+          });
+        } catch {
+          outcome = "reject";
+        }
+        let code: Parameters<typeof recordPersonAnswer>[1];
+        let response: RequestPermissionResponse;
+        const allowOnceOpt = pick(options, "allow_once");
+        const allowAlwaysOpt = pick(options, "allow_always");
+        const rejectOpt = pick(options, "reject_once");
+        if (outcome === "allow_once" && allowOnceOpt) {
+          code = "allow_once";
+          response = { outcome: { outcome: "selected", optionId: allowOnceOpt.optionId }, _meta: { burgee: { tier, reason } } };
+        } else if (outcome === "allow_always") {
+          if (cfg.allowAlways === "downgrade" && allowOnceOpt) {
+            code = "allow_always_downgraded";
+            response = { outcome: { outcome: "selected", optionId: allowOnceOpt.optionId }, _meta: { burgee: { tier, reason } } };
+          } else if (allowAlwaysOpt) {
+            code = "allow_always";
+            response = { outcome: { outcome: "selected", optionId: allowAlwaysOpt.optionId }, _meta: { burgee: { tier, reason } } };
+          } else {
+            code = "reject";
+            response = rejectOpt
+              ? { outcome: { outcome: "selected", optionId: rejectOpt.optionId }, _meta: { burgee: { tier, reason: "no_option", message: REASON_TEXT.no_option } } }
+              : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason: "no_option", message: REASON_TEXT.no_option } } };
+          }
+        } else if (outcome === "cancelled") {
+          code = "cancelled";
+          response = rejectOpt
+            ? { outcome: { outcome: "selected", optionId: rejectOpt.optionId }, _meta: { burgee: { tier, reason, message: "Cancelled by approver." } } }
+            : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason } } };
+        } else {
+          code = "reject";
+          response = rejectOpt
+            ? { outcome: { outcome: "selected", optionId: rejectOpt.optionId }, _meta: { burgee: { tier, reason, message: "Rejected by approver." } } }
+            : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason } } };
+        }
+        if (code === "reject" || code === "cancelled") {
+          setBudget(p.sessionId, refund(stateOf(p.sessionId), tier, budget));
+          if (isDelete(mapped.signals) && st.deletesInARow > 0) st.deletesInARow--;
+        }
+        const finalSpent = stateOf(p.sessionId).spent;
+        recordPersonAnswer(span, code, finalSpent);
+        span.end();
+        emitDecision(meta, finalSpent, code);
+        await answer(msg.id, response);
+      } else {
+        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
+        await toClient.write(msg as AnyMessage);
+      }
     } else {
       span.end();
+      emitDecision(meta, spent);
       const reject = pick(options, "reject_once");
       await answer(msg.id, reject
         ? { outcome: { outcome: "selected", optionId: reject.optionId }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } }
@@ -276,8 +405,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       const st = sessionOf(pending.sessionId);
       if (pending.deleted && st.deletesInARow > 0) st.deletesInARow--;
     }
-    recordPersonAnswer(pending.span, code, stateOf(pending.sessionId).spent);
+    const finalSpent = stateOf(pending.sessionId).spent;
+    recordPersonAnswer(pending.span, code, finalSpent);
     pending.span.end();
+    emitDecision(pending.meta, finalSpent, code);
     return out;
   }
 
@@ -359,7 +490,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
 
   await Promise.race([pumpFromClient(), pumpFromAgent()]);
   /* A forwarded request still open when a side closes never runs: end its span as cancelled. */
-  for (const p of forwarded.values()) { recordPersonAnswer(p.span, "cancelled", stateOf(p.sessionId).spent); p.span.end(); }
+  for (const p of forwarded.values()) {
+    const spent = stateOf(p.sessionId).spent;
+    recordPersonAnswer(p.span, "cancelled", spent);
+    p.span.end();
+    emitDecision(p.meta, spent, "cancelled");
+  }
   sessions.clear();
   forwarded.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>burgee offline playground (Vercel Drop bundle)</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>burgee offline playground</h1>
+        <p>
+          Pure deterministic blast-radius scoring by John D. Fowler running locally in your browser via
+          <code>@johndfowler/burgee-core</code>. No model decides any tier. Drag <code>packages/drop/dist/site/</code>
+          or <code>packages/drop/dist/burgee-drop.zip</code> onto <code>vercel.com/drop</code> to host this static bundle anywhere.
+        </p>
+      </header>
+
+      <section>
+        <h2>1. Score one coding-agent step locally</h2>
+        <label for="kind">Agent Client Protocol (ACP) tool kind</label>
+        <select id="kind">
+          <option value="execute">execute (shell command)</option>
+          <option value="read">read (read file)</option>
+          <option value="edit">edit (write or edit file)</option>
+          <option value="delete">delete (remove file)</option>
+          <option value="fetch">fetch (network request)</option>
+          <option value="switch_mode">switch_mode</option>
+        </select>
+
+        <label for="command">Command or path input</label>
+        <input id="command" type="text" value="cat .env" />
+
+        <label for="cwd">Workspace directory</label>
+        <input id="cwd" type="text" value="/work/demo" />
+
+        <button id="run-score" type="button">Score deterministically</button>
+        <pre id="score-out" aria-live="polite"></pre>
+      </section>
+
+      <section>
+        <h2>2. Inspect an OpenTelemetry trace file (.spans.jsonl)</h2>
+        <p>Loads the recorded sample trace from <code>fx</code> or upload your own local <code>.spans.jsonl</code> file.</p>
+        <input id="span-file" type="file" accept=".jsonl,.txt" />
+        <table>
+          <thead>
+            <tr>
+              <th>Span</th>
+              <th>Tier</th>
+              <th>Decision</th>
+              <th>Signals</th>
+              <th>Budget</th>
+            </tr>
+          </thead>
+          <tbody id="span-rows"></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script type="module">
+      import { scoreToolCall } from "./burgee-core.js";
+
+      const kindEl = document.getElementById("kind");
+      const commandEl = document.getElementById("command");
+      const cwdEl = document.getElementById("cwd");
+      const outEl = document.getElementById("score-out");
+      const rowsEl = document.getElementById("span-rows");
+      const fileEl = document.getElementById("span-file");
+
+      function runScore() {
+        const kind = kindEl.value;
+        const val = commandEl.value;
+        const rawInput =
+          kind === "execute" ? { command: val } :
+          kind === "fetch" ? { url: val } :
+          kind === "switch_mode" ? { modeId: val } :
+          { path: val };
+        const result = scoreToolCall({ kind, title: val, rawInput }, { cwd: cwdEl.value });
+        outEl.className = `tier-${result.tier}`;
+        outEl.textContent = JSON.stringify({
+          tier: result.tier,
+          signals: result.signals,
+          answers: result.answers,
+        }, null, 2);
+      }
+
+      function renderSpans(jsonlText) {
+        rowsEl.innerHTML = "";
+        for (const line of jsonlText.split(/\r?\n/)) {
+          if (!line.trim()) continue;
+          const span = JSON.parse(line);
+          const attrs = span.attributes || {};
+          const tr = document.createElement("tr");
+          tr.className = attrs["burgee.tier"] ? `tier-${attrs["burgee.tier"]}` : "";
+          const cols = [
+            span.name || "-",
+            attrs["burgee.tier"] ?? "-",
+            attrs["burgee.decision"] ? `${attrs["burgee.decision"]} (${attrs["burgee.reason"] ?? ""})` : "-",
+            Array.isArray(attrs["burgee.signals"]) ? attrs["burgee.signals"].join(", ") : "-",
+            attrs["burgee.budget.cap"] != null ? `${attrs["burgee.budget.spent"] ?? 0}/${attrs["burgee.budget.cap"]}` : "-",
+          ];
+          for (const text of cols) {
+            const td = document.createElement("td");
+            td.textContent = String(text);
+            tr.appendChild(td);
+          }
+          rowsEl.appendChild(tr);
+        }
+      }
+
+      document.getElementById("run-score").addEventListener("click", runScore);
+      fileEl.addEventListener("change", async () => {
+        const file = fileEl.files && fileEl.files[0];
+        if (!file) return;
+        renderSpans(await file.text());
+      });
+
+      runScore();
+      fetch("./sample-spans.jsonl")
+        .then((r) => (r.ok ? r.text() : ""))
+        .then((txt) => { if (txt) renderSpans(txt); })
+        .catch(() => {});
+    </script>
+  </body>
+</html>

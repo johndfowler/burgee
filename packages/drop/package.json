@@ -1,0 +1,26 @@
+{
+  "name": "@johndfowler/burgee-drop",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Zero-backend static playground and session trace inspector for burgee, packaged for one-drag Vercel Drop deployment.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build-drop.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@johndfowler/burgee-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

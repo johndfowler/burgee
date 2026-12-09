@@ -50,7 +50,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const VIA = process.env.VIA_BURGEE === "1";
 const cmd = VIA ? process.execPath : FX;
-const args = VIA ? [new URL("../dist/cli.js", import.meta.url).pathname, "--trace-file", join(root, "spans.jsonl"), "--", FX, "acp", "--ask"] : ["acp", "--ask"];
+const args = VIA ? [new URL("../packages/proxy/dist/cli.js", import.meta.url).pathname, "--trace-file", join(root, "spans.jsonl"), "--", FX, "acp", "--ask"] : ["acp", "--ask"];
 const child = spawn(cmd, args, {
   cwd: ws,
   env: { PATH: process.env.PATH, HOME: home, AI_GATEWAY_API_KEY: "fake-local-key", VERCEL_OIDC_TOKEN: "", FX_GATEWAY_BASE_URL: base, FX_GATEWAY_CHAT_URL: `${base}/v4/ai/language-model`, FX_MODEL: "openai/gpt-5", FX_AUTO_UPGRADE: "0", FX_SOUND: "0", FX_TEST_GATEWAY_CREDITS_URL: "http://127.0.0.1:9/coding-agent/v1/credits" },

@@ -1,7 +1,8 @@
 {
-  "name": "@johndfowler/burgee",
-  "version": "0.2.0",
-  "description": "burgee: a blast-radius gate for fx and any Agent Client Protocol coding agent. Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.",
+  "name": "burgee-monorepo",
+  "version": "0.3.0",
+  "private": true,
+  "description": "burgee monorepo: deterministic blast-radius gate for coding agents, Model Context Protocol (MCP) scorer, trace viewer, Vercel Sandbox live demo, and framework examples.",
   "license": "MIT",
   "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
   "homepage": "https://github.com/johndfowler/burgee#readme",
@@ -12,62 +13,21 @@
   "bugs": {
     "url": "https://github.com/johndfowler/burgee/issues"
   },
-  "keywords": [
-    "fx",
-    "acp",
-    "agent-client-protocol",
-    "permissions",
-    "blast-radius",
-    "opentelemetry",
-    "mcp",
-    "coding-agent"
-  ],
-  "type": "module",
-  "bin": {
-    "burgee": "dist/cli.js"
-  },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./core": {
-      "types": "./dist/core/index.d.ts",
-      "import": "./dist/core/index.js"
-    }
-  },
-  "files": [
-    "dist",
-    "burgee.example.json",
-    "LICENSE",
-    "README.md"
-  ],
+  "packageManager": "pnpm@12.21.0",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepare": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
     "demo": "node scripts/demo.mjs",
     "table": "node scripts/mapping-table.mjs"
   },
-  "dependencies": {
-    "@agentclientprotocol/sdk": "^2.13.2",
-    "@ai-sdk/mcp": "^2.0.111",
-    "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/core": "^2.12.0",
-    "@opentelemetry/sdk-trace-base": "^2.12.0",
-    "ai": "^7.1.2",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "turbo": "^2.11.14",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }

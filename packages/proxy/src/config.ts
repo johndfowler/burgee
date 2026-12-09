@@ -34,6 +34,16 @@ export const ConfigSchema = z.strictObject({
     /* fingerprintTools digest of the server's score_action; null skips the drift check (your own server while you build it). */
     pin: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/).nullable().optional(),
   }).default({ mode: "local", url: DEFAULT_REMOTE_URL, timeoutMs: 3000 }),
+  /* Optional remote Tier-2 approval webhook (for example durable Vercel Workflow + Chat SDK approvals). */
+  approvals: z.strictObject({
+    url: httpsOrLoopback,
+    timeoutMs: z.number().int().min(1000).max(86_400_000).default(14_400_000),
+  }).optional(),
+  /* Optional non-blocking decision/notice sink (for example Vercel Queues ingestion). Closed-set attributes only. */
+  events: z.strictObject({
+    url: httpsOrLoopback,
+    timeoutMs: z.number().int().min(100).max(30_000).default(2000),
+  }).optional(),
 }).refine((c) => c.budget.points["2"] >= c.budget.points["1"], { message: "budget.points.2 must be at least budget.points.1", path: ["budget", "points"] });
 
 export type GateConfig = z.infer<typeof ConfigSchema>;

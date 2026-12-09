@@ -2,7 +2,7 @@
 //   npm run build && npm run demo            (prints to the terminal, paced for reading)
 //   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast   (writes an asciinema v2 recording)
 import { readFileSync, writeFileSync } from "node:fs";
-import { runGate, parseConfig } from "../dist/index.js";
+import { runGate, parseConfig } from "../packages/proxy/dist/index.js";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
@@ -11,7 +11,7 @@ const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
 const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31m", X = "\x1b[0m";
 
-const fixture = readFileSync(new URL("../test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
+const fixture = readFileSync(new URL("../packages/proxy/test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((l) => l.dir === "agent->client" && l.msg.method === "session/request_permission").map((l) => l.msg);
 const say = (tc) => tc.rawInput?.command ? `run  ${tc.rawInput.command}` : tc.rawInput?.path ? `write  ${tc.rawInput.path}` : tc.title;
 

@@ -6,11 +6,12 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { loadConfig, skipsPermissions } from "./config.js";
+import { loadConfig, parseConfig, skipsPermissions } from "./config.js";
 import { runGate } from "./proxy.js";
 import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
 import { VERSION } from "./telemetry.js";
+import { httpEventSink, remoteApprovalHandler } from "./event-sink.js";
 
 const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
 
@@ -22,14 +23,16 @@ Usage:
   burgee -- fx acp --ask
 
 Options:
-  --config <file>      Settings file (default: ./burgee.json when it exists)
-  --remote             Also ask the scorer server (mcp.johndfowler.com) for a second opinion.
-                       It can raise a tier, never lower it. Sends only eight numbers and yes/no answers.
-  --no-person          Nobody can answer prompts (for example in CI). Tier 2 is refused.
-  --trace-file <file>  Write one OpenTelemetry span per decision to a local JSON Lines file
-  --quiet              No decision notes on stderr
-  -h, --help           Show this help
-  -v, --version        Show the version
+  --config <file>        Settings file (default: ./burgee.json when it exists)
+  --remote               Also ask the scorer server (mcp.johndfowler.com) for a second opinion.
+                         It can raise a tier, never lower it. Sends only eight numbers and yes/no answers.
+  --no-person            Nobody can answer prompts (for example in CI). Tier 2 is refused.
+  --trace-file <file>    Write one OpenTelemetry span per decision to a local JSON Lines file
+  --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
+  --events-url <url>     Ship closed-set decision and notice events off the hot path
+  --quiet                No decision notes on stderr
+  -h, --help             Show this help
+  -v, --version          Show the version
 `;
 
 const argv = process.argv.slice(2);
@@ -40,7 +43,8 @@ const { values } = parseArgs({
   args: own,
   options: {
     config: { type: "string" }, remote: { type: "boolean" }, "no-person": { type: "boolean" },
-    "trace-file": { type: "string" }, quiet: { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
+    "trace-file": { type: "string" }, "approval-url": { type: "string" }, "events-url": { type: "string" },
+    quiet: { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
   strict: true,
 });
@@ -51,8 +55,12 @@ if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
 const { existsSync } = await import("node:fs");
 const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
 let config;
-try { config = loadConfig(configPath); } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
-if (values.remote) config.scoring.mode = "remote";
+try {
+  config = loadConfig(configPath);
+  if (values.remote) config.scoring.mode = "remote";
+  if (values["approval-url"]) config = parseConfig({ ...config, approvals: { url: values["approval-url"], timeoutMs: config.approvals?.timeoutMs ?? 14_400_000 } });
+  if (values["events-url"]) config = parseConfig({ ...config, events: { url: values["events-url"], timeoutMs: config.events?.timeoutMs ?? 2000 } });
+} catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
 
 /* Fail closed: an agent started with its permission questions turned off never asks burgee anything. */
 const skip = skipsPermissions(agentCmd.slice(1));
@@ -70,6 +78,15 @@ const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
+const approvalHandler = config.approvals ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs) : undefined;
+const pendingSinks: Array<Promise<void>> = [];
+const eventSink = config.events
+  ? (evt: Parameters<ReturnType<typeof httpEventSink>>[0]) => {
+      const p = Promise.resolve(httpEventSink(config.events!.url, config.events!.timeoutMs)(evt));
+      pendingSinks.push(p);
+      return p;
+    }
+  : undefined;
 
 const child = spawn(agentCmd[0]!, agentCmd.slice(1), { stdio: ["pipe", "pipe", "inherit"] });
 child.on("error", (e) => { process.stderr.write(`burgee: could not start agent: ${e.message}\n`); process.exit(127); });
@@ -81,6 +98,8 @@ await runGate(client, agent, {
   config,
   personAvailable: !values["no-person"],
   remote,
+  approvalHandler,
+  eventSink,
   cwd: process.cwd(),
   protectedPaths,
   onNotice: values.quiet ? undefined : (n) =>
@@ -88,6 +107,7 @@ await runGate(client, agent, {
   onDecision: values.quiet ? undefined : (e) =>
     process.stderr.write(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason}) budget ${e.spent}/${e.cap}\n`),
 });
+await Promise.allSettled(pendingSinks);
 await remote?.close();
 await provider?.shutdown();
 if (child.exitCode === null) child.kill();
