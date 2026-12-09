@@ -1,0 +1,49 @@
+# burgee roadmap
+
+Written 2026-12-09. Approved by John D. Fowler on 2026-12-09.
+
+burgee is a purple-team tool: it attacks itself (red team), shows you what your agent and your approvers actually did (blue team), and keeps one small, deterministic core of rules that both sides test against. The rules for everything below stay the same as today:
+
+- Deterministic. The same step, the same settings, and the same session history give the same answer. No model, no randomness, no clock.
+- `packages/core` keeps zero runtime dependencies and runs in a browser.
+- Tier 3 never moves down. Nothing lowers a tier.
+- New behavior goes into the pieces burgee already has, rather than new commands, wherever it fits.
+
+Each item says whether it is **Built** (in the code today) or **Planned** (not built yet). Planned items have no promised date.
+
+## Red team: `burgee drill`
+
+The drill attacks burgee with realistic agent attack chains and fails loudly when one gets through.
+
+| Item | Status | What it is |
+| --- | --- | --- |
+| Attack-chain corpus | Built (2026-12-09) | 15 offline cases in [`packages/core/drill/`](../packages/core/drill/): download and run, obfuscation, alias and function smuggling, a symbolic link out of a scratch folder, git hook, cron, and launchd persistence, shell startup files, secret then exfiltration, lock file tampering, force push to main, and prompt-injected tool output. Each step has an expected tier, MITRE ATT&CK IDs, and a teaching line. `pnpm drill` prints a scorecard and exits 1 on a miss; continuous integration runs it. |
+| Mutation variants | Built (2026-12-09) | Inside the corpus run, not a separate command: every dangerous shell step is rewritten with quotes, escapes, `$'..'`, base64, variables, wrappers, nested shells, and path tricks, from a fixed seed. Every variant must score at least the base step's tier. |
+| `burgee drill` subcommand | Planned | The same runner behind the `burgee` program, so a team can run it without the monorepo. Held back so it does not collide with other work on the command-line entry point. |
+| Supply-chain chains | Planned | Cases for installing a look-alike package name, adding a dependency straight from a git address or a tarball, and an install script that phones home. They land with the supply-chain rules below. |
+| A tool that changes after approval | Planned | A Model Context Protocol (MCP) server that is approved with one tool description and later swaps in another (often called a rug pull). Lands with tool-list pinning below. |
+
+## Blue team: `burgee replay`
+
+The blue-team side reads what already happened.
+
+| Item | Status | What it is |
+| --- | --- | --- |
+| `burgee replay` | Planned | Reads a recorded session (the trace burgee already writes) and replays it through the current rules, so you can see what today's burgee would have done differently. |
+| Approval-fatigue report | Planned | One section of `burgee replay`, not its own command: how many tier 2 questions a person got, how fast they said yes, and which ones a declared scope could have covered. It reports; it never changes a tier. |
+| `burgee check` | Planned | A drill mode, not a separate tool: runs every tier 3 case in the corpus under every preset (`strict`, `standard`, `relaxed`) and against the scopes in your `burgee.json`, and proves none of them lowers a tier 3 step. |
+
+## Core rules, folded into existing pieces
+
+| Item | Status | Where it goes |
+| --- | --- | --- |
+| MITRE ATT&CK IDs on every signal | Built (2026-12-09) | In the signal table (`FACTS` in `packages/core/src/mapping.ts`), checked against ATT&CK v20.1 on 2026-12-09, and in the answer as `_meta.burgee.attack`. |
+| Session taint: secret then network, and an injection tripwire | Built (2026-12-09) | In session memory (`packages/core/src/session.ts`). See [ADR 0009](adr/0009-attack-ids-session-taint-and-drill.md). |
+| Supply-chain rules | Planned | New signals in the existing mapping, each with ATT&CK IDs: installs from a git address or tarball, look-alike package names, and new install scripts. Checked on attack.mitre.org on 2026-12-09: T1195.001 (Compromise Software Dependencies and Development Tools) fits dependencies and build tools, and T1195.002 (Compromise Software Supply Chain) fits publishing. T1195.003 (Compromise Hardware Supply Chain) is about hardware and will not be cited. Lock file hand edits already ask a person as of 2026-12-09 (they count as `runs_later`). |
+| MCP tool-list pinning | Planned | A new trigger for session taint, not a new mode: when a tool's name or description changes after the session started, the session runs as if the preset were `strict`. burgee already pins the remote scorer's own tool this way. |
+| Reserve then settle | Planned | Inside the existing budget, not a new setting: points are reserved when a step is asked about and settled when the step's result arrives, so a step that never ran gives its points back on every path. |
+
+## How to read the statuses
+
+- **Built** means the code, tests, and docs are in the repository on the date given.
+- **Planned** means approved to build, with no date. When an item ships, its row moves to Built with the date, and the changelog says so.

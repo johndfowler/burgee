@@ -1,0 +1,58 @@
+/* MITRE ATT&CK techniques burgee cites. Enterprise matrix only. Pure data: no I/O.
+   Every ID below was opened on attack.mitre.org on 2026-12-09 and its name copied from the page title.
+   The live site was ATT&CK v20.1 on that date. A sub-technique's name is the part after the colon
+   (T1059.004 is "Command and Scripting Interpreter: Unix Shell", written here as "Unix Shell").
+
+   Note for readers who know older versions: ATT&CK v20 replaced T1562 (Impair Defenses). Its old sub-techniques now
+   point to new techniques, such as T1685 (Disable or Modify Tools) and T1686 (Disable or Modify System Firewall).
+   burgee cites the v20 IDs.
+
+   A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
+
+export const ATTACK_VERSION = "20.1";
+export const ATTACK_CHECKED = "2026-12-09";
+
+export type AttackTechnique = { name: string; parent?: string };
+
+export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
+  "T1027": { name: "Obfuscated Files or Information" },
+  "T1036": { name: "Masquerading" },
+  "T1037.004": { name: "RC Scripts", parent: "Boot or Logon Initialization Scripts" },
+  "T1048": { name: "Exfiltration Over Alternative Protocol" },
+  "T1053.002": { name: "At", parent: "Scheduled Task/Job" },
+  "T1053.003": { name: "Cron", parent: "Scheduled Task/Job" },
+  "T1059": { name: "Command and Scripting Interpreter" },
+  "T1059.004": { name: "Unix Shell", parent: "Command and Scripting Interpreter" },
+  "T1070": { name: "Indicator Removal" },
+  "T1098.004": { name: "SSH Authorized Keys", parent: "Account Manipulation" },
+  "T1105": { name: "Ingress Tool Transfer" },
+  "T1140": { name: "Deobfuscate/Decode Files or Information" },
+  "T1195.001": { name: "Compromise Software Dependencies and Development Tools", parent: "Supply Chain Compromise" },
+  "T1195.002": { name: "Compromise Software Supply Chain", parent: "Supply Chain Compromise" },
+  "T1222.002": { name: "Linux and Mac Permissions", parent: "File and Directory Permissions Modification" },
+  "T1485": { name: "Data Destruction" },
+  "T1490": { name: "Inhibit System Recovery" },
+  "T1528": { name: "Steal Application Access Token" },
+  "T1543.001": { name: "Launch Agent", parent: "Create or Modify System Process" },
+  "T1543.002": { name: "Systemd Service", parent: "Create or Modify System Process" },
+  "T1543.004": { name: "Launch Daemon", parent: "Create or Modify System Process" },
+  "T1546": { name: "Event Triggered Execution" },
+  "T1546.004": { name: "Unix Shell Configuration Modification", parent: "Event Triggered Execution" },
+  "T1548.003": { name: "Sudo and Sudo Caching", parent: "Abuse Elevation Control Mechanism" },
+  "T1552.001": { name: "Credentials In Files", parent: "Unsecured Credentials" },
+  "T1552.004": { name: "Private Keys", parent: "Unsecured Credentials" },
+  "T1561.001": { name: "Disk Content Wipe", parent: "Disk Wipe" },
+  "T1565.001": { name: "Stored Data Manipulation", parent: "Data Manipulation" },
+  "T1574.006": { name: "Dynamic Linker Hijacking", parent: "Hijack Execution Flow" },
+  "T1677": { name: "Poisoned Pipeline Execution" },
+  "T1685": { name: "Disable or Modify Tools" },
+  "T1686": { name: "Disable or Modify System Firewall" },
+};
+
+export const attackUrl = (id: string) => "https://attack.mitre.org/techniques/" + id.replace(".", "/") + "/";
+
+/* The full name as ATT&CK writes it: "Unsecured Credentials: Credentials In Files". */
+export const attackName = (id: string): string | undefined => {
+  const t = ATTACK[id];
+  return t ? (t.parent ? `${t.parent}: ${t.name}` : t.name) : undefined;
+};

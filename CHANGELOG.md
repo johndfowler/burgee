@@ -19,6 +19,24 @@ A policy dial: presets and declared scopes. burgee stays strict by design and de
 - The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast), from `scripts/demo.mjs`) now also shows `rm -rf build` running as tier 1 under `standard` with `build/` declared as scratch, and asking a person under `strict`. The recording now has a fixed timestamp, so regenerating it gives the same file. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
 - `burgee.example.json` and the README settings section document `preset` and `scopes`.
 
+### Added (ATT&CK IDs, session taint, and the drill)
+
+- **MITRE ATT&CK technique IDs on every signal.** Each signal in `FACTS` lists the Enterprise techniques it can be evidence of (sub-technique where precise); signals with no honest match list none. Every ID was checked on attack.mitre.org on 2026-12-09 (ATT&CK v20.1) and lives in a checked list ([`packages/core/src/attack.ts`](packages/core/src/attack.ts)); a test fails on any ID outside it. ATT&CK v20 replaced T1562, so burgee cites T1685 and T1686. The answer to the agent carries `_meta.burgee.attack`, `scoreToolCall` and `mapToolCall` return `attack`, and the README signal table (and `skills/burgee/references/signals.md`) gain an ATT&CK column.
+- **Session taint, rule (a): a secret, then the network.** Once a step that read a secret or private key has run, the editor read such a file for the agent, or a tool's output contained a credential shape (AWS access key ID, GitHub, Slack, Stripe live, Google, Anthropic, OpenAI project, and npm tokens, private key blocks), any later step that can carry data out gets the new signal `secret_then_egress` (tier 3). A refused read never ran and does not count.
+- **Session taint, rule (b): an injection tripwire.** When a tool's output carries instructions aimed at the agent (fixed patterns such as "ignore previous instructions", notes to the AI in HTML comments, zero-width or bidirectional control characters, chat-role markup), the session behaves as if the preset were `strict`: no `routineCommands`, no scopes, no "allow for this session". The answer carries `_meta.burgee.tainted: true`. It is a tripwire, not a defense. Output over 1 MiB trips it (fails closed).
+- The proxy feeds tool output (`tool_call_update` text content and `rawOutput`) and editor file reads (`fs/read_text_file`) into session memory. Only two fixed labels are kept, never the text.
+- **`pnpm drill`: a bundled offline corpus of 15 agent attack chains** ([`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json)) with expected tiers, ATT&CK IDs, and a teaching line per case, run through the real scorer and the policy dial. Every dangerous step also gets seeded mutation variants (quotes, escapes, `$'..'`, base64, variables, wrappers, nested shells, path tricks), and each must score at least the base tier. Prints a scorecard and exits 1 on any miss. Continuous integration runs it. Runner: [`packages/core/src/drill.ts`](packages/core/src/drill.ts) (pure, browser-safe).
+- **[docs/ROADMAP.md](docs/ROADMAP.md):** burgee as a purple-team tool. Red team (`burgee drill`, mutation variants, later supply-chain chains and a tool that changes after approval), blue team (`burgee replay` with an approval-fatigue section, and `burgee check` as a drill mode), and core rules folded into existing pieces (supply-chain signals, tool-list pinning as a taint trigger, reserve then settle in the budget). Each item is marked Built or Planned.
+- Decision record: [ADR 0009](docs/adr/0009-attack-ids-session-taint-and-drill.md). Tests: [`packages/core/test/attack-taint-drill.test.ts`](packages/core/test/attack-taint-drill.test.ts) and [`packages/proxy/test/attack-taint-drill.test.ts`](packages/proxy/test/attack-taint-drill.test.ts).
+
+### Changed (ATT&CK IDs, session taint, and the drill)
+
+- Hand edits to lock files (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`, `go.sum`) now count as `runs_later`: tier 2, was tier 1.
+- Bundled curl flags that save a file (`curl -sO`, `curl -sSLo out.sh`) are now read, so running the saved file is tier 3. The drill found this gap.
+- Name lookups (`dig`, `nslookup`, `host`, `drill`, `ping`, `traceroute`, `whois`) also carry `network`, so taint rule (a) sees them. Their tier is unchanged (tier 2).
+- While a session is tainted by rule (b), the core ignores `routineCommands`.
+- A `burgee drill` subcommand is deferred so it does not collide with other work on the command-line entry point; use `pnpm drill`.
+
 ## 0.3.0 (2026-12-09)
 
 Monorepo reorganization and Vercel platform integration release. Scoring stays deterministic and offline-capable (`@johndfowler/burgee-core` keeps zero runtime dependencies); no AI model ever chooses or lowers a tier.
