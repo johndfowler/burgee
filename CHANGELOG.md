@@ -73,6 +73,12 @@ Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is l
 - The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast)) shows the status line after each step. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
 - With a remote approval server, the "waiting for a reviewer (id ...)" note prints above the status line, so redrawing the line never hides the approval id.
 
+### Documentation
+
+- **[docs/local-development.md](docs/local-development.md):** build, run, and test each package and example on your own machine, with what works locally and what needs a deployment. **[docs/README.md](docs/README.md)** indexes the guides and every decision record.
+- Decision records 0002, 0003, 0005, and 0006 point at the `packages/core/src/` paths from the 0.3.0 layout; the decisions are unchanged.
+- The Agent Skill (`skills/burgee/SKILL.md`) says to build burgee from a clone, since `@johndfowler/burgee` is not on the npm registry yet. The SvelteKit, Nitro, and FastAPI example READMEs show how to serve each one and score an action with `curl`.
+
 ## 0.3.0 (2026-12-09)
 
 Monorepo reorganization and Vercel platform integration release. Scoring stays deterministic and offline-capable (`@johndfowler/burgee-core` keeps zero runtime dependencies); no AI model ever chooses or lowers a tier.

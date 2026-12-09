@@ -16,7 +16,7 @@ The blast-radius model (johndfowler.com/scorer) is already deterministic: four q
 
 ## Decision
 
-burgee maps each request to the model's answers with fixed rules (`src/core/mapping.ts`), then scores with the model's code (`src/core/scorer.ts`). No model is called. The optional remote scorer runs the same code and can only raise a tier.
+burgee maps each request to the model's answers with fixed rules (`packages/core/src/mapping.ts`), then scores with the model's code (`packages/core/src/scorer.ts`). No model is called. The optional remote scorer runs the same code and can only raise a tier.
 
 ## Consequences
 

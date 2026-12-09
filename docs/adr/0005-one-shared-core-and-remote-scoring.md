@@ -10,7 +10,7 @@ The scoring rules are written once. burgee uses them on your machine, and the pu
 
 ## Decision
 
-- `src/core/` (scorer, mapping, budget, policy) has no dependencies and no input or output. It is exported as `@johndfowler/burgee/core`. The MCP server at mcp.johndfowler.com (eve, Vercel project johndfowler-mcp) imports it instead of keeping its own copy.
+- The core (scorer, mapping, budget, policy) has no dependencies and no input or output. Since 0.3.0 it is its own package, `@johndfowler/burgee-core` in `packages/core/`; `@johndfowler/burgee/core` still re-exports it. The MCP server at mcp.johndfowler.com (built with eve, source in `packages/scorer/`) imports it instead of keeping its own copy.
 - Remote scoring uses the AI SDK MCP client (`@ai-sdk/mcp`, `createMCPClient`, Streamable HTTP) to call `score_action`. Only the eight answers are sent. The final tier is the higher of local and remote. Errors and timeouts fall back to local.
 - Before the first remote call, burgee fingerprints `score_action` with the AI SDK's `fingerprintTools` and compares it with a pinned digest using `detectToolDrift`. On any drift, remote scoring turns off for the run.
 - Local is the default. burgee works fully offline.

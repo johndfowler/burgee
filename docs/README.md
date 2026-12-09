@@ -1,0 +1,28 @@
+# burgee docs
+
+Start with the [main README](../README.md): what burgee is, the 60-second quick start, and how to use it with fx.
+
+## Guides
+
+- [Local development](local-development.md): build, run, and test each package and example on your own machine.
+- [COVERAGE.md](../COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
+- [DEPENDENCIES.md](../DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.
+- [ROADMAP.md](ROADMAP.md): what is built and what is planned, framed as red team, blue team, and core rules.
+- [CHANGELOG.md](../CHANGELOG.md): what changed in each release.
+- [SECURITY.md](../SECURITY.md): how to report a way past the gate.
+
+## Architecture Decision Records (ADRs)
+
+Each record explains one design boundary and why it was chosen. File paths in the older records were updated for the 0.3.0 monorepo layout; the decisions themselves are unchanged.
+
+| ADR | Decision |
+| --- | --- |
+| [0001](adr/0001-gate-on-the-acp-permission-seam.md) | Gate on the Agent Client Protocol (ACP) permission request. |
+| [0002](adr/0002-deterministic-scoring-no-model.md) | Score by rule, never with a model. |
+| [0003](adr/0003-session-budget.md) | A session budget, like a spending limit. |
+| [0004](adr/0004-telemetry-records-labels-not-content.md) | Telemetry records labels, never content. |
+| [0005](adr/0005-one-shared-core-and-remote-scoring.md) | One shared core; remote scoring is optional and can only raise a tier. |
+| [0006](adr/0006-read-the-shell-and-remember-the-session.md) | Read the shell like a shell, and remember the session. |
+| [0007](adr/0007-vercel-platform-showcase.md) | Extend burgee across the Vercel platform without weakening the deterministic gate (with a later update on what was cut). |
+| [0008](adr/0008-policy-dial-presets-and-scopes.md) | A policy dial: presets, and declared scopes that can move tier 2 to tier 1 but never move tier 3. |
+| [0009](adr/0009-attack-ids-session-taint-and-drill.md) | MITRE ATT&CK technique IDs, session taint, and the attack-chain drill. |
