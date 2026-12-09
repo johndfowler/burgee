@@ -22,10 +22,12 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "demo": "node scripts/demo.mjs",
-    "table": "node scripts/mapping-table.mjs"
+    "table": "node scripts/mapping-table.mjs",
+    "vercel:plan": "node --experimental-strip-types scripts/vercel-setup.ts --dry-run"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@vercel/sdk": "^1.28.73",
     "turbo": "^2.11.14",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
