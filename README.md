@@ -1,5 +1,7 @@
 # burgee: a blast-radius gate for fx
 
+[![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer)
+
 Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.
 
 Small, safe steps (read a file, run the tests) go ahead. Bigger ones (delete a folder, push to a shared branch) wait for you to say yes. Dangerous ones (run a script straight off the internet, read your Secure Shell (SSH) keys) never run. Each session also gets a budget, like a spending limit. When it runs out, everything stops until you start a new session or raise the limit.
