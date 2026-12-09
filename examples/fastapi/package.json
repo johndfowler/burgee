@@ -1,0 +1,14 @@
+{
+  "name": "@johndfowler/burgee-example-fastapi",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Example integration: Python 3.12 FastAPI app with strict Pydantic validation and deterministic offline blast-radius scoring plus strictness-only remote check.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "type": "module",
+  "scripts": {
+    "build": "python3 -m py_compile api/index.py",
+    "typecheck": "python3 -m py_compile api/index.py test_app.py",
+    "test": "node -e \"import('node:fs').then(({existsSync})=>import('node:child_process').then(({execFileSync})=>execFileSync(existsSync('.venv/bin/python')?'.venv/bin/python':'python3',['-m','pytest','-q'],{stdio:'inherit'})))\""
+  }
+}

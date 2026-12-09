@@ -1,0 +1,25 @@
+{
+  "name": "@johndfowler/burgee-example-nitro",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Example integration: Nitro server preset Vercel calling @johndfowler/burgee-core deterministically.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "nitropack dev",
+    "build": "nitropack build",
+    "typecheck": "nitropack prepare && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@johndfowler/burgee-core": "workspace:*",
+    "h3": "^1.15.11",
+    "nitropack": "^2.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

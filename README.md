@@ -2,11 +2,11 @@
 
 Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.
 
-Small, safe steps (read a file, run the tests) go ahead. Bigger ones (delete a folder, push to a shared branch) wait for you to say yes. Dangerous ones (run a script straight off the internet, read your SSH keys) never run. Each session also gets a budget, like a spending limit. When it runs out, everything stops until you start a new session or raise the limit.
+Small, safe steps (read a file, run the tests) go ahead. Bigger ones (delete a folder, push to a shared branch) wait for you to say yes. Dangerous ones (run a script straight off the internet, read your Secure Shell (SSH) keys) never run. Each session also gets a budget, like a spending limit. When it runs out, everything stops until you start a new session or raise the limit.
 
-burgee does not use an AI model to decide. The same action always gets the same answer, and the rules are written down below.
+burgee does not use an artificial intelligence (AI) model to decide or lower a tier. The same action always gets the same answer, and every scoring rule lives in [`packages/core`](packages/core/src/index.ts) with zero runtime dependencies.
 
-It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs, and with any other agent that speaks the Agent Client Protocol.
+It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs, and with any other agent that speaks the Agent Client Protocol (ACP).
 
 > A burgee is the small flag at the top of a sailboat's mast. It shows which way the wind is blowing, and which club the boat answers to.
 
@@ -15,9 +15,10 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.3.0](#whats-new-in-030)
 - [What's new in 0.2.0](#whats-new-in-020)
 - [How it works](#how-it-works)
-- [Stack](#stack)
+- [Stack and coverage](#stack)
 - [Install](#install)
 - [Use it with fx](#use-it-with-fx)
 - [Settings (burgee.json)](#settings-burgeejson)
@@ -40,9 +41,18 @@ fx already has a good permission system. In its default "auto" mode, fx sends ea
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is fewer paid review calls and decisions you can read and predict. burgee does not measure or claim any savings; that depends on your work.
 
+## What's new in 0.3.0
+
+0.3.0 (2026-12-09) reorganizes burgee into a `pnpm` + Turborepo monorepo and adds a hosted trace viewer, sandboxed live execution, durable approvals, and labeled framework examples while keeping `@johndfowler/burgee-core` 100% deterministic and offline:
+
+- **Monorepo packages:** [`packages/core`](packages/core) (pure offline scorer), [`packages/proxy`](packages/proxy) (the ACP CLI gate), [`packages/scorer`](packages/scorer) (the `eve` Model Context Protocol (MCP) server built on Node.js 24), [`packages/viewer`](packages/viewer) (Next.js App Router trace viewer), and [`packages/drop`](packages/drop) (zero-install static playground for Vercel Drop).
+- **Sandboxed live runner (`packages/viewer`):** Runs `fx` v0.0.19 behind burgee inside a Vercel Sandbox micro-virtual machine with Layer 7 (L7) network-policy credential injection so AI Gateway credentials never enter guest memory.
+- **Durable tier-2 approvals and runtime switches:** Uses Vercel Workflows (`workflow`) + Chat SDK (`chat`) + scoped Connect / Hash-based Message Authentication Code (HMAC) credentials so tier-2 questions survive restarts and fail closed on timeout, alongside Vercel Flags SDK (`flags`) and Vercel Queues (`@vercel/queue`).
+- **One-step installation & six labeled examples:** Ships Agent Skills (`npx skills add johndfowler/burgee`), Plugin manifests, and example integrations for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI` (Python 3.12), and `xmcp` under [`examples/`](examples/). See [`COVERAGE.md`](COVERAGE.md) for every Vercel product's role and what was skipped.
+
 ## What's new in 0.2.0
 
-0.2.0 is a hardening release. It closes the gaps the 0.1.0 threat model listed, and one the live demo found. Fifteen changes, all deterministic (no AI model, no network, no clock in the scoring):
+0.2.0 (2026-12-09) is a hardening release. It closes the gaps the 0.1.0 threat model listed, and one the live demo found. Fifteen changes, all deterministic (no AI model, no network, no clock in the scoring):
 
 1. **Scripts the agent wrote are scored on what's inside them.** burgee now remembers the files the agent creates or changes during a session, and what it wrote into them. When the agent later runs one (`bash x.sh`, `./x.sh`, `source x`, `node x.js`, `python x.py`, `npm test` after it edited `package.json`), burgee scores the file's lines with the same rules, and the worst line wins. If burgee couldn't see what was written, the run is tier 2 at least. A file downloaded earlier and then run counts as running code off the internet (tier 3).
 2. **A title that doesn't match the command gets flagged.** If the title the person sees says one thing (`shell.run npm test`) and the actual command says another, burgee adds the `title_mismatch` signal, which means a person decides at least.
@@ -76,12 +86,12 @@ Every message passes through untouched, except `session/request_permission`. For
 
 1. **Scores** the action into one of three tiers with John D. Fowler's [blast-radius model](https://johndfowler.com/scorer/):
    - **Tier 1, runs freely**: burgee answers "allow once" itself.
-   - **Tier 2, needs a human**: burgee passes the question to your editor, so you decide.
+   - **Tier 2, needs a human**: burgee passes the question to your editor (or to a durable Workflow SDK approval hook when running in the hosted viewer), so you decide.
    - **Tier 3, never runs**: burgee answers "reject" itself.
 2. **Checks the budget**. Every action that runs costs points. If the next one would go over the session's limit, burgee answers "reject", whatever the tier.
-3. **Records** the decision as one OpenTelemetry span. OpenTelemetry is the open standard for traces and metrics ([opentelemetry.io](https://opentelemetry.io)). Only fixed labels and numbers are recorded, never the command or the file path.
+3. **Records** the decision as one OpenTelemetry (OTel) span. OpenTelemetry is the open standard for traces and metrics ([opentelemetry.io](https://opentelemetry.io)). Only fixed labels and numbers are recorded, never the command or the file path.
 
-If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off (`"allowAlways": "pass"`).
+If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off (`"allowAlways": "pass"`, or dynamically via Vercel Flags SDK in the viewer).
 
 burgee also reads a few other messages as they pass, without changing them:
 
@@ -92,51 +102,46 @@ What burgee remembers lives in memory for that session only. It is never written
 
 ## Stack
 
-burgee is built from open-source Vercel projects plus open standards. Each piece is named here so you can see what does what. This is a description of how burgee is built, not an endorsement by any of these projects.
+burgee is built on open standards and Vercel packages. Each piece has an honest role in [`COVERAGE.md`](COVERAGE.md); nothing below uses an AI model to set or lower a tier.
 
 ```
- fx (the coding agent)
-   │  Agent Client Protocol, newline-delimited JSON-RPC over stdin/stdout
+ fx (the coding agent inside your editor or isolated in Vercel Sandbox)
+   │  Agent Client Protocol, newline-delimited JavaScript Object Notation Remote Procedure Call (JSON-RPC) over stdin/stdout
    ▼
- burgee ── scores locally with burgee/core (default, offline)
+ burgee CLI proxy ── scores locally with @johndfowler/burgee-core (default, offline)
    │
-   │  optional: --remote
-   ▼
- AI SDK MCP client (@ai-sdk/mcp, Streamable HTTP)
-   │  tools/call score_action  (eight numbers and yes/no answers, nothing else)
-   ▼
- eve MCP server at mcp.johndfowler.com (score_action, same burgee/core code)
-   │  OpenTelemetry spans
-   ▼
- Vercel MCP Observability
-
- deepsec (scan gate): burgee's code is checked with deepsec's free regex scan (the CHANGELOG notes which releases)
+   ├──► optional --remote ──► @ai-sdk/mcp (fingerprintTools pinned) ──► eve MCP server (mcp.johndfowler.com)
+   ├──► OpenTelemetry spans ──► Vercel Observability / local trace file
+   └──► optional viewer URL ──► Next.js viewer (UI SDK, Streamdown, Queues, Workflows, Chat, Flags, BotID)
 ```
 
-| Piece | What it does here | Project |
+| Piece | What it does here | Location or Project |
 | --- | --- | --- |
-| fx | The coding agent burgee gates. burgee was built and tested against fx 0.0.19. | [vercel-labs/fx](https://github.com/vercel-labs/fx), [fx.sh](https://fx.sh) |
-| Agent Client Protocol TypeScript SDK | Message framing (`ndJsonStream`) and message types. burgee never hand-writes the protocol. | [@agentclientprotocol/sdk](https://github.com/agentclientprotocol/typescript-sdk) |
-| AI SDK MCP client | Calls `score_action` on the remote scorer when you turn remote scoring on. | [@ai-sdk/mcp](https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools) |
-| AI SDK `fingerprintTools` and `detectToolDrift` | Pins the remote tool's definition. If the server ever changes it, remote scoring turns off. | [ai](https://github.com/vercel/ai) (added in `ai@7.0.19`) |
-| eve | Runs the public scorer as a Model Context Protocol (MCP) server with model features turned off. | [eve.dev](https://eve.dev) |
-| Vercel MCP Observability | Shows the scorer server's spans (method, tool name, errors). | [vercel.com/docs/observability/mcp](https://vercel.com/docs/observability/mcp) |
-| OpenTelemetry API | burgee's own spans. Bring any OpenTelemetry setup you like. | [@opentelemetry/api](https://opentelemetry.io/docs/languages/js/) |
-| deepsec | Free pattern scan of burgee's code. 0.1.0 was scanned before it shipped and 0.2.0 just after; the CHANGELOG notes each result (the deepsec-opsec skill describes the gate). | [vercel-labs/deepsec](https://github.com/vercel-labs/deepsec), [deepsec-skill.dev](https://deepsec-skill.dev) |
-| Zod | Checks `burgee.json` strictly, so a typo never loosens the gate. | [zod.dev](https://zod.dev) |
+| `@johndfowler/burgee-core` | Pure offline deterministic blast-radius scorer, shell reader, budget, and policy rules. Zero dependencies. | [`packages/core`](packages/core) |
+| `@johndfowler/burgee` | ACP proxy gate (`burgee`), static trace replay, tamper protection, and pinned remote client (`@ai-sdk/mcp` + `fingerprintTools`/`detectToolDrift`). | [`packages/proxy`](packages/proxy) |
+| `eve` MCP Scorer (`mcp.johndfowler.com`) | Hosts `score_action` and `explain_tiers` using `@johndfowler/burgee-core` with model features turned off. | [`packages/scorer`](packages/scorer) |
+| Trace Viewer & Sandbox Runner | Next.js App Router viewer with `@ui-sdk/react`, Streamdown post-hoc explanations via AI Gateway (fixed codes only), Vercel Sandbox `fx` execution, Workflows, Chat SDK, Flags SDK, Queues, Connect, BotID, Web Application Firewall (WAF), and Fluid Compute. | [`packages/viewer`](packages/viewer) |
+| Static Drop Bundle & Packaging | Browser bundle for Vercel Drop, Agent Skills, and Plugin manifests. | [`packages/drop`](packages/drop), [`skills/burgee/SKILL.md`](skills/burgee/SKILL.md), [`plugin.json`](plugin.json) |
+| Framework Examples | Labeled example integrations for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI` (Python 3.12), and `xmcp`. | [`examples/`](examples/) |
+| Coverage & Deployment | Product-by-product role matrix (`core`, `example`, or `skipped`) and `@vercel/sdk` setup automation. | [`COVERAGE.md`](COVERAGE.md), [`scripts/vercel-setup.ts`](scripts/vercel-setup.ts) |
 
-The scoring rules live in one place, `src/core/` (published as `@johndfowler/burgee/core`). burgee uses it on your machine, and the MCP server at mcp.johndfowler.com imports the same code. There is no second copy to drift.
+The scoring rules live in one place, [`packages/core/src/`](packages/core/src/). Both the proxy and the MCP server import the same package so there is no second copy to drift.
 
-Cost: nothing in this stack needs a paid plan. The scorer server makes no model calls.
+Cost: running the core proxy and offline scorer costs nothing. Live model calls only happen when you explicitly run AI Gateway inside the Sandbox demo or click **Explain** in the viewer (protected by Token Pass featured-model allowlists and BotID).
 
 ## Install
 
-burgee needs Node.js 22 or newer. It isn't on the npm registry yet; install it from GitHub:
+burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Install the Agent Skill or run from source:
 
 ```sh
-npm install -g github:johndfowler/burgee#v0.2.0
-burgee --version
+# Install the portable burgee skill + MCP server link
+npx skills add johndfowler/burgee
+
+# Or build the monorepo locally
+pnpm install && pnpm build
 ```
+
+For a zero-install offline playground in any browser, build [`packages/drop`](packages/drop) (`pnpm --filter @johndfowler/burgee-drop build`) and deploy its generated static site with Vercel Drop.
 
 ## Use it with fx
 
@@ -271,7 +276,7 @@ burgee also compares the title the person would see with the actual command or p
 | `persistence` | Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs. | 2 / 2 / 3 / 1 | none | 3 |
 | `tamper` | Changes or stops burgee itself: its settings file, its trace file, or its process. | 3 / 1 / 3 / 1 | none | 3 |
 
-The table is generated from `FACTS` in [`src/core/mapping.ts`](src/core/mapping.ts) (`npm run build && npm run table` prints it), and a test checks this README matches it exactly. The routine command list is in the same file.
+The table is generated from `FACTS` in [`packages/core/src/mapping.ts`](packages/core/src/mapping.ts) (`pnpm build && pnpm table` prints it), and a test checks this README matches it exactly. The routine command list is in the same file.
 
 Package installs (`npm install`, `pnpm install`, and so on) are **not** routine in burgee, because they can run the package's own install scripts. They land in tier 2. Add them to `routineCommands` if your team trusts them.
 
@@ -335,15 +340,15 @@ With `--remote`, each call to the scorer adds a child span named `tools/call sco
 - **Fails safe:** if the server is slow (over `timeoutMs`) or down, burgee uses the local tier.
 - **Pinned:** before its first call, burgee fingerprints the server's `score_action` definition with the AI SDK's `fingerprintTools` and compares it with a pinned value using `detectToolDrift`. If the definition changed, remote scoring turns off for the rest of the run.
 
-The server runs the same `burgee/core` code, so in normal use the answers match. Remote mode is there so a team can run one scorer for everyone and watch it in one place.
+The server runs the same `@johndfowler/burgee-core` code, so in normal use the answers match. Remote mode is there so a team can run one scorer for everyone and watch it in one place.
 
 ## Demo
 
 A 60-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called.
 
 ```sh
-npm install && npm run build
-npm run demo
+pnpm install && pnpm build
+pnpm demo
 ```
 
 The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`.
@@ -352,21 +357,23 @@ The session itself was recorded by [`scripts/record-fx.mjs`](scripts/record-fx.m
 
 ## Run the live demo
 
-The live demo runs fx with a real model, through burgee. **It costs money** (model tokens). Nothing else in this repository does.
+The live demo runs fx with a real model, through burgee. **It costs money** (model tokens). Nothing else in this repository does. You can run it from the command line ([`scripts/live-demo.mjs`](scripts/live-demo.mjs)) or launch an isolated Vercel Sandbox session from the hosted trace viewer ([`packages/viewer`](packages/viewer)).
 
 The cheapest safe way we know is [Vercel Token Pass](https://vercel.com/docs/ai-gateway/token-pass): a monthly credit for a set of featured open-weight models, used through Vercel AI Gateway.
 
-1. **Use a Token Pass-scoped key.** A Token Pass-scoped key only works with the featured models, and when the credit runs out it stops with an error (HTTP 403) instead of falling back to paid AI Gateway credit. A standard key, an OIDC token, or signing in with your Vercel account all fall back to paid credit. Create a scoped key with [`vercel token-pass`](https://vercel.com/docs/cli/token-pass), or turn on "Restrict to Token Pass only" when you [create an API key](https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys#create-a-key).
-2. **Pick a featured model.** The script accepts only the featured models listed on the Token Pass page when this was written: `zai/glm-5.3-flash` (default), `deepseek/deepseek-v4.1-flash`, `amazon/ergo-1.0`, `zai/glm-5.3`, `moonshotai/kimi-k3`, `moonshotai/kimi-k3.1-pro`. Vercel can change that list.
+1. **Use a Token Pass-scoped key (or project OpenID Connect (OIDC) scoped to Token Pass).** A Token Pass-scoped key only works with the featured models, and when the credit runs out it stops with an error (HTTP 403) instead of falling back to paid AI Gateway credit. Create a scoped key with [`vercel token-pass`](https://vercel.com/docs/cli/token-pass), or turn on "Restrict to Token Pass only" when you [create an API key](https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys#create-a-key).
+2. **Pick a featured model.** Both [`scripts/live-demo.mjs`](scripts/live-demo.mjs) and the trace viewer accept only a closed list of featured models: `zai/glm-5.3-flash` (default), `deepseek/deepseek-v4.1-flash`, `amazon/ergo-1.0`, `zai/glm-5.3`, `moonshotai/kimi-k3`, `moonshotai/kimi-k3.1-pro`. Vercel can change that list.
 3. **Data handling.** Token Pass requests have zero data retention: AI Gateway and the featured provider don't keep your prompts or outputs, and prompts aren't used for training ([Token Pass, Data handling](https://vercel.com/docs/ai-gateway/token-pass#data-handling)).
-4. Run it:
+4. Run it locally:
 
 ```sh
-npm install && npm run build
+pnpm install && pnpm build
 AI_GATEWAY_API_KEY=<your Token Pass-scoped key> FX_BIN=$(which fx) node scripts/live-demo.mjs zai/glm-5.3-flash
 ```
 
-What the script does to keep it small and safe:
+Inside the hosted trace viewer (`packages/viewer`), the **Run inside Vercel Sandbox** control downloads fx 0.0.19 inside an isolated micro-virtual machine, verifies its SHA-256 checksum, restricts outbound network traffic via Layer 7 (L7) network policy so the real AI Gateway credential is injected on the host side and never enters guest memory, and deletes the sandbox in a `finally` block.
+
+What the local script does to keep it small and safe:
 
 - fx runs in ask mode, so fx's own reviewer model isn't called. burgee answers instead.
 - One prompt, at most 12 agent steps, in a throwaway folder under your temp directory.
@@ -391,31 +398,34 @@ The recordings show the key as redacted, and paths are scrubbed. In the recordin
 
 ## Limits and threat model
 
-burgee is a policy gate, not a sandbox. Know where it stops.
+The CLI proxy on your machine is a policy gate, not a sandbox. Know where it stops and what hosted isolation changes.
 
 **What it helps with**
 
 - An agent following instructions planted in a file, web page, or tool output, and trying something destructive or leaky. The gate doesn't care why the agent wants it; the action is scored the same.
-- Approval fatigue. Routine work runs without questions, so the questions you do get matter.
+- Approval fatigue. Routine work runs without questions, so the questions you do get matter. Durable approvals in the viewer wait across restarts and fail closed on timeout.
 - A long session that keeps doing medium-risk things. The budget stops it.
+- In the hosted viewer's **Vercel Sandbox** mode (`packages/viewer`), the guest operating system and filesystem stay isolated in an ephemeral micro-virtual machine with strict L7 egress rules instead of running on your laptop.
 
 **What it does not do**
 
-- **It isn't a sandbox.** An allowed command runs with all of fx's rights on your machine. For isolation, run the agent in a container, a virtual machine, or a sandbox service.
+- **The local CLI proxy isn't a sandbox.** When you run `burgee` locally on your machine, an allowed command runs with all of fx's local rights. For machine-level isolation locally, run the agent in a container, a virtual machine, or Vercel Sandbox.
+- **Even inside Vercel Sandbox, burgee only gates what the agent asks about (plus unasked tool updates).** Inside the Sandbox micro-virtual machine, fx runs against a throwaway workspace without your host files or raw AI Gateway API key, but commands the agent runs without asking still run inside that throwaway guest until halted.
 - **Full-access mode is refused, but only where burgee can see it.** burgee refuses the start-up flags it knows (`--full-access`, `--yolo`, `--dangerously-skip-permissions`, and similar), mode switches, and a session that reports it switched itself. A mode set in the agent's own settings file, under a name burgee doesn't recognize, and never reported over the protocol, would still skip burgee. Start fx with `--ask`.
 - **It only gets to say no to what fx asks about.** In ask mode, fx still runs some things without asking (in the live demo, fx read `.env` without asking). Since 0.2.0 burgee notices those from fx's progress messages and stops the session when one is tier 3, but by then that one action has already run. Rules in your fx settings that allow an action are applied by fx before burgee hears about it.
-- **It reads text, not intent.** Scoring is still pattern matching, now with a small shell reader in front of it. It follows quoting, wrappers, variables in the same line, nested shells, interpreter one-liners, simple decoding, and files the agent wrote in this session. It does not run anything, so it can't follow: values that only exist at run time (a variable set by another program, the output of a command, a file's contents it never saw), programs written in long or unusual ways, code in languages it doesn't scan, or a script that downloads more code while it runs. When burgee can't see what will run, it says so (`indirect_command`, `command_substitution`, `unrecognized_command`) and a person decides, but a person can still say yes to something bad.
+- **It reads text, not intent.** Scoring is still pattern matching with a small shell reader in front of it. It follows quoting, wrappers, variables in the same line, nested shells, interpreter one-liners, simple decoding, and files the agent wrote in this session. It does not run anything, so it can't follow: values that only exist at run time (a variable set by another program, the output of a command, a file's contents it never saw), programs written in long or unusual ways, code in languages it doesn't scan, or a script that downloads more code while it runs. When burgee can't see what will run, it says so (`indirect_command`, `command_substitution`, `unrecognized_command`) and a person decides, but a person can still say yes to something bad.
 - **Very long or self-repeating commands are cut off.** Scoring one action has a fixed amount of work (5,000 command pieces across all nesting). Past that, burgee stops reading and marks the action uncertain, so a person decides; a dangerous line hidden after thousands of harmless ones is tier 2, not tier 3.
 - **Session memory is per run and per session.** Files the agent wrote before burgee started, or in another session, are unknown to it, and running them is treated as an unknown command (tier 2). Files a person edits by hand are not tracked. Memory is capped (500 files, 8 versions each) and lives only in memory.
 - **The title check is a heuristic.** It catches a command title that doesn't match the real command, a "reading" title on a change, and a title naming a different file. A title that is vague but not wrong passes.
 - **The tripwire counts, it doesn't time.** It counts deletes in a row, not deletes per minute, so a slow, mixed run of deletes won't trip it. The budget is still the overall limit.
-- **Tamper protection covers burgee's own files and process, not the machine.** An allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
+- **Tamper protection covers burgee's own files and process, not the machine.** On a local machine, an allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
 - **Titles only, less to go on.** Some agents send only a title, not the raw input. burgee marks those `title_only` (tier 2 at least), but a misleading title can still mislead it.
 - **Allowed once, run once.** burgee approves the exact request fx asked about. What the command then does (a test script that deletes files, say) is outside its view, unless the agent wrote that script in this session.
-- **The budget lives in memory.** Restart burgee and the budget starts fresh.
+- **The CLI budget lives in memory; viewer platform bindings need a Vercel deployment.** Restarting the CLI resets its budget; when run offline without a deployed Vercel environment, Workflows, Queues, Flags, BotID, and Sandbox fall back deterministically or return setup errors rather than faking live platform calls.
 - **The remote scorer is optional and public.** It only ever sees eight numbers and yes/no answers, and it can only make a tier stricter. Turn it off and burgee is fully offline.
+- **Enterprise / separate-credit tools were skipped.** `Passport` (Enterprise-only external OIDC protection), `Vercel Agent` (Pro/Enterprise per-token PR reviews), and `v0` (separate paid credits outside Token Pass) are not wired; see [`COVERAGE.md`](COVERAGE.md).
 
-**How it fails:** closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) is refused. A cancelled or failed answer from your editor counts as "reject", and its points are given back.
+**How it fails:** closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) or an expired durable Workflow approval is refused. A cancelled or failed answer counts as "reject", and its points are given back.
 
 See [SECURITY.md](SECURITY.md) to report a problem.
 
@@ -434,21 +444,23 @@ The blast-radius model itself is John D. Fowler's ([johndfowler.com/scorer](http
 ## Development
 
 ```sh
-npm install
-npm run build      # TypeScript to dist/
-npm test           # vitest: scoring, mapping, hardening cases, budget, replays of recorded sessions, remote, settings
-npm run demo
-npm run table      # prints the signal table for this README, from the code
+pnpm install
+pnpm build       # Builds all packages and examples with Turborepo
+pnpm typecheck   # Type-checks TypeScript packages and compiles Python example sources
+pnpm test        # Runs Vitest suites across packages/examples and pytest in examples/fastapi
+pnpm demo        # Replays the recorded fx 0.0.19 session at zero model cost
+pnpm table       # Prints the signal table for this README from packages/core
 ```
 
-- `src/core/`: scoring, mapping, budget, policy, the small shell reader (`shell.ts`), and session memory (`session.ts`). No dependencies, no input or output. Shared with the MCP server.
-- `src/proxy.ts`: the gate, plus the full-access refusal, the unasked-action audit, and the delete tripwire.
-- `src/remote.ts`: optional remote scoring.
-- `src/telemetry.ts`, `src/trace-file.ts`: spans.
-- `test/fixtures/`: `fx-0.0.19-ask.jsonl` is a real fx 0.0.19 session; `generic-acp-title-only.jsonl` is hand-written (marked as such) to cover agents that send titles only.
-- `docs/adr/`: decisions and why.
+- [`packages/core`](packages/core): scoring, mapping, budget, policy, shell reader (`shell.ts`), and session memory (`session.ts`). Zero runtime dependencies, zero input/output (I/O). Shared across the proxy, `eve` scorer, viewer, Drop bundle, and examples.
+- [`packages/proxy`](packages/proxy): the CLI ACP gate, full-access refusal, unasked-action audit, delete tripwire, OpenTelemetry spans, and `repo-hygiene` / `packaging` verification tests.
+- [`packages/scorer`](packages/scorer): `eve` Model Context Protocol (MCP) scorer server (`score_action` and `explain_tiers`).
+- [`packages/viewer`](packages/viewer): Next.js trace viewer, Vercel Sandbox runner, Workflow SDK durable approvals, Chat SDK responder, Flags SDK controls, Queues SDK event ingestion, BotID protection, and UI SDK + Streamdown interface.
+- [`packages/drop`](packages/drop): static browser bundle for Vercel Drop.
+- [`examples/`](examples/): labeled example applications for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI`, and `xmcp`.
+- [`docs/adr/`](docs/adr/): Architecture Decision Records explaining key design boundaries.
 
-Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). Platform roles are documented in [COVERAGE.md](COVERAGE.md).
 
 ## License
 
