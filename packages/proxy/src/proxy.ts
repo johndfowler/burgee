@@ -17,7 +17,8 @@ import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
 import { decide, emptySession, isDelete, isFullAccessMode, learnToolCall, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
-import { budgetOf, policyOf, type GateConfig } from "./config.js";
+import { budgetOf, effectiveOf, policyOf, type GateConfig } from "./config.js";
+import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
 import { recordDecision, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
@@ -46,6 +47,8 @@ export type GateEvent = {
   reason: Reason;
   spent: number;
   cap: number;
+  /* True when a declared scope moved this step from tier 2 to tier 1. */
+  scoped?: boolean;
 };
 
 /* Something the gate noticed outside a permission request. Fixed codes only. */
@@ -90,6 +93,8 @@ export type GateOptions = {
   onNotice?: (n: GateNotice) => void;
   /* Paths burgee guards for itself (its settings file, its trace file). Any change to them is tier 3. */
   protectedPaths?: readonly string[];
+  /* How scratch paths are checked for symbolic links. Defaults to the real file system. */
+  realpath?: Realpath;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
@@ -140,6 +145,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
   const protectedPaths = opts.protectedPaths ?? [];
   const haltAt = cfg.unasked.haltAtTier;
+  const eff = effectiveOf(cfg);
+  const realpath = opts.realpath ?? fsRealpath;
+  const dial = (tier: 1 | 2 | 3, facts: ToolCallFacts, signals: readonly Signal[], cwd: string | undefined) =>
+    applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath });
 
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
@@ -237,8 +246,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const status = u.status;
     if ((status === "in_progress" || status === "completed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
       st.audited.add(id);
-      const mapped = mapToolCall(facts, { cwd, routineCommands: cfg.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
-      const tier = score(mapped.answers).tier;
+      const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+      const tier = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
       if (tier >= 2) {
         const stop = haltAt !== null && tier >= haltAt;
         notice({ sessionId, code: "unasked_action", tool: toolLabel(facts), kind: mapped.kind, tier, signals: mapped.signals, action: stop ? "halt" : "warn" });
@@ -278,7 +287,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       rawInput: tc.rawInput !== undefined ? tc.rawInput : seen.rawInput, locations: tc.locations ?? seen.locations,
       content: (tc as { content?: unknown[] | null }).content ?? seen.content,
     };
-    const mapped = mapToolCall(facts, { cwd, routineCommands: cfg.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+    const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
     /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. */
     st.memory = learnToolCall(st.memory, facts, { cwd });
     let tier = score(mapped.answers).tier;
@@ -288,6 +297,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       if (remote === undefined) scorer = "remote_fallback";
       else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
     }
+    /* The dial runs last, on the final tier: it can only move a tier 2 step whose every target is in a declared scope. */
+    const dialed = dial(tier, facts, mapped.signals, cwd);
+    tier = dialed.tier;
     const state = stateOf(p.sessionId);
     const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
     let { decision, reason, cost } = st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
@@ -300,14 +312,14 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
     const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer };
     recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer });
-    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap });
+    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}) });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
     if (decision === "allow") {
       setBudget(p.sessionId, spend(state, tier, budget));
       span.end();
       emitDecision(meta, spent);
-      await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason } } });
+      await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason, ...(dialed.scoped ? { scoped: true } : {}) } } });
     } else if (decision === "forward") {
       /* Reserve the points now; give them back if the person says no. */
       setBudget(p.sessionId, spend(state, tier, budget));
@@ -336,7 +348,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           code = "allow_once";
           response = { outcome: { outcome: "selected", optionId: allowOnceOpt.optionId }, _meta: { burgee: { tier, reason } } };
         } else if (outcome === "allow_always") {
-          if (cfg.allowAlways === "downgrade" && allowOnceOpt) {
+          if (eff.allowAlways === "downgrade" && allowOnceOpt) {
             code = "allow_always_downgraded";
             response = { outcome: { outcome: "selected", optionId: allowOnceOpt.optionId }, _meta: { burgee: { tier, reason } } };
           } else if (allowAlwaysOpt) {
@@ -395,7 +407,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     else if (option.kind === "allow_once") code = "allow_once";
     else if (option.kind === "allow_always") {
       const once = pick(pending.options, "allow_once");
-      if (cfg.allowAlways === "downgrade" && once) {
+      if (eff.allowAlways === "downgrade" && once) {
         code = "allow_always_downgraded";
         out = { jsonrpc: "2.0", id: msg.id, result: { ...(msg.result as object), outcome: { outcome: "selected", optionId: once.optionId } } } as AnyMessage;
       } else code = "allow_always";

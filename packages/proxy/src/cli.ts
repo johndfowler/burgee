@@ -105,7 +105,7 @@ await runGate(client, agent, {
   onNotice: values.quiet ? undefined : (n) =>
     process.stderr.write(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}\n`),
   onDecision: values.quiet ? undefined : (e) =>
-    process.stderr.write(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason}) budget ${e.spent}/${e.cap}\n`),
+    process.stderr.write(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason})${e.scoped ? " in scope" : ""} budget ${e.spent}/${e.cap}\n`),
 });
 await Promise.allSettled(pendingSinks);
 await remote?.close();

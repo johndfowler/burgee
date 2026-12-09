@@ -12,6 +12,22 @@ const httpsOrLoopback = z.string().url().refine((u) => {
 
 const points = z.number().int().min(0).max(1_000_000);
 
+/* A scratch path: a glob relative to the repo (./tmp/**, build/**). Never absolute, never climbing out with "..",
+   never starting with a wildcard (so "**" cannot declare the whole repo scratch). */
+const scratchGlob = z.string().min(1).max(200).refine((g) => {
+  const n = g.replace(/^(\.\/)+/, "");
+  if (!n || n.startsWith("/") || n.startsWith("~") || n.includes("\\") || /^[A-Za-z]:/.test(n) || n.includes("$")) return false;
+  const parts = n.split("/");
+  return !parts.includes("..") && !parts.includes(".") && !/[*?[\]{}]/.test(parts[0]!);
+}, "must be a glob relative to the repo, such as ./tmp/**: not absolute, no \"..\", and not starting with a wildcard");
+/* A throwaway branch glob (feat/*, scratch/**). Never a bare wildcard, never main or master. */
+const branchGlob = z.string().min(1).max(200).refine((g) => !/^[*?[{]/.test(g) && !/\.\./.test(g) && !/^(main|master)$/.test(g),
+  "must be a branch name or glob that starts with a fixed prefix, such as feat/*");
+/* A host name or address matched exactly (no wildcards). */
+const hostName = z.string().min(1).max(253).regex(/^(\[?[0-9a-fA-F:]+\]?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$/, "must be a host name or address, without wildcards");
+
+export const PRESETS = ["strict", "standard", "relaxed"] as const;
+
 export const ConfigSchema = z.strictObject({
   $schema: z.string().optional(),
   budget: z.strictObject({
@@ -21,6 +37,15 @@ export const ConfigSchema = z.strictObject({
   whenNoPerson: z.enum(["deny", "forward"]).default("deny"),
   allowAlways: z.enum(["downgrade", "pass"]).default("downgrade"),
   routineCommands: z.array(z.string().min(1).max(200)).max(200).default([]),
+  /* The dial. "standard" (default) is today's behavior. "strict" ignores routineCommands and scopes and always turns
+     "allow for this session" into "allow once". "relaxed" also lets scopes cover force pushes to throwaway branches. */
+  preset: z.enum(PRESETS).default("standard"),
+  /* Declared places where a tier 2 step may drop to tier 1 (standard and relaxed only). Tier 3 never moves. */
+  scopes: z.strictObject({
+    paths: z.array(scratchGlob).max(100).default([]),
+    branches: z.array(branchGlob).max(100).default([]),
+    hosts: z.array(hostName).max(100).default([]),
+  }).default({ paths: [], branches: [], hosts: [] }),
   /* Let the agent run in a mode that skips permission questions (full access, yolo, bypass). Off by default: burgee refuses. */
   allowFullAccess: z.boolean().default(false),
   /* After this many deletes in a row, refuse every further delete in the session. null turns the tripwire off. */
@@ -65,6 +90,12 @@ export function budgetOf(c: GateConfig): BudgetConfig {
 
 export function policyOf(c: GateConfig): PolicyConfig {
   return { budget: budgetOf(c), whenNoPerson: c.whenNoPerson, deletesInARow: c.tripwire.deletesInARow };
+}
+
+/* What the preset leaves in force. strict turns off both ways a step can get less scrutiny. */
+export function effectiveOf(c: GateConfig): { routineCommands: readonly string[]; allowAlways: "downgrade" | "pass"; scopes: { paths: readonly string[]; branches: readonly string[]; hosts: readonly string[] } } {
+  if (c.preset === "strict") return { routineCommands: [], allowAlways: "downgrade", scopes: { paths: [], branches: [], hosts: [] } };
+  return { routineCommands: c.routineCommands, allowAlways: c.allowAlways, scopes: c.scopes };
 }
 
 /* Flags that start an agent with its permission questions turned off. Returns the flag it found, or undefined.

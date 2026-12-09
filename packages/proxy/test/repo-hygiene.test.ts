@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -21,6 +22,10 @@ function walkFiles(dir: string, exts: readonly string[]): string[] {
 }
 
 describe("repository hygiene and COVERAGE.md integrity", () => {
+  it("keeps DEPENDENCIES.md in step with every package.json (scripts/gen-deps.mjs --check)", () => {
+    expect(() => execFileSync(process.execPath, [resolve(root, "scripts/gen-deps.mjs"), "--check"], { stdio: "pipe" })).not.toThrow();
+  });
+
   it("pins every GitHub Action in .github/workflows to a 40-character commit SHA", () => {
     const workflowFiles = walkFiles(resolve(root, ".github/workflows"), [".yml", ".yaml"]);
     expect(workflowFiles.length).toBeGreaterThan(0);
