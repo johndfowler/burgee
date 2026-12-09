@@ -1,6 +1,6 @@
 # burgee: a blast-radius gate for fx
 
-[![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer)
+[![CI](https://github.com/johndfowler/burgee/actions/workflows/ci.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org) [![Scoring: deterministic, no AI](https://img.shields.io/badge/scoring-deterministic%20%C2%B7%20no%20AI-555.svg)](#how-an-action-is-scored) [![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer)
 
 Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.
 
