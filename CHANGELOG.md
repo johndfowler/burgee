@@ -59,6 +59,20 @@ Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is l
 - While a session is tainted by rule (b), the core ignores `routineCommands`.
 - A `burgee drill` subcommand is deferred so it does not collide with other work on the command-line entry point; use `pnpm drill`.
 
+### Added (status line and approval prompts)
+
+- **A status line on stderr: `🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked`.** It shows the preset from the dial and, for this run of burgee, how many steps ran (allowed by burgee or by a person), are waiting on a person, and were blocked (refused by burgee or by a person). On a terminal it is redrawn in place with a carriage return and the decision notes print above it; otherwise each change is a plain new line. Colors only on a terminal, never with `NO_COLOR` set; the flag emoji stays. Never written to stdout. No timers or clocks, so the output is deterministic. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
+- **Branded approval prompts.** A tier 2 request forwarded to the editor now has a `toolCall.title` that starts with `🚩 burgee asks you:` and says, in plain words, what the step is, its tier, why (from the signal descriptions), and whether declared scopes applied. The same text is in `_meta.burgee.prompt`. The tool call id, input, and options are unchanged. `runGate` takes `brandPrompts: false` to forward requests untouched.
+- `ApprovalPrompt.message`: the same words for an in-process approval handler, built from fixed codes only (no command, no path). The remote approval webhook's body is unchanged.
+- `runGate` takes `onAnswer`, called when a person answers a forwarded tier 2 step (or it closes unanswered).
+- `"quiet": true` in `burgee.json`, and `BURGEE_QUIET=1`, do what `--quiet` does. `--quiet` now also turns off the status line.
+- Tests in [`packages/proxy/test/status-line.test.ts`](packages/proxy/test/status-line.test.ts): terminal and non-terminal output, `NO_COLOR`, `--quiet`, the counts over the recorded fx session, the branded request, and that the real command line tool's stdout carries protocol messages only.
+
+### Changed (status line and approval prompts)
+
+- The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast)) shows the status line after each step. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
+- With a remote approval server, the "waiting for a reviewer (id ...)" note prints above the status line, so redrawing the line never hides the approval id.
+
 ## 0.3.0 (2026-12-09)
 
 Monorepo reorganization and Vercel platform integration release. Scoring stays deterministic and offline-capable (`@johndfowler/burgee-core` keeps zero runtime dependencies); no AI model ever chooses or lowers a tier.

@@ -24,6 +24,7 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
   - [Ask a person from a server](#ask-a-person-from-a-server)
 - [Install](#install)
 - [Use it with fx](#use-it-with-fx)
+  - [Status line and approval prompts](#status-line-and-approval-prompts)
 - [Settings (burgee.json)](#settings-burgeejson)
   - [Presets and scopes](#presets-and-scopes)
 - [How an action is scored](#how-an-action-is-scored)
@@ -219,9 +220,27 @@ Options:
 | `--remote` | Also ask the scorer server for a second opinion. See [Remote scoring](#remote-scoring-optional). |
 | `--no-person` | Nobody can answer questions (for example in continuous integration). Tier 2 is refused. |
 | `--trace-file <file>` | Write one span per decision to a local JSON Lines file. |
-| `--quiet` | No one-line notes on stderr. |
+| `--quiet` | No status line and no one-line notes on stderr. Same as `"quiet": true` in `burgee.json` or `BURGEE_QUIET=1`. |
 
 burgee writes one line per decision to stderr, for example `burgee: deny shell tier 3 (tier_3) budget 12/100`. stdout carries protocol messages only.
+
+### Status line and approval prompts
+
+burgee keeps one status line on stderr: the preset from the dial and what happened so far in this run.
+
+```text
+🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
+```
+
+`ran` counts steps allowed by burgee or by you, `waiting` counts steps asking you right now, and `blocked` counts steps refused by burgee or by you. On a terminal the line is redrawn in place (a carriage return), and the decision notes print above it. When stderr is not a terminal (a log file, an editor's output panel), each change is a plain new line. Colors appear only on a terminal, and never when `NO_COLOR` is set; the flag emoji stays. The line never goes to stdout. Turn it off with `--quiet`, `"quiet": true`, or `BURGEE_QUIET=1`.
+
+When a tier 2 step goes to you, the request your editor shows starts with burgee's words: what the step is, its tier, why, and whether a declared scope applied.
+
+```text
+🚩 burgee asks you: run a shell command ("shell.run rm -rf build"). This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort. Not in scope: declared scopes do not cover every target.
+```
+
+Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool call, its input, and its options reach the editor exactly as the agent sent them. A remote approval handler gets the same words without the agent's title, and the approval webhook's body is unchanged. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
 
 ## Settings (burgee.json)
 
@@ -259,6 +278,7 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). `strict` always downgrades. |
 | `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. Ignored under `strict`. |
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
+| `quiet` | `false` | No status line and no one-line notes on stderr. Same as `--quiet`. |
 | `tripwire.deletesInARow` | `5` | After this many deletes in a row, refuse further deletes in the session. `null` turns it off. |
 | `unasked.haltAtTier` | `3` | An action the agent ran without asking is always reported from tier 2 up. From this tier up, burgee also stops the session. `2` is stricter; `null` only reports. |
 | `scoring.mode` | `"local"` | `"remote"` also asks the scorer server. |
@@ -417,7 +437,7 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A 70-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate: once with the default settings, once with a tight budget, then the same `rm -rf build` under the `standard` preset with `build/` declared as scratch (runs as tier 1) and under `strict` (asks you). No model is called.
+A 70-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate: once with the default settings, once with a tight budget, then the same `rm -rf build` under the `standard` preset with `build/` declared as scratch (runs as tier 1) and under `strict` (asks you). The status line is shown after each step. No model is called.
 
 ```sh
 pnpm install && pnpm build

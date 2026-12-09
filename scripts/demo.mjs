@@ -2,7 +2,7 @@
 //   npm run build && npm run demo            (prints to the terminal, paced for reading)
 //   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast   (writes an asciinema v2 recording)
 import { readFileSync, writeFileSync } from "node:fs";
-import { runGate, parseConfig } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine } from "../packages/proxy/dist/index.js";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
@@ -26,19 +26,26 @@ const wait = async (f) => { for (let i = 0; i < 200; i++) { const x = f(); if (x
 async function session(title, config, only = () => true) {
   out(`${B}${title}${X}`); await pause(1.2);
   const editor = pipe(), agent = pipe(); const events = [];
+  const cfg = parseConfig(config);
+  /* The same status line burgee keeps on stderr, collected here and printed after each step. */
+  let status = ""; const line = createStatusLine({ write: (s) => { status = s.trimEnd(); }, tty: false, color: false, preset: cfg.preset });
   /* No symbolic links in a replay: scopes are checked on the normalized path only, so the recording never depends on this disk. */
-  const done = runGate(editor.stream, agent.stream, { config: parseConfig(config), cwd: "/work/demo", realpath: (p) => p, onDecision: (e) => events.push(e) });
+  const done = runGate(editor.stream, agent.stream, { config: cfg, cwd: "/work/demo", realpath: (p) => p,
+    onDecision: (e) => { events.push(e); line.decision(e.decision); }, onAnswer: (a) => line.answer(a.answer) });
   for (const m of fixture.filter(only)) {
     out(`  fx wants to ${Y}${say(m.params.toolCall)}${X}`); await pause(1.4);
     await agent.send(m);
     const forwarded = await wait(() => editor.got.find((x) => x.id === m.id) || agent.got.find((x) => x.id === m.id));
     const e = events.at(-1);
-    if (editor.got.find((x) => x.id === m.id)) {
+    const asked = editor.got.find((x) => x.id === m.id);
+    if (asked) {
       out(`  ${Y}tier 2: asks you${X}  ${D}(you answer "allow once")${X}`);
+      out(`  ${D}${asked.params.toolCall.title.replace(/ \("[^"]*"\)/, "")}${X}`);
       await editor.send({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: "allow_once" } } });
+      await wait(() => agent.got.find((x) => x.id === m.id));
     } else if (e.decision === "allow") out(`  ${G}tier 1: allowed${X}${e.scoped ? `  ${D}(inside a declared scope)${X}` : ""}`);
     else out(`  ${R}${e.reason === "budget_exhausted" ? "budget spent: refused" : "tier 3: refused, never runs"}${X}`);
-    out(`  ${D}budget ${events.at(-1).spent}/${events.at(-1).cap}${X}`); await pause(1.6);
+    out(`  ${status}  ${D}budget ${events.at(-1).spent}/${events.at(-1).cap}${X}`); await pause(1.6);
   }
   await agent.close(); await editor.close(); await done; out(); await pause(1);
 }

@@ -12,6 +12,7 @@ import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
 import { VERSION } from "./telemetry.js";
 import { agentEnv, httpEventSink, remoteApprovalHandler } from "./event-sink.js";
+import { quietFromEnv, statusLineFor } from "./status.js";
 
 const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
 
@@ -30,9 +31,14 @@ Options:
   --trace-file <file>    Write one OpenTelemetry span per decision to a local JSON Lines file
   --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
   --events-url <url>     Ship closed-set decision and notice events off the hot path
-  --quiet                No decision notes on stderr
+  --quiet                No status line and no decision notes on stderr
+                         (same as "quiet": true in burgee.json, or BURGEE_QUIET=1)
   -h, --help             Show this help
   -v, --version          Show the version
+
+Status line (stderr only; stdout carries the protocol):
+  🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
+  Redrawn in place on a terminal, one plain line per change otherwise. NO_COLOR turns colors off.
 `;
 
 const argv = process.argv.slice(2);
@@ -69,7 +75,8 @@ if (skip && !config.allowFullAccess) {
     `burgee: start the agent in ask mode instead (for fx: fx acp --ask). To allow it anyway, set "allowFullAccess": true in burgee.json.\n`);
   process.exit(2);
 }
-if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !values.quiet)
+const quiet = Boolean(values.quiet) || config.quiet || quietFromEnv(process.env);
+if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)
   process.stderr.write("burgee: note: fx without --ask runs in its default mode and may not ask burgee about every action. Use fx acp --ask.\n");
 const { resolve } = await import("node:path");
 const protectedPaths = [configPath, values["trace-file"]].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
@@ -78,7 +85,12 @@ const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
-const approvalHandler = config.approvals ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs) : undefined;
+const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset });
+/* The approval id goes above the status line, so a redrawn line never swallows it. */
+const approvalHandler = config.approvals
+  ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs, fetch,
+      status ? { onPending: (id) => status.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) } : {})
+  : undefined;
 const pendingSinks: Array<Promise<void>> = [];
 const eventSink = config.events
   ? (evt: Parameters<ReturnType<typeof httpEventSink>>[0]) => {
@@ -94,6 +106,8 @@ child.on("error", (e) => { process.stderr.write(`burgee: could not start agent: 
 const client = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>);
 const agent = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>);
 
+status?.start();
+
 await runGate(client, agent, {
   config,
   personAvailable: !values["no-person"],
@@ -102,11 +116,15 @@ await runGate(client, agent, {
   eventSink,
   cwd: process.cwd(),
   protectedPaths,
-  onNotice: values.quiet ? undefined : (n) =>
-    process.stderr.write(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}\n`),
-  onDecision: values.quiet ? undefined : (e) =>
-    process.stderr.write(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason})${e.scoped ? " in scope" : ""} budget ${e.spent}/${e.cap}\n`),
+  onNotice: status ? (n) =>
+    status.note(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
+  onDecision: status ? (e) => {
+    status.note(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason})${e.scoped ? " in scope" : ""} budget ${e.spent}/${e.cap}`);
+    status.decision(e.decision);
+  } : undefined,
+  onAnswer: status ? (a) => status.answer(a.answer) : undefined,
 });
+status?.end();
 await Promise.allSettled(pendingSinks);
 await remote?.close();
 await provider?.shutdown();
