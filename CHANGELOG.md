@@ -2,7 +2,17 @@
 
 All notable changes to burgee. Dates are UTC.
 
-## Unreleased
+## 0.3.0 (2026-12-09)
+
+Monorepo reorganization and Vercel platform integration release. Scoring stays deterministic and offline-capable (`@johndfowler/burgee-core` keeps zero runtime dependencies); no AI model ever chooses or lowers a tier.
+
+### Added
+
+- **Monorepo workspace (`pnpm` + Turborepo):** Split packages into [`packages/core`](packages/core), [`packages/proxy`](packages/proxy), [`packages/scorer`](packages/scorer) (`eve` MCP server on Node.js 24), [`packages/viewer`](packages/viewer), and [`packages/drop`](packages/drop).
+- **Trace viewer and live Vercel Sandbox demo (`packages/viewer`):** Next.js 16 App Router dashboard with `@ui-sdk/react`, `streamdown`, post-hoc AI Gateway explanations (`zai/glm-5.3-flash`, closed decision codes only), isolated Vercel Sandbox `fx` execution with Layer 7 (L7) credential injection, durable Workflow SDK tier-2 approvals, Chat SDK responder (`slack` and `web`), Flags SDK runtime switches, Queues SDK event capture (`burgee-decisions`), BotID protection, Connect HMAC approval tokens, `@vercel/otel`, Functions custom metrics, `@vercel/analytics` (Web Analytics), and `@vercel/speed-insights` (Speed Insights) with query-token URL redaction.
+- **One-step distribution and automation:** Static browser bundle in `packages/drop` (Vercel Drop), Agent Skills (`skills/burgee/SKILL.md`), Vercel Plugin / Claude Plugin manifests (`plugin.json`, `.claude-plugin/plugin.json`, `mcp.json`, `.mcp.json`), and `@vercel/sdk` automation (`scripts/vercel-setup.ts`).
+- **Six labeled framework examples:** [`examples/nuxt`](examples/nuxt), [`examples/sveltekit`](examples/sveltekit), [`examples/nitro`](examples/nitro), [`examples/tanstack-start`](examples/tanstack-start), [`examples/fastapi`](examples/fastapi) (Python 3.12 tested in CI), and [`examples/xmcp`](examples/xmcp).
+- **`COVERAGE.md` and ADR 0007:** Honest product-by-product coverage table (recording `Passport`, `Vercel Agent`, and `v0` as skipped) and repository hygiene tests.
 
 ### Added
 
@@ -10,7 +20,7 @@ All notable changes to burgee. Dates are UTC.
 
 ### Changed
 
-- Continuous integration pins its two GitHub Actions to full commit hashes instead of moving tags: `actions/checkout` v4.4.0 (`11d5960a`) and `actions/setup-node` v4.4.0 (`49933ea5`). A moved tag can no longer change what runs in the build. Found by the deepsec scan of 0.2.0 below.
+- Continuous integration in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `pnpm` + Turborepo across Node.js 22, Node.js 24 (including `eve build`), and Python 3.12 (`pytest`), with all GitHub Actions pinned to verified 40-character commit hashes (`actions/checkout`, `pnpm/action-setup`, `actions/setup-node`, `actions/setup-python`).
 
 ## 0.2.0 (2026-12-09)
 

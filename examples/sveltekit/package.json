@@ -1,0 +1,28 @@
+{
+  "name": "@johndfowler/burgee-example-sveltekit",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Example integration: SvelteKit route and UI calling @johndfowler/burgee-core deterministically.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "svelte-kit sync && vite build",
+    "typecheck": "svelte-kit sync && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@johndfowler/burgee-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-vercel": "^7.0.5",
+    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@types/node": "^22.20.7",
+    "svelte": "^5.60.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.12",
+    "vitest": "^5.1.2"
+  }
+}

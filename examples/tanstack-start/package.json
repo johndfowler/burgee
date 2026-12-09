@@ -1,0 +1,32 @@
+{
+  "name": "@johndfowler/burgee-example-tanstack-start",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Example integration: TanStack Start calling @johndfowler/burgee-core deterministically.",
+  "license": "MIT",
+  "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@johndfowler/burgee-core": "workspace:*",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-start": "^1.170.1",
+    "nitro": "3.0.261103-rc",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.0.12",
+    "vitest": "^5.1.2"
+  }
+}
