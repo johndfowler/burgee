@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { guardWithBotId } from "@/lib/bot-guard";
+import { claimLiveRun } from "@/lib/live-guard";
+import { recordMetric } from "@/lib/metrics";
 import { runSandboxDemo } from "@/lib/sandbox-demo";
 
 export const maxDuration = 300;
@@ -29,6 +31,23 @@ export async function POST(request: Request): Promise<Response> {
       { error: "Invalid sandbox run payload.", issues: parsed.error.issues },
       { status: 400 },
     );
+  }
+
+  if (parsed.data.mode === "sandbox") {
+    const live = claimLiveRun("sandbox");
+    if (!live.allowed) {
+      recordMetric("burgee.sandbox.refused", 1, { reason: live.reason });
+      return Response.json(
+        {
+          error:
+            live.reason === "switched_off"
+              ? "Live Sandbox runs are switched off. The recorded replay still works."
+              : "Today's live Sandbox runs are used up. The recorded replay still works.",
+          reason: live.reason,
+        },
+        { status: live.reason === "switched_off" ? 403 : 429 },
+      );
+    }
   }
 
   try {
