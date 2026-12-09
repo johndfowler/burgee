@@ -10,6 +10,7 @@
   "allowAlways": "downgrade",
   "routineCommands": [],
   "allowFullAccess": false,
+  "quiet": false,
   "tripwire": { "deletesInARow": 5 },
   "unasked": { "haltAtTier": 3 },
   "scoring": { "mode": "local", "url": "https://mcp.johndfowler.com/mcp", "timeoutMs": 3000 }

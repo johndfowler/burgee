@@ -22,6 +22,7 @@ import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
 import { recordDecision, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
+import { approvalText, type PersonAnswerCode } from "./status.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
 const PermissionParams = z.looseObject({
@@ -72,7 +73,13 @@ export type ApprovalPrompt = {
   cost: number;
   spent: number;
   cap: number;
+  /* The approval request in plain words, starting with "🚩 burgee". Built from fixed codes only (never the command
+     or a path), so it is safe to show anywhere. The remote approval webhook does not send it; its body stays closed-set. */
+  message?: string;
 };
+
+/* A person's answer to a tier 2 step (or "cancelled" when the connection closed first). */
+export type GateAnswer = { sessionId: string; tool: string; tier: 1 | 2 | 3; answer: PersonAnswerCode; spent: number; cap: number };
 
 export type ApprovalOutcome = "allow_once" | "allow_always" | "reject" | "cancelled";
 
@@ -91,6 +98,11 @@ export type GateOptions = {
   onDecision?: (e: GateEvent) => void;
   /* Called for every notice: an action that ran without asking, a refused full-access mode, a stopped session. */
   onNotice?: (n: GateNotice) => void;
+  /* Called when a person answers a forwarded tier 2 step (the status line counts these). */
+  onAnswer?: (a: GateAnswer) => void;
+  /* Put burgee's plain-words approval text on forwarded tier 2 requests (default true): the request's
+     toolCall.title starts with "🚩 burgee asks you", and _meta.burgee.prompt carries the same text. */
+  brandPrompts?: boolean;
   /* Paths burgee guards for itself (its settings file, its trace file). Any change to them is tier 3. */
   protectedPaths?: readonly string[];
   /* How scratch paths are checked for symbolic links. Defaults to the real file system. */
@@ -143,6 +155,20 @@ const isRequest = (m: AnyMessage): m is AnyMessage & { method: string; id: strin
   "method" in m && "id" in m && m.id !== undefined && m.id !== null;
 const isResponse = (m: AnyMessage): m is AnyMessage & { id: string | number; result?: unknown; error?: unknown } => !("method" in m) && "id" in m;
 
+/* A copy of a forwarded permission request with burgee's words on it. Only the title and _meta change:
+   the tool call id, input, and options stay exactly as the agent sent them, so the person's answer maps back unchanged. */
+function branded(msg: { id: string | number; params?: unknown }, text: string, tier: 1 | 2 | 3, reason: Reason): AnyMessage {
+  const params = msg.params as { toolCall: Record<string, unknown>; _meta?: Record<string, unknown> | null };
+  return {
+    ...(msg as object),
+    params: {
+      ...params,
+      toolCall: { ...params.toolCall, title: text },
+      _meta: { ...(params._meta ?? {}), burgee: { tier, reason, prompt: text } },
+    },
+  } as AnyMessage;
+}
+
 /* Wires two ACP streams together through the gate. `client` faces the editor, `agent` faces fx.
    Resolves when either side closes. */
 export async function runGate(client: Stream, agent: Stream, opts: GateOptions): Promise<void> {
@@ -161,6 +187,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const haltAt = cfg.unasked.haltAtTier;
   const eff = effectiveOf(cfg);
   const realpath = opts.realpath ?? fsRealpath;
+  const brand = opts.brandPrompts ?? true;
+  const scopesDeclared = cfg.scopes.paths.length + cfg.scopes.branches.length + cfg.scopes.hosts.length > 0;
   const dial = (tier: 1 | 2 | 3, facts: ToolCallFacts, signals: readonly Signal[], cwd: string | undefined) =>
     applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath });
 
@@ -192,6 +220,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(personAnswer ? { personAnswer } : {}),
       timestamp: new Date().toISOString(),
     });
+    if (personAnswer && meta.decision === "forward" && meta.tier !== undefined)
+      opts.onAnswer?.({ sessionId: meta.sessionId, tool: meta.tool, tier: meta.tier, answer: personAnswer, spent, cap: budget.cap });
   };
   const notice = (n: GateNotice) => {
     recordNotice(n);
@@ -360,6 +390,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cost,
             spent,
             cap: budget.cap,
+            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared }),
           });
         } catch {
           outcome = "reject";
@@ -407,7 +438,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
-        await toClient.write(msg as AnyMessage);
+        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();

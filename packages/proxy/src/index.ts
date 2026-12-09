@@ -1,5 +1,6 @@
 export * from "./core/index.js";
-export { runGate, type GateOptions, type GateEvent, type GateNotice, type ApprovalPrompt, type ApprovalOutcome } from "./proxy.js";
+export { runGate, type GateOptions, type GateEvent, type GateNotice, type ApprovalPrompt, type ApprovalOutcome, type GateAnswer } from "./proxy.js";
+export { approvalText, createStatusLine, statusLineFor, formatStatus, noColor, quietFromEnv, BRAND, type StatusLine, type StatusCounts, type StatusLineOptions, type ApprovalTextInput, type PersonAnswerCode } from "./status.js";
 export { loadConfig, parseConfig, skipsPermissions, effectiveOf, ConfigSchema, DEFAULT_REMOTE_URL, PRESETS, type GateConfig } from "./config.js";
 export { applyScopes, targetsOf, pathInScope, branchInScope, hostInScope, fsRealpath, NO_SCOPES, type Preset, type Scopes, type Targets, type Realpath } from "./scopes.js";
 export { remoteScorer, PINNED_SCORE_ACTION, type RemoteScorer } from "./remote.js";

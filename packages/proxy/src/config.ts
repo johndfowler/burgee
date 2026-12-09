@@ -48,6 +48,8 @@ export const ConfigSchema = z.strictObject({
   }).default({ paths: [], branches: [], hosts: [] }),
   /* Let the agent run in a mode that skips permission questions (full access, yolo, bypass). Off by default: burgee refuses. */
   allowFullAccess: z.boolean().default(false),
+  /* No status line and no one-line notes on stderr. Same as --quiet or BURGEE_QUIET=1. */
+  quiet: z.boolean().default(false),
   /* After this many deletes in a row, refuse every further delete in the session. null turns the tripwire off. */
   tripwire: z.strictObject({ deletesInARow: z.number().int().min(1).max(10_000).nullable().default(5) }).default({ deletesInARow: 5 }),
   /* An action the agent ran without asking. Tier 2 and up is always reported; from haltAtTier up the session is stopped. null: report only. */
