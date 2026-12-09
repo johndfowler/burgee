@@ -24,7 +24,13 @@ export function validateSubdomain(hostname: string): SubdomainCheck {
 
 export type SetupPlan = {
   dryRun: boolean;
-  projects: Array<{ name: string; rootDirectory: string; framework: "nextjs" | "other" }>;
+  projects: Array<{
+    name: string;
+    rootDirectory: string;
+    framework: "nextjs" | "other";
+    webAnalytics?: boolean;
+    speedInsights?: boolean;
+  }>;
   flags: Array<{ slug: string; kind: "boolean" | "string" | "number"; defaultValue: unknown }>;
   domains: SubdomainCheck[];
 };
@@ -37,7 +43,13 @@ export function buildSetupPlan(params: {
   return {
     dryRun: params.dryRun,
     projects: [
-      { name: "burgee-viewer", rootDirectory: "packages/viewer", framework: "nextjs" },
+      {
+        name: "burgee-viewer",
+        rootDirectory: "packages/viewer",
+        framework: "nextjs",
+        webAnalytics: true,
+        speedInsights: true,
+      },
       { name: "burgee-scorer", rootDirectory: "packages/scorer", framework: "other" },
     ],
     flags: [
