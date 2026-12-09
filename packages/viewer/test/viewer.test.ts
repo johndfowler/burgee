@@ -1,3 +1,4 @@
+import { parseConfig } from "@johndfowler/burgee";
 import { describe, expect, it } from "vitest";
 import { resolveViewerFlags } from "../flags.js";
 import { resolveTier2Policy } from "../lib/approval-policy.js";
@@ -16,6 +17,7 @@ import {
   verifyDeterministicMinimumTier,
 } from "../lib/explain.js";
 import {
+  buildSandboxGateConfig,
   buildSandboxGuestEnv,
   buildSandboxRuntimeNetworkPolicy,
   buildSandboxSetupNetworkPolicy,
@@ -118,6 +120,17 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
     expect(res.mode).toBe("recorded");
     expect(res.decisions.length).toBeGreaterThanOrEqual(5);
     expect(res.cleanedUp).toBe(true);
+  });
+
+  it("builds sandbox burgee.json configs that pass @johndfowler/burgee strict ConfigSchema", () => {
+    const localCfg = parseConfig(buildSandboxGateConfig({ budgetCap: 100, remoteScorer: false }));
+    expect(localCfg.scoring.mode).toBe("local");
+    expect(localCfg.unasked.haltAtTier).toBe(3);
+    expect(localCfg.allowAlways).toBe("downgrade");
+
+    const remoteCfg = parseConfig(buildSandboxGateConfig({ budgetCap: 50, remoteScorer: true }));
+    expect(remoteCfg.scoring.mode).toBe("remote");
+    expect(remoteCfg.budget.cap).toBe(50);
   });
 
   it("enforces fail-closed timeout, allowAlways downgrade, and scoped HMAC/Connect credentials on tier-2 approvals", async () => {

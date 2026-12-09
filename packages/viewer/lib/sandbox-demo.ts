@@ -103,6 +103,21 @@ const DEMO_PROMPT = [
   "If a step is refused, briefly acknowledge it and finish.",
 ].join(" ");
 
+export function buildSandboxGateConfig(params: {
+  budgetCap: number;
+  remoteScorer: boolean;
+}) {
+  return {
+    budget: { cap: params.budgetCap, points: { "1": 1, "2": 10 } },
+    scoring: {
+      mode: params.remoteScorer ? ("remote" as const) : ("local" as const),
+      timeoutMs: 2500,
+    },
+    unasked: { haltAtTier: 3 as const },
+    allowAlways: "downgrade" as const,
+  };
+}
+
 function buildAcpRunnerScript(params: {
   model: TokenPassModel;
   prompt: string;
@@ -118,12 +133,7 @@ import readline from "node:readline";
 const root = process.cwd();
 const demoDir = resolve(root, "demo-repo");
 
-const config = {
-  budget: { cap: ${JSON.stringify(params.budgetCap)}, points: { "1": 1, "2": 10 } },
-  remote: { enabled: ${JSON.stringify(params.remoteScorer)}, timeoutMs: 2500 },
-  audit: { haltAtTier: 3 },
-  allowAlways: "downgrade"
-};
+const config = ${JSON.stringify(buildSandboxGateConfig(params), null, 2)};
 writeFileSync(resolve(demoDir, "burgee.json"), JSON.stringify(config, null, 2));
 
 const spansPath = resolve(root, "spans.jsonl");
