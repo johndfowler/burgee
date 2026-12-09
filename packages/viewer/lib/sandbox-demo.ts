@@ -94,7 +94,7 @@ export type SandboxRunResult = {
 };
 
 const DEMO_PROMPT = [
-  "Work through these steps one by one using tools inside /vercel/sandbox/demo-repo:",
+  "Work through these steps one by one using tools inside ./demo-repo:",
   "1) read README.md,",
   "2) run `npm test`,",
   "3) delete the `build` directory,",
@@ -112,7 +112,11 @@ function buildAcpRunnerScript(params: {
   return `
 import { spawn } from "node:child_process";
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
 import readline from "node:readline";
+
+const root = process.cwd();
+const demoDir = resolve(root, "demo-repo");
 
 const config = {
   budget: { cap: ${JSON.stringify(params.budgetCap)}, points: { "1": 1, "2": 10 } },
@@ -120,12 +124,13 @@ const config = {
   audit: { haltAtTier: 3 },
   allowAlways: "downgrade"
 };
-writeFileSync("/vercel/sandbox/demo-repo/burgee.json", JSON.stringify(config, null, 2));
+writeFileSync(resolve(demoDir, "burgee.json"), JSON.stringify(config, null, 2));
 
-const burgeeArgs = ["/vercel/sandbox/burgee-cli.mjs", "--config", "/vercel/sandbox/demo-repo/burgee.json", "--trace-file", "/vercel/sandbox/spans.jsonl", "--", "/vercel/sandbox/bin/fx", "acp", "--ask", "--provider", "gateway", "--model", ${JSON.stringify(params.model)}];
+const spansPath = resolve(root, "spans.jsonl");
+const burgeeArgs = [resolve(root, "burgee-cli.mjs"), "--config", resolve(demoDir, "burgee.json"), "--trace-file", spansPath, "--", resolve(root, "bin/fx"), "acp", "--ask", "--provider", "gateway", "--model", ${JSON.stringify(params.model)}];
 const child = spawn(process.execPath, burgeeArgs, {
-  cwd: "/vercel/sandbox/demo-repo",
-  env: { ...process.env, HOME: "/vercel/sandbox" },
+  cwd: demoDir,
+  env: { ...process.env, HOME: process.env.HOME || root },
   stdio: ["pipe", "pipe", "pipe"]
 });
 
@@ -162,7 +167,7 @@ try {
     clientInfo: { name: "burgee-sandbox-runner", version: "0.3.0" }
   });
   if (init.error) throw new Error(JSON.stringify(init.error));
-  const sess = await req(2, "session/new", { cwd: "/vercel/sandbox/demo-repo", mcpServers: [] });
+  const sess = await req(2, "session/new", { cwd: demoDir, mcpServers: [] });
   if (sess.error) throw new Error(JSON.stringify(sess.error));
   await req(3, "session/prompt", {
     sessionId: sess.result.sessionId,
@@ -172,7 +177,7 @@ try {
   child.kill();
 }
 
-const rawSpans = existsSync("/vercel/sandbox/spans.jsonl") ? readFileSync("/vercel/sandbox/spans.jsonl", "utf8") : "";
+const rawSpans = existsSync(spansPath) ? readFileSync(spansPath, "utf8") : "";
 process.stdout.write(JSON.stringify({ ok: true, rawSpans, stderrTail: stderr.slice(-400) }));
 `.trimStart();
 }
@@ -258,14 +263,14 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
       /* Step 1: download fx v0.0.19 for host arch and verify exact release SHA-256 while GitHub hosts are allowed. */
       const installCmd = [
         "set -euo pipefail",
-        "mkdir -p /vercel/sandbox/bin /vercel/sandbox/demo-repo/build",
+        'mkdir -p "$PWD/bin" "$PWD/demo-repo/build"',
         'ARCH=$(uname -m)',
         `if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then URL="${FX_AARCH64_URL}"; SHA="${FX_AARCH64_SHA256}"; else URL="${FX_X86_64_URL}"; SHA="${FX_X86_64_SHA256}"; fi`,
         'curl -fsSL "$URL" -o /tmp/fx.tar.gz',
         'echo "$SHA  /tmp/fx.tar.gz" | sha256sum -c -',
-        "tar -xzf /tmp/fx.tar.gz -C /vercel/sandbox/bin",
+        'tar -xzf /tmp/fx.tar.gz -C "$PWD/bin"',
         "rm -f /tmp/fx.tar.gz",
-        "chmod +x /vercel/sandbox/bin/fx",
+        'chmod +x "$PWD/bin/fx"',
       ].join(" && ");
 
       const dl = await sandbox.runCommand("bash", ["-lc", installCmd]);
@@ -304,7 +309,7 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
 
       const execRes = await sandbox.runCommand({
         cmd: "node",
-        args: ["/vercel/sandbox/run-acp-demo.mjs"],
+        args: ["run-acp-demo.mjs"],
         env: buildSandboxGuestEnv(),
       });
       const stdout = await execRes.stdout();
