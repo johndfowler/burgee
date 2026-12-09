@@ -16,7 +16,7 @@ Per-action scoring misses accumulation. Prior art makes the case: authority budg
 
 Each session has a point budget (default cap 100). Tier 1 costs 1, tier 2 costs 10 (settable; tier 2 must cost at least tier 1). Tier 3 never runs and costs nothing. Tier 2 points are held while a person decides and given back if they say no. When the next action wouldn't fit, burgee refuses it with `budget_exhausted`.
 
-The budget logic is pure (`src/core/budget.ts`); the proxy keeps the state per session ID, in memory.
+The budget logic is pure (`packages/core/src/budget.ts`); the proxy keeps the state per session ID, in memory.
 
 ## Consequences
 

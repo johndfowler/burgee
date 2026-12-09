@@ -17,16 +17,16 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 
 ## Commands
 
-Run `burgee` directly on STDIO (Standard Input/Output) in front of `fx` or any Agent Client Protocol agent:
+`burgee` isn't on the npm registry yet. Build it from a clone of https://github.com/johndfowler/burgee (`pnpm install && pnpm build`), then run it on standard input and output (STDIO) in front of `fx` or any Agent Client Protocol agent:
 
 ```bash
-npx @johndfowler/burgee -- fx acp --ask
+node packages/proxy/dist/cli.js -- fx acp --ask
 ```
 
 With optional remote second opinion (sends only the eight fixed blast-radius inputs, never raw commands or file paths):
 
 ```bash
-npx @johndfowler/burgee --remote -- fx acp --ask
+node packages/proxy/dist/cli.js --remote -- fx acp --ask
 ```
 
 Or deploy the offline playground static bundle (`packages/drop/dist/site/` or `packages/drop/dist/burgee-drop.zip`) in one drag using Vercel Drop (`https://vercel.com/drop`).

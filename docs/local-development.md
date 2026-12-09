@@ -1,0 +1,121 @@
+# Local development
+
+Every command below was checked on 2026-12-09 against the `main` branch after the 0.3.0 cleanup, on Node.js 22 with `pnpm` 12.21.0 and Python 3.12. Nothing here calls a model, signs in to Vercel, or costs money.
+
+## Set up once
+
+```sh
+git clone https://github.com/johndfowler/burgee.git
+cd burgee
+pnpm install
+pnpm build
+
+# for the FastAPI example and for `pnpm test`
+python3 -m venv examples/fastapi/.venv
+examples/fastapi/.venv/bin/pip install -r examples/fastapi/requirements.txt
+```
+
+`pnpm build` runs Turborepo across all eight workspace projects (five packages, three examples). Later runs reuse its cache.
+
+| Command | What it does |
+| --- | --- |
+| `pnpm build` | Builds every package and example. |
+| `pnpm typecheck` | Type-checks the TypeScript projects and compiles the Python example. |
+| `pnpm test` | Runs every test suite: Vitest in each package and example, pytest in `examples/fastapi`. |
+| `pnpm demo` | Replays a recorded fx 0.0.19 session through the gate, paced for reading. No model, no network. |
+| `pnpm table` | Prints the signal table from `packages/core`. The main README must contain it exactly (a test checks). |
+| `pnpm drill` | Runs the bundled attack-chain drill (15 chains plus mutation variants) through the real scorer, prints a scorecard, and exits 1 on any miss. |
+| `node scripts/gen-deps.mjs` | Regenerates [DEPENDENCIES.md](../DEPENDENCIES.md). `--check` fails when it is stale, as continuous integration does. |
+| `pnpm vercel:plan` | Prints the Vercel project setup plan as a dry run. Even with `--apply`, the script only lists the account's project names; it creates nothing. |
+
+To run one project, filter by its package name, for example `pnpm --filter @johndfowler/burgee-core test`.
+
+## Packages
+
+### `packages/core` (`@johndfowler/burgee-core`)
+
+The scorer. Pure functions, zero runtime dependencies, no input or output. `pnpm --filter @johndfowler/burgee-core test` runs its tests. Everything else imports it.
+
+### `packages/proxy` (`@johndfowler/burgee`)
+
+The `burgee` command, an ACP proxy.
+
+```sh
+node packages/proxy/dist/cli.js --version
+node packages/proxy/dist/cli.js -- fx acp --ask      # needs fx installed
+```
+
+It refuses to start an agent with a flag that turns off permission questions (for example `--yolo`) and reminds you when fx runs without `--ask`. Its tests include a replay of a recorded fx session and checks that spans never contain commands or paths.
+
+### `packages/scorer` (`@johndfowler/burgee-scorer`)
+
+The Model Context Protocol (MCP) server that serves `score_action` and `explain_tiers` at `mcp.johndfowler.com`. It's built with `eve`, which needs Node.js 24. On Node.js 22, `pnpm build` runs a TypeScript check for this package instead and says so; its tests still run. With Node.js 24, `pnpm --filter @johndfowler/burgee-scorer dev` starts it locally.
+
+### `packages/viewer` (`@johndfowler/burgee-viewer`)
+
+The Next.js trace viewer.
+
+```sh
+pnpm --filter @johndfowler/burgee-viewer dev      # http://localhost:3000
+```
+
+What works locally:
+
+- The page, the recorded replay (`GET /api/fixture`), and `POST /api/sandbox/run` with `{"mode":"recorded"}`.
+- `POST /api/explain` returns the explanation written by code (response header `x-burgee-explain-mode: offline`).
+- `POST /api/sandbox/run` with `{"mode":"sandbox"}` answers 403 "Live Sandbox runs are switched off" because `BURGEE_LIVE_SANDBOX` isn't `on`.
+
+- The approval routes (`/api/approvals`, `/api/decisions`) answer 503 until `BURGEE_AGENT_TOKEN` and `BURGEE_REVIEWER_TOKEN` are both set (each at least 32 characters, and different). See [Ask a person from a server](../README.md#ask-a-person-from-a-server).
+
+What needs a Vercel deployment: live Vercel Sandbox runs, live model explanations, Workflow approvals that survive restarts, and BotID verification. Read the spend guard in the [main README](../README.md#stack) before turning any live feature on.
+
+Use `dev`, not `next start`, on your own machine. Outside Vercel, `next start` runs the real BotID check, which has nothing to verify against, so `/api/sandbox/run` and `/api/explain` answer with an error. `dev` uses BotID's development mode.
+
+### `packages/drop` (`@johndfowler/burgee-drop`)
+
+A static page that scores actions in the browser with the core, offline.
+
+```sh
+pnpm --filter @johndfowler/burgee-drop build
+```
+
+This writes `packages/drop/dist/site/` (open `index.html` from a local web server) and `packages/drop/dist/burgee-drop.zip`, which you can drag onto [Vercel Drop](https://vercel.com/drop) if you want it online.
+
+## Examples
+
+All three are labeled `example` in [COVERAGE.md](../COVERAGE.md). Each has `build` and `test` scripts, and SvelteKit and Nitro also have `dev`. The dev servers print their own address. (0.3.0 also shipped Nuxt, TanStack Start, and xmcp examples; the cleanup after it removed them as duplicates.)
+
+### SvelteKit, Nitro
+
+```sh
+pnpm --filter @johndfowler/burgee-example-sveltekit dev
+pnpm --filter @johndfowler/burgee-example-nitro dev
+```
+
+Each serves `POST /api/score`. Send the tool kind and the command (or a `rawInput` object, or a `title`):
+
+```sh
+curl -s -X POST -H 'content-type: application/json' \
+  -d '{"kind":"execute","command":"rm -rf ~"}' http://localhost:3000/api/score
+```
+
+Leave out `kind` and the action scores as `unknown_kind` (tier 2), because burgee can't tell what kind of tool it is.
+
+### FastAPI (Python 3.12)
+
+The FastAPI example mirrors the blast-radius model in Python. It takes the eight answers (four scores from 0 to 3 and four yes/no checks), not a command, and rejects any extra key (such as `command` or `path`) with HTTP 422.
+
+```sh
+cd examples/fastapi
+.venv/bin/python -m pytest -q
+.venv/bin/pip install uvicorn              # only to serve it yourself
+.venv/bin/uvicorn api.index:app --port 8000
+curl -s -X POST -H 'content-type: application/json' \
+  -d '{"reversibility":3,"reach":1,"sensitivity":1,"who_else_cares":0}' http://localhost:8000/api/score
+```
+
+Add `"remote": true` to also ask the public scorer at `mcp.johndfowler.com`. The answer uses the higher of the two tiers, so the remote answer can only make it stricter.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs, on Node.js 22 and Node.js 24: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, and the scripted demo. Node.js 24 also runs the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.

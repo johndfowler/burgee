@@ -588,6 +588,7 @@ pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1
 - [`packages/viewer`](packages/viewer): Next.js trace viewer, Vercel Sandbox runner, token-protected Workflow SDK durable approvals, BotID protection, and UI SDK + Streamdown interface.
 - [`packages/drop`](packages/drop): static browser bundle for Vercel Drop.
 - [`examples/`](examples/): labeled example applications for `SvelteKit`, `Nitro`, and `FastAPI`.
+- [`docs/local-development.md`](docs/local-development.md): how to build, run, and test each package and example on your own machine. [`docs/README.md`](docs/README.md) indexes every guide and decision record.
 - [`docs/adr/`](docs/adr/): Architecture Decision Records explaining key design boundaries.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): what is planned next, framed as red team, blue team, and core rules.
 - [`DEPENDENCIES.md`](DEPENDENCIES.md): every dependency, its version and license, and why it is here. Regenerate with `node scripts/gen-deps.mjs` after changing a `package.json`.

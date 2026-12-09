@@ -6,7 +6,18 @@ A SvelteKit application using `@sveltejs/adapter-vercel` whose `/api/score` endp
 
 ## Run locally
 
+From the repository root, after `pnpm install && pnpm build`:
+
 ```sh
-pnpm --filter @johndfowler/burgee-example-sveltekit build
+pnpm --filter @johndfowler/burgee-example-sveltekit dev
 pnpm --filter @johndfowler/burgee-example-sveltekit test
 ```
+
+Then score an action (use the address the dev server prints):
+
+```sh
+curl -s -X POST -H 'content-type: application/json' \
+  -d '{"kind":"execute","command":"rm -rf ~"}' http://localhost:3000/api/score
+```
+
+Leave out `kind` and the action scores as `unknown_kind` (tier 2).
