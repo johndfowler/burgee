@@ -112,7 +112,7 @@ burgee is built on open standards and Vercel packages. Each piece has an honest 
    │
    ├──► optional --remote ──► @ai-sdk/mcp (fingerprintTools pinned) ──► eve MCP server (mcp.johndfowler.com)
    ├──► OpenTelemetry spans ──► Vercel Observability / local trace file
-   └──► optional viewer URL ──► Next.js viewer (UI SDK, Streamdown, Queues, Workflows, Chat, Flags, BotID)
+   └──► optional viewer URL ──► Next.js viewer (UI SDK, Streamdown, Queues, Workflows, Chat, Flags, BotID, Analytics, Speed Insights)
 ```
 
 | Piece | What it does here | Location or Project |
@@ -120,7 +120,7 @@ burgee is built on open standards and Vercel packages. Each piece has an honest 
 | `@johndfowler/burgee-core` | Pure offline deterministic blast-radius scorer, shell reader, budget, and policy rules. Zero dependencies. | [`packages/core`](packages/core) |
 | `@johndfowler/burgee` | ACP proxy gate (`burgee`), static trace replay, tamper protection, and pinned remote client (`@ai-sdk/mcp` + `fingerprintTools`/`detectToolDrift`). | [`packages/proxy`](packages/proxy) |
 | `eve` MCP Scorer (`mcp.johndfowler.com`) | Hosts `score_action` and `explain_tiers` using `@johndfowler/burgee-core` with model features turned off. | [`packages/scorer`](packages/scorer) |
-| Trace Viewer & Sandbox Runner | Next.js App Router viewer with `@ui-sdk/react`, Streamdown post-hoc explanations via AI Gateway (fixed codes only), Vercel Sandbox `fx` execution, Workflows, Chat SDK, Flags SDK, Queues, Connect, BotID, Web Application Firewall (WAF), and Fluid Compute. | [`packages/viewer`](packages/viewer) |
+| Trace Viewer & Sandbox Runner | Next.js App Router viewer with `@ui-sdk/react`, Streamdown post-hoc explanations via AI Gateway (fixed codes only), Vercel Sandbox `fx` execution, Workflows, Chat SDK, Flags SDK, Queues, Connect, BotID, Web Application Firewall (WAF), Web Analytics, Speed Insights, and Fluid Compute. | [`packages/viewer`](packages/viewer) |
 | Static Drop Bundle & Packaging | Browser bundle for Vercel Drop, Agent Skills, and Plugin manifests. | [`packages/drop`](packages/drop), [`skills/burgee/SKILL.md`](skills/burgee/SKILL.md), [`plugin.json`](plugin.json) |
 | Framework Examples | Labeled example integrations for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI` (Python 3.12), and `xmcp`. | [`examples/`](examples/) |
 | Coverage & Deployment | Product-by-product role matrix (`core`, `example`, or `skipped`) and `@vercel/sdk` setup automation. | [`COVERAGE.md`](COVERAGE.md), [`scripts/vercel-setup.ts`](scripts/vercel-setup.ts) |
