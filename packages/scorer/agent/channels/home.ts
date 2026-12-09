@@ -8,6 +8,7 @@ MCP endpoint (Streamable HTTP, no sign-in): ${MCP_URL}
 Server card: ${CARD_URL}
 Tools: score_action, explain_tiers (read-only, deterministic; nothing stored)
 Human version: https://johndfowler.com/scorer/
+Glama listing: https://glama.ai/mcp/connectors/io.github.johndfowler/blast-radius-scorer
 `;
 const headers = { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" };
 
