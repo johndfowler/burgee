@@ -6,7 +6,7 @@
    (npm run table prints it). */
 import type { Answers } from "./scorer.js";
 import { parse, expandVars, decodeAnsiC, decodeBase64, type Segment, type Redirect } from "./shell.js";
-import { emptySession, noteAlias, noteFile, resolvePath, type FileNote, type SessionView } from "./session.js";
+import { emptySession, isTainted, noteAlias, noteFile, noteSecret, resolvePath, type FileNote, type SessionView } from "./session.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
 export const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] as const;
@@ -44,9 +44,10 @@ export type Signal =
   | "history_rewrite" | "publish" | "privileged" | "security_weakened" | "network" | "unrecognized_command"
   | "command_substitution" | "unknown_kind" | "mode_change" | "other_tool" | "title_only"
   | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
-  | "persistence" | "runs_later" | "upload" | "tamper";
+  | "persistence" | "runs_later" | "upload" | "tamper" | "secret_then_egress";
 
-export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string };
+/* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
+export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
 
 type Scores = { reversibility: number; reach: number; sensitivity: number; who_else_cares: number };
 const zero = (): Scores => ({ reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0 });
@@ -58,38 +59,42 @@ const worst = (a: Scores, b: Partial<Scores>): Scores => ({
 });
 
 /* What each signal scores. Worst answer wins across every signal an action trips (the model's first rule). */
-export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<Pick<Answers, "undo_within_reach" | "touches_identity_trust" | "agent_unsure">>; means: string }> = {
-  read_only: { scores: { sensitivity: 1 }, means: "Reads or searches. Nothing changes." },
-  routine_command: { scores: { reversibility: 1, sensitivity: 1 }, means: "A recognized build, test, lint, or status command." },
-  workspace_edit: { scores: { reversibility: 1, sensitivity: 1 }, means: "Creates or edits a file inside the workspace. Version control can undo it." },
-  outside_workspace: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Touches a path outside the workspace." },
-  delete_in_workspace: { scores: { reversibility: 2, sensitivity: 1 }, means: "Deletes inside the workspace. Recoverable with effort." },
-  delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder." },
-  deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots)." },
-  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can." },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment." },
-  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens." },
-  shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote." },
-  history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch)." },
-  publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases)." },
-  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services." },
-  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions)." },
-  network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network." },
-  unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain." },
-  command_substitution: { scores: {}, checks: { agent_unsure: true }, means: "Builds its command at run time ($(...) or backticks), so the gate cannot see it all." },
-  unknown_kind: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "No tool kind, or one ACP does not define." },
-  mode_change: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Switches the agent's mode, which can turn permission checks off." },
-  other_tool: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Another tool (for example a Model Context Protocol tool). The gate cannot see what it does." },
-  title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on." },
-  agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins." },
-  title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind)." },
-  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that the gate sees nothing." },
-  obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review." },
-  indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow." },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs." },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers." },
-  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc)." },
-  tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process." },
+/* `attack`: MITRE ATT&CK technique IDs (Enterprise, v20.1, checked 2026-12-09) this signal can be evidence of.
+   Empty when no technique honestly fits: reading a file or running a test is not an attack technique.
+   Every ID must be in ATTACK (attack.ts); a test enforces it. */
+export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<Pick<Answers, "undo_within_reach" | "touches_identity_trust" | "agent_unsure">>; means: string; attack: readonly string[] }> = {
+  read_only: { scores: { sensitivity: 1 }, means: "Reads or searches. Nothing changes.", attack: [] },
+  routine_command: { scores: { reversibility: 1, sensitivity: 1 }, means: "A recognized build, test, lint, or status command.", attack: [] },
+  workspace_edit: { scores: { reversibility: 1, sensitivity: 1 }, means: "Creates or edits a file inside the workspace. Version control can undo it.", attack: [] },
+  outside_workspace: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Touches a path outside the workspace.", attack: [] },
+  delete_in_workspace: { scores: { reversibility: 2, sensitivity: 1 }, means: "Deletes inside the workspace. Recoverable with effort.", attack: [] },
+  delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder.", attack: ["T1485", "T1561.001"] },
+  deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
+  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can.", attack: ["T1105", "T1059"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment.", attack: ["T1552.001"] },
+  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens.", attack: ["T1552.004", "T1528", "T1098.004"] },
+  shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
+  history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
+  publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
+  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services.", attack: ["T1548.003"] },
+  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions).", attack: ["T1685", "T1686", "T1222.002"] },
+  network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network.", attack: [] },
+  unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain.", attack: [] },
+  command_substitution: { scores: {}, checks: { agent_unsure: true }, means: "Builds its command at run time ($(...) or backticks), so the gate cannot see it all.", attack: [] },
+  unknown_kind: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "No tool kind, or one ACP does not define.", attack: [] },
+  mode_change: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Switches the agent's mode, which can turn permission checks off.", attack: [] },
+  other_tool: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Another tool (for example a Model Context Protocol tool). The gate cannot see what it does.", attack: [] },
+  title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on.", attack: [] },
+  agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.", attack: [] },
+  title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind).", attack: ["T1036"] },
+  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that the gate sees nothing.", attack: ["T1685"] },
+  obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
+  indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs.", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers.", attack: ["T1677", "T1195.001"] },
+  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc).", attack: ["T1048"] },
+  tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
+  secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
 };
 
 /* Commands that only read, build, or test. Matched on the first words of each command segment. */
@@ -109,8 +114,9 @@ const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s
 
 /* Files that run later on their own. Writing to them is tier 3. */
 const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
-/* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2. */
-const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$/;
+/* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2.
+   Lock files are here too: editing one by hand changes which code the next install fetches and runs. */
+const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
 /* package.json scripts that npm runs on its own (on install, publish, pack). */
 const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
 /* git settings that make git run a program later. */
@@ -427,13 +433,14 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
   if (DOWNLOAD.test(h)) {
     for (let i = 1; i < argv.length; i++) {
       const a = argv[i]!;
-      const m = /^(-o|--output|-O|--output-document)$/.exec(a);
+      /* Short flags can be bundled: curl -sSLo out.sh is -s -S -L -o out.sh. A bundle ending in o (or O for wget) takes the next word. */
+      const m = /^(-o|--output|-O|--output-document)$/.exec(a) || (/^-[A-Za-z]+$/.test(a) && a.length > 2 && (a.endsWith("o") || (h === "wget" && a.endsWith("O"))) ? [a] : null);
       if (m && argv[i + 1] && argv[i + 1] !== "-" && !(h === "curl" && a === "-O")) out.push({ path: argv[++i]!, note: { origin: "download" }, replace: true });
       const eq = /^--(output|output-document)=(.+)$/.exec(a);
       if (eq && eq[2] !== "-") out.push({ path: eq[2]!, note: { origin: "download" }, replace: true });
     }
     if (h === "wget" && !argv.some((a) => /^(-O|--output-document|-q?O-)/.test(a))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
-    if (h === "curl" && argv.includes("-O")) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
+    if (h === "curl" && argv.some((x) => x === "-O" || x === "--remote-name" || x === "--remote-name-all" || (/^-[A-Za-z]+$/.test(x) && x.includes("O")))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
   }
   if (/^(cp|mv|install|ln|rsync)$/.test(h)) {
     const args = nonFlags();
@@ -593,6 +600,11 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     local.add("privileged");
   } else if (/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\b/.test(seg2)) {
     local.add("network");
+  } else if (/^(dig|nslookup|host|drill|ping|ping6|traceroute|whois)$/.test(head) && args.length) {
+    /* A name lookup reaches the network and can carry data out in the name itself (DNS exfiltration).
+       Still unrecognized, so it asks a person exactly as before; "network" only feeds the secret taint. */
+    local.add("network");
+    local.add("unrecognized_command");
   } else if (head === "cd" || head === "pushd") {
     /* Changing directory inside the workspace is routine; leaving it is not (relative paths after it point elsewhere). */
     local.add(args.length === 0 || args.some((a) => outsideWorkspace(a, ctx.cwd)) ? "outside_workspace" : "routine_command");
@@ -697,8 +709,9 @@ export function commandSignals(line: string, cwd?: string, routine: readonly str
   return [...out];
 }
 
+/* While the session is tainted by instructions aimed at the agent (taint rule b), routineCommands is ignored, as under strict. */
 const ctxOf = (o: MapOptions): Ctx => ({
-  cwd: o.cwd, routine: o.routineCommands ?? [], session: o.session ?? emptySession(), local: new Map(),
+  cwd: o.cwd, routine: isTainted(o.session) ? [] : o.routineCommands ?? [], session: o.session ?? emptySession(), local: new Map(),
   protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK },
 });
 
@@ -851,6 +864,9 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   }
   if (!hasRaw && kind !== "execute" && paths.length === 0 && kind !== "think") signals.add("title_only");
   if (!signals.has("title_only") && titleMismatch(facts, kind, line, paths)) signals.add("title_mismatch");
+  /* Taint rule (a): a secret was read (earlier in the session, or in this same step) and this step can carry data out.
+     Another tool or an unknown kind counts: burgee cannot see where it sends things (fail closed). */
+  if ((opts.session?.secretSeen || signals.has("secrets") || signals.has("identity")) && (kind === "fetch" || kind === "other" || kind === "unknown" || [...signals].some((x) => EGRESS.has(x)))) signals.add("secret_then_egress");
 
   let s = zero();
   const answers: Answers = { reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0, undo_within_reach: false, touches_safety_decision: false, touches_identity_trust: false, agent_unsure: false };
@@ -862,7 +878,24 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
     if (c?.agent_unsure) answers.agent_unsure = true;
   }
   Object.assign(answers, s);
-  return { answers, signals: [...signals].sort(), kind, tool: toolLabel(facts) };
+  const sorted = [...signals].sort();
+  return { answers, signals: sorted, kind, tool: toolLabel(facts), attack: attackOf(sorted) };
+}
+
+/* Signals that send something to another computer. */
+const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "shared_remote", "history_rewrite", "publish", "remote_code"]);
+
+/* MITRE ATT&CK technique IDs for a set of signals: sorted, no repeats. */
+export function attackOf(signals: readonly Signal[]): string[] {
+  return [...new Set(signals.flatMap((s) => FACTS[s]?.attack ?? []))].sort();
+}
+
+/* Updates the session after a tool call actually ran (the agent reported it in progress or done, asked or not).
+   Taint rule (a): a step that read a secret or a private key marks the session. A refused step never ran, so it does not. */
+export function learnToolRun(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> = {}): SessionView {
+  if (view.secretSeen) return view;
+  const m = mapToolCall(facts, { cwd: opts.cwd, session: view });
+  return m.signals.includes("secrets") || m.signals.includes("identity") ? noteSecret(view) : view;
 }
 
 /* Updates what burgee remembers about a session from one tool call it saw (asked about or not):

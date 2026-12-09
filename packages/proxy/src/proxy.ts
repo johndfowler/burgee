@@ -16,7 +16,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { decide, emptySession, isDelete, isFullAccessMode, learnToolCall, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { decide, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, policyOf, type GateConfig } from "./config.js";
 import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
 import { recordDecision, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
@@ -126,6 +126,19 @@ type DecisionMeta = {
 };
 type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
 const key = (id: unknown) => JSON.stringify(id);
+
+/* The text a tool call update carries back: text content blocks and a string rawOutput. Anything else is not read. */
+function resultTexts(u: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const c of Array.isArray(u.content) ? u.content : []) {
+    const b = c as { type?: unknown; content?: { type?: unknown; text?: unknown } };
+    if (b?.type === "content" && b.content?.type === "text" && typeof b.content.text === "string") out.push(b.content.text);
+  }
+  const raw = u.rawOutput;
+  if (typeof raw === "string") out.push(raw);
+  else if (raw && typeof raw === "object") { try { out.push(JSON.stringify(raw)); } catch { /* not readable: skip */ } }
+  return out;
+}
 const isRequest = (m: AnyMessage): m is AnyMessage & { method: string; id: string | number; params?: unknown } =>
   "method" in m && "id" in m && m.id !== undefined && m.id !== null;
 const isResponse = (m: AnyMessage): m is AnyMessage & { id: string | number; result?: unknown; error?: unknown } => !("method" in m) && "id" in m;
@@ -143,6 +156,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const cwds = new Map<string, string>();
   const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string }>(); /* client request id -> session/new, load, resume */
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
+  const reads = new Map<string, string>(); /* agent fs/read_text_file request id -> session id, to scan what the client returns */
   const protectedPaths = opts.protectedPaths ?? [];
   const haltAt = cfg.unasked.haltAtTier;
   const eff = effectiveOf(cfg);
@@ -244,6 +258,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if (u.rawInput !== undefined || (Array.isArray(u.content) && u.content.some((c) => (c as { type?: unknown })?.type === "diff"))) st.memory = learnToolCall(st.memory, facts, { cwd });
 
     const status = u.status;
+    /* Taint: a step that ran and read a secret (rule a), and what its output says (rules a and b). */
+    if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd });
+    for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text);
     if ((status === "in_progress" || status === "completed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
       st.audited.add(id);
       const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
@@ -259,7 +276,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const pick = (options: PermissionOption[], kind: "allow_once" | "reject_once" | "allow_always"): PermissionOption | undefined =>
     options.find((o) => o.kind === kind) ?? (kind === "reject_once" ? options.find((o) => o.kind === "reject_always") : undefined);
 
-  const answer = async (id: string | number, outcome: RequestPermissionResponse) => toAgent.write({ jsonrpc: "2.0", id, result: outcome } as AnyMessage);
+  /* `extra` joins _meta.burgee on an answer that has one (ATT&CK IDs, taint). */
+  const answer = async (id: string | number, outcome: RequestPermissionResponse, extra: Record<string, unknown> = {}) => {
+    const b = (outcome._meta as { burgee?: Record<string, unknown> } | undefined)?.burgee;
+    const result = b ? { ...outcome, _meta: { ...outcome._meta, burgee: { ...b, ...extra } } } : outcome;
+    return toAgent.write({ jsonrpc: "2.0", id, result } as AnyMessage);
+  };
 
   async function onPermission(msg: { id: string | number; params?: unknown }): Promise<void> {
     const parsed = PermissionParams.safeParse(msg.params);
@@ -298,7 +320,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
     }
     /* The dial runs last, on the final tier: it can only move a tier 2 step whose every target is in a declared scope. */
-    const dialed = dial(tier, facts, mapped.signals, cwd);
+    /* While the session is tainted by instructions aimed at the agent, scopes are off, as under strict. */
+    const tainted = isTainted(st.memory);
+    const dialed = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
+    const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}) };
     tier = dialed.tier;
     const state = stateOf(p.sessionId);
     const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
@@ -319,7 +344,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       setBudget(p.sessionId, spend(state, tier, budget));
       span.end();
       emitDecision(meta, spent);
-      await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason, ...(dialed.scoped ? { scoped: true } : {}) } } });
+      await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason, ...(dialed.scoped ? { scoped: true } : {}) } } }, extra);
     } else if (decision === "forward") {
       /* Reserve the points now; give them back if the person says no. */
       setBudget(p.sessionId, spend(state, tier, budget));
@@ -348,7 +373,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           code = "allow_once";
           response = { outcome: { outcome: "selected", optionId: allowOnceOpt.optionId }, _meta: { burgee: { tier, reason } } };
         } else if (outcome === "allow_always") {
-          if (eff.allowAlways === "downgrade" && allowOnceOpt) {
+          if ((eff.allowAlways === "downgrade" || isTainted(st.memory)) && allowOnceOpt) {
             code = "allow_always_downgraded";
             response = { outcome: { outcome: "selected", optionId: allowOnceOpt.optionId }, _meta: { burgee: { tier, reason } } };
           } else if (allowAlwaysOpt) {
@@ -379,7 +404,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         recordPersonAnswer(span, code, finalSpent);
         span.end();
         emitDecision(meta, finalSpent, code);
-        await answer(msg.id, response);
+        await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
         await toClient.write(msg as AnyMessage);
@@ -390,7 +415,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       const reject = pick(options, "reject_once");
       await answer(msg.id, reject
         ? { outcome: { outcome: "selected", optionId: reject.optionId }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } }
-        : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } });
+        : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } }, extra);
     }
   }
 
@@ -407,7 +432,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     else if (option.kind === "allow_once") code = "allow_once";
     else if (option.kind === "allow_always") {
       const once = pick(pending.options, "allow_once");
-      if (eff.allowAlways === "downgrade" && once) {
+      if ((eff.allowAlways === "downgrade" || isTainted(sessionOf(pending.sessionId).memory)) && once) {
         code = "allow_always_downgraded";
         out = { jsonrpc: "2.0", id: msg.id, result: { ...(msg.result as object), outcome: { outcome: "selected", optionId: once.optionId } } } as AnyMessage;
       } else code = "allow_always";
@@ -426,6 +451,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
 
   async function pumpFromClient(): Promise<void> {
     for await (const m of client.readable as unknown as AsyncIterable<AnyMessage>) {
+      if (isResponse(m) && reads.has(key(m.id))) {
+        const sid = reads.get(key(m.id))!;
+        reads.delete(key(m.id));
+        const content = (m.result as { content?: unknown } | undefined)?.content;
+        if (typeof content === "string" && sessions.has(sid)) { const st = sessionOf(sid); st.memory = learnToolResult(st.memory, content); }
+      }
       if (isResponse(m) && forwarded.has(key(m.id))) {
         const pending = forwarded.get(key(m.id))!;
         forwarded.delete(key(m.id));
@@ -488,6 +519,16 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           await halt(sid, "full_access_mode");
         }
       }
+      /* fs/read_text_file from the agent: a secret file read marks the session (taint rule a); the client's answer is scanned. */
+      if (isRequest(m) && m.method === CLIENT_METHODS.fs_read_text_file) {
+        const params = (m.params ?? {}) as { sessionId?: unknown; path?: unknown };
+        if (typeof params.sessionId === "string" && typeof params.path === "string") {
+          const st = sessionOf(params.sessionId);
+          st.memory = learnToolRun(st.memory, { kind: "read", rawInput: { path: params.path } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd });
+          reads.set(key(m.id), params.sessionId);
+          while (reads.size > MAX_SEEN) reads.delete(reads.keys().next().value!);
+        }
+      }
       /* fs/write_text_file from the agent: remember what it writes (the client decides whether to write it). */
       if (isRequest(m) && m.method === CLIENT_METHODS.fs_write_text_file) {
         const params = (m.params ?? {}) as { sessionId?: unknown; path?: unknown; content?: unknown };
@@ -510,5 +551,6 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   }
   sessions.clear();
   forwarded.clear();
+  reads.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);
 }

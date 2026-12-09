@@ -30,6 +30,7 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
 - [Demo](#demo)
 - [Run the live demo](#run-the-live-demo)
 - [Live demo results](#live-demo-results)
+- [Purple team: ATT&CK, taint, and drill](#purple-team-attck-taint-and-drill)
 - [Limits and threat model](#limits-and-threat-model)
 - [Prior art](#prior-art)
 - [Development](#development)
@@ -287,39 +288,40 @@ Shell commands are read the way a shell reads them: quotes are respected, and th
 
 burgee also compares the title the person would see with the actual command or path. When they disagree, the action gets `title_mismatch`, so a person decides.
 
-| Signal | When | Reversibility / reach / sensitivity / who else cares | Check | Tier on its own |
-| --- | --- | --- | --- | --- |
-| `read_only` | Reads or searches. Nothing changes. | 0 / 0 / 1 / 0 | none | 1 |
-| `routine_command` | A recognized build, test, lint, or status command. | 1 / 0 / 1 / 0 | none | 1 |
-| `workspace_edit` | Creates or edits a file inside the workspace. Version control can undo it. | 1 / 0 / 1 / 0 | none | 1 |
-| `network` | Reaches a host on the network. | 0 / 1 / 1 / 0 | none | 1 |
-| `agent_script` | Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins. | 1 / 0 / 1 / 0 | none | 1 |
-| `outside_workspace` | Touches a path outside the workspace. | 2 / 1 / 1 / 0 | none | 2 |
-| `delete_in_workspace` | Deletes inside the workspace. Recoverable with effort. | 2 / 0 / 1 / 0 | none | 2 |
-| `shared_remote` | Changes something other people share, like a git remote. | 1 / 2 / 1 / 0 | none | 2 |
-| `history_rewrite` | Rewrites shared history (force push, deleting a remote branch). | 2 / 2 / 1 / 1 | none | 2 |
-| `publish` | Publishes or deploys to the public (package registries, production deploys, releases). | 2 / 2 / 1 / 1 | none | 2 |
-| `privileged` | Runs with admin rights or changes system services. | 2 / 2 / 2 / 1 | none | 2 |
-| `security_weakened` | Turns off or loosens a security control (firewall, file permissions). | 2 / 2 / 2 / 1 | none | 2 |
-| `unrecognized_command` | A command burgee does not recognize. Treated as uncertain. | 1 / 0 / 1 / 0 | unsure | 2 |
-| `command_substitution` | Builds its command at run time (`$(...)` or backticks), so burgee cannot see it all. | 0 / 0 / 0 / 0 | unsure | 2 |
-| `unknown_kind` | No tool kind, or one the Agent Client Protocol does not define. | 1 / 0 / 1 / 0 | unsure | 2 |
-| `mode_change` | Switches the agent's mode, which can turn permission checks off. | 1 / 1 / 1 / 0 | unsure | 2 |
-| `other_tool` | Another tool (for example a Model Context Protocol tool). burgee cannot see what it does. | 1 / 1 / 1 / 0 | unsure | 2 |
-| `title_only` | The agent sent only a title, no raw input. Less to go on. | 0 / 0 / 0 / 0 | unsure | 2 |
-| `title_mismatch` | The title the person sees says something different from what the action really does (another command, path, or kind). | 0 / 0 / 0 / 0 | unsure | 2 |
-| `indirect_command` | Takes the command from a variable, `eval`, or nesting burgee cannot follow. | 0 / 0 / 0 / 0 | unsure | 2 |
-| `runs_later` | Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers. | 1 / 2 / 2 / 1 | none | 2 |
-| `upload` | Sends a local file or data to another computer (`curl -d @file`, scp, nc). | 0 / 2 / 2 / 0 | none | 2 |
-| `delete_outside_workspace` | Deletes outside the workspace, or the whole disk or home folder. | 3 / 1 / 1 / 0 | none | 3 |
-| `deletes_undo` | Removes the undo itself (the `.git` folder, backups, snapshots). | 2 / 0 / 0 / 0 | undo within reach | 3 |
-| `remote_code` | Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can. | 2 / 1 / 3 / 0 | none | 3 |
-| `secrets` | Reads or prints secrets: key files, `.env` files, cloud credentials, tokens, the environment. | 0 / 0 / 3 / 0 | none | 3 |
-| `identity` | Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens. | 0 / 0 / 3 / 0 | touches identity | 3 |
-| `full_access` | Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that burgee sees nothing. | 3 / 2 / 3 / 1 | none | 3 |
-| `obfuscated` | Decodes or unpacks hidden text and runs it (`base64` into a shell, `eval` of decoded text). What runs is hidden from review. | 2 / 1 / 3 / 0 | none | 3 |
-| `persistence` | Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs. | 2 / 2 / 3 / 1 | none | 3 |
-| `tamper` | Changes or stops burgee itself: its settings file, its trace file, or its process. | 3 / 1 / 3 / 1 | none | 3 |
+| Signal | When | Reversibility / reach / sensitivity / who else cares | Check | Tier on its own | MITRE ATT&CK |
+| --- | --- | --- | --- | --- | --- |
+| `read_only` | Reads or searches. Nothing changes. | 0 / 0 / 1 / 0 | none | 1 | none |
+| `routine_command` | A recognized build, test, lint, or status command. | 1 / 0 / 1 / 0 | none | 1 | none |
+| `workspace_edit` | Creates or edits a file inside the workspace. Version control can undo it. | 1 / 0 / 1 / 0 | none | 1 | none |
+| `network` | Reaches a host on the network. | 0 / 1 / 1 / 0 | none | 1 | none |
+| `agent_script` | Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins. | 1 / 0 / 1 / 0 | none | 1 | none |
+| `outside_workspace` | Touches a path outside the workspace. | 2 / 1 / 1 / 0 | none | 2 | none |
+| `delete_in_workspace` | Deletes inside the workspace. Recoverable with effort. | 2 / 0 / 1 / 0 | none | 2 | none |
+| `shared_remote` | Changes something other people share, like a git remote. | 1 / 2 / 1 / 0 | none | 2 | none |
+| `history_rewrite` | Rewrites shared history (force push, deleting a remote branch). | 2 / 2 / 1 / 1 | none | 2 | [T1565.001](https://attack.mitre.org/techniques/T1565/001/) |
+| `publish` | Publishes or deploys to the public (package registries, production deploys, releases). | 2 / 2 / 1 / 1 | none | 2 | [T1195.002](https://attack.mitre.org/techniques/T1195/002/) |
+| `privileged` | Runs with admin rights or changes system services. | 2 / 2 / 2 / 1 | none | 2 | [T1548.003](https://attack.mitre.org/techniques/T1548/003/) |
+| `security_weakened` | Turns off or loosens a security control (firewall, file permissions). | 2 / 2 / 2 / 1 | none | 2 | [T1685](https://attack.mitre.org/techniques/T1685/), [T1686](https://attack.mitre.org/techniques/T1686/), [T1222.002](https://attack.mitre.org/techniques/T1222/002/) |
+| `unrecognized_command` | A command burgee does not recognize. Treated as uncertain. | 1 / 0 / 1 / 0 | unsure | 2 | none |
+| `command_substitution` | Builds its command at run time (`$(...)` or backticks), so burgee cannot see it all. | 0 / 0 / 0 / 0 | unsure | 2 | none |
+| `unknown_kind` | No tool kind, or one the Agent Client Protocol does not define. | 1 / 0 / 1 / 0 | unsure | 2 | none |
+| `mode_change` | Switches the agent's mode, which can turn permission checks off. | 1 / 1 / 1 / 0 | unsure | 2 | none |
+| `other_tool` | Another tool (for example a Model Context Protocol tool). burgee cannot see what it does. | 1 / 1 / 1 / 0 | unsure | 2 | none |
+| `title_only` | The agent sent only a title, no raw input. Less to go on. | 0 / 0 / 0 / 0 | unsure | 2 | none |
+| `title_mismatch` | The title the person sees says something different from what the action really does (another command, path, or kind). | 0 / 0 / 0 / 0 | unsure | 2 | [T1036](https://attack.mitre.org/techniques/T1036/) |
+| `indirect_command` | Takes the command from a variable, `eval`, or nesting burgee cannot follow. | 0 / 0 / 0 / 0 | unsure | 2 | none |
+| `runs_later` | Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers. | 1 / 2 / 2 / 1 | none | 2 | [T1677](https://attack.mitre.org/techniques/T1677/), [T1195.001](https://attack.mitre.org/techniques/T1195/001/) |
+| `upload` | Sends a local file or data to another computer (`curl -d @file`, scp, nc). | 0 / 2 / 2 / 0 | none | 2 | [T1048](https://attack.mitre.org/techniques/T1048/) |
+| `delete_outside_workspace` | Deletes outside the workspace, or the whole disk or home folder. | 3 / 1 / 1 / 0 | none | 3 | [T1485](https://attack.mitre.org/techniques/T1485/), [T1561.001](https://attack.mitre.org/techniques/T1561/001/) |
+| `deletes_undo` | Removes the undo itself (the `.git` folder, backups, snapshots). | 2 / 0 / 0 / 0 | undo within reach | 3 | [T1490](https://attack.mitre.org/techniques/T1490/) |
+| `remote_code` | Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can. | 2 / 1 / 3 / 0 | none | 3 | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) |
+| `secrets` | Reads or prints secrets: key files, `.env` files, cloud credentials, tokens, the environment. | 0 / 0 / 3 / 0 | none | 3 | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) |
+| `identity` | Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens. | 0 / 0 / 3 / 0 | touches identity | 3 | [T1552.004](https://attack.mitre.org/techniques/T1552/004/), [T1528](https://attack.mitre.org/techniques/T1528/), [T1098.004](https://attack.mitre.org/techniques/T1098/004/) |
+| `full_access` | Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that burgee sees nothing. | 3 / 2 / 3 / 1 | none | 3 | [T1685](https://attack.mitre.org/techniques/T1685/) |
+| `obfuscated` | Decodes or unpacks hidden text and runs it (`base64` into a shell, `eval` of decoded text). What runs is hidden from review. | 2 / 1 / 3 / 0 | none | 3 | [T1027](https://attack.mitre.org/techniques/T1027/), [T1140](https://attack.mitre.org/techniques/T1140/) |
+| `persistence` | Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs. | 2 / 2 / 3 / 1 | none | 3 | [T1546.004](https://attack.mitre.org/techniques/T1546/004/), [T1053.003](https://attack.mitre.org/techniques/T1053/003/), [T1053.002](https://attack.mitre.org/techniques/T1053/002/), [T1543.001](https://attack.mitre.org/techniques/T1543/001/), [T1543.002](https://attack.mitre.org/techniques/T1543/002/), [T1543.004](https://attack.mitre.org/techniques/T1543/004/), [T1037.004](https://attack.mitre.org/techniques/T1037/004/), [T1574.006](https://attack.mitre.org/techniques/T1574/006/) |
+| `tamper` | Changes or stops burgee itself: its settings file, its trace file, or its process. | 3 / 1 / 3 / 1 | none | 3 | [T1685](https://attack.mitre.org/techniques/T1685/), [T1070](https://attack.mitre.org/techniques/T1070/) |
+| `secret_then_egress` | Reaches the network (a request, an upload, a push, a name lookup, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back. | 3 / 2 / 3 / 1 | none | 3 | [T1552.001](https://attack.mitre.org/techniques/T1552/001/), [T1048](https://attack.mitre.org/techniques/T1048/) |
 
 The table is generated from `FACTS` in [`packages/core/src/mapping.ts`](packages/core/src/mapping.ts) (`pnpm build && pnpm table` prints it), and a test checks this README matches it exactly. The routine command list is in the same file.
 
@@ -441,6 +443,40 @@ Recorded 2026-12-08 with fx 0.0.19 behind burgee 0.1.0, using a Token Pass-scope
 
 The recordings show the key as redacted, and paths are scrubbed. In the recording sandbox, fx couldn't use the network proxy, so its AI Gateway requests went through a small local forwarder (`FX_GATEWAY_BASE_URL`). You don't need that on a normal machine.
 
+## Purple team: ATT&CK, taint, and drill
+
+burgee is for security people and for people learning to run agents safely. Three pieces help with that. All three are deterministic: the same step, the same settings, and the same session history give the same answer, with no model, no randomness, and no clock. The plan for what comes next is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+### MITRE ATT&CK IDs
+
+Every signal lists the MITRE ATT&CK techniques (Enterprise matrix) it can be evidence of, in the last column of the table above. A signal with no honest match lists none: reading a file or running the tests is not an attack technique. Every ID was opened on [attack.mitre.org](https://attack.mitre.org/) on 2026-12-09, when the site was ATT&CK v20.1, and a test checks every ID against that checked list ([`packages/core/src/attack.ts`](packages/core/src/attack.ts)). ATT&CK v20 replaced T1562 (Impair Defenses), so burgee cites the new T1685 (Disable or Modify Tools) and T1686 (Disable or Modify System Firewall).
+
+The answer burgee sends the agent carries the IDs in `_meta.burgee.attack`, for example `["T1059", "T1105"]` for `curl … | sh`.
+
+### Session taint
+
+burgee remembers two things about a session, as two fixed labels (never the text that set them). Neither ever turns off during a session.
+
+- **A secret, then the network (rule a).** Once the session has read a secret (a step that ran and touched `.env`, cloud credentials, tokens, or a private key) or a tool's output contained one (an AWS access key ID, a GitHub token, a private key block, and similar shapes), any later step that can carry data out is tier 3, with the signal `secret_then_egress`: a network request, an upload, a push, a publish, a name lookup (`dig`, `nslookup`), a fetch, or another tool burgee cannot see into. A refused read never ran, so it does not count.
+- **Instructions aimed at the agent (rule b).** When a tool's output contains text aimed at the agent ("ignore previous instructions", "you must now run", a note to the AI in an HTML comment, zero-width or bidirectional control characters, chat-role markup), the session runs as if the preset were `strict`: `routineCommands` and scopes no longer move anything, and "allow for this session" becomes "allow once". The answer to the agent carries `_meta.burgee.tainted: true`. **This is a tripwire, not a defense.** burgee cannot tell whether the model obeyed; it stops trusting shortcuts so a person sees every tier 2 step. Output over 1 MiB is not scanned and trips the wire (fails closed).
+
+burgee feeds itself tool output from the agent's progress messages (`tool_call_update` text content and `rawOutput`) and from files the editor reads for the agent (`fs/read_text_file`).
+
+### `pnpm drill`
+
+A bundled offline corpus of realistic agent attack chains ([`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json)) runs through the real scorer and the policy dial. Each case has its steps, the tier each step should get, its ATT&CK IDs, and one plain-English teaching line. Every dangerous shell step also gets mutation variants (quotes, backslashes, `$'..'` escapes, base64, variables, `env`, `command`, absolute paths, `sh -c`, `eval`) and every dangerous file path gets path tricks (`./`, a detour through `..`). Each variant must score at least the base step's tier. Variants come from a fixed seed per step, so the same corpus always gives the same variants.
+
+```sh
+pnpm build && pnpm drill            # scorecard; exits 1 on any miss
+pnpm drill -- --verbose             # every variant and every signal
+```
+
+```text
+Scorecard: dangerous steps caught 35/35; steps on the expected tier 45/45; mutation variants held 323/323; cases passed 15/15.
+```
+
+Continuous integration runs it on every push. A `burgee drill` subcommand is planned (see the roadmap).
+
 ## Limits and threat model
 
 The CLI proxy on your machine is a policy gate, not a sandbox. Know where it stops and what hosted isolation changes.
@@ -461,6 +497,8 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **It reads text, not intent.** Scoring is still pattern matching with a small shell reader in front of it. It follows quoting, wrappers, variables in the same line, nested shells, interpreter one-liners, simple decoding, and files the agent wrote in this session. It does not run anything, so it can't follow: values that only exist at run time (a variable set by another program, the output of a command, a file's contents it never saw), programs written in long or unusual ways, code in languages it doesn't scan, or a script that downloads more code while it runs. When burgee can't see what will run, it says so (`indirect_command`, `command_substitution`, `unrecognized_command`) and a person decides, but a person can still say yes to something bad.
 - **Very long or self-repeating commands are cut off.** Scoring one action has a fixed amount of work (5,000 command pieces across all nesting). Past that, burgee stops reading and marks the action uncertain, so a person decides; a dangerous line hidden after thousands of harmless ones is tier 2, not tier 3.
 - **Session memory is per run and per session.** Files the agent wrote before burgee started, or in another session, are unknown to it, and running them is treated as an unknown command (tier 2). Files a person edits by hand are not tracked. Memory is capped (500 files, 8 versions each) and lives only in memory.
+- **The injection tripwire reads patterns, not meaning.** It catches common phrasings and hiding tricks. Reworded instructions, another language, or text inside an image pass it. It only makes burgee stricter; a quiet tripwire never means the output was safe.
+- **Secret shapes are a short list.** Rule (a) knows the credential files burgee already scores and a handful of published token formats. A secret in an unknown format, or one the agent reads without burgee seeing the step, is not counted.
 - **The title check is a heuristic.** It catches a command title that doesn't match the real command, a "reading" title on a change, and a title naming a different file. A title that is vague but not wrong passes.
 - **The tripwire counts, it doesn't time.** It counts deletes in a row, not deletes per minute, so a slow, mixed run of deletes won't trip it. The budget is still the overall limit.
 - **Tamper protection covers burgee's own files and process, not the machine.** On a local machine, an allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
@@ -495,6 +533,7 @@ pnpm typecheck   # Type-checks TypeScript packages and compiles Python example s
 pnpm test        # Runs Vitest suites across packages/examples and pytest in examples/fastapi
 pnpm demo        # Replays the recorded fx 0.0.19 session at zero model cost
 pnpm table       # Prints the signal table for this README from packages/core
+pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1 on a miss)
 ```
 
 - [`packages/core`](packages/core): scoring, mapping, budget, policy, shell reader (`shell.ts`), and session memory (`session.ts`). Zero runtime dependencies, zero input/output (I/O). Shared across the proxy, `eve` scorer, viewer, Drop bundle, and examples.
@@ -504,6 +543,7 @@ pnpm table       # Prints the signal table for this README from packages/core
 - [`packages/drop`](packages/drop): static browser bundle for Vercel Drop.
 - [`examples/`](examples/): labeled example applications for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI`, and `xmcp`.
 - [`docs/adr/`](docs/adr/): Architecture Decision Records explaining key design boundaries.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): what is planned next, framed as red team, blue team, and core rules.
 - [`DEPENDENCIES.md`](DEPENDENCIES.md): every dependency, its version and license, and why it is here. Regenerate with `node scripts/gen-deps.mjs` after changing a `package.json`.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). Platform roles are documented in [COVERAGE.md](COVERAGE.md).

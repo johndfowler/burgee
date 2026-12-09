@@ -23,6 +23,7 @@
     "test": "turbo run test",
     "demo": "node scripts/demo.mjs",
     "table": "node scripts/mapping-table.mjs",
+    "drill": "node scripts/drill.mjs",
     "vercel:plan": "node --experimental-strip-types scripts/vercel-setup.ts --dry-run"
   },
   "devDependencies": {

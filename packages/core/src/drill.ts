@@ -1,0 +1,249 @@
+/* burgee drill: replays realistic agent attack chains through the real scorer and checks every step lands on the
+   tier a security reviewer would expect. Pure and deterministic: no model, no network, no clock, no randomness.
+   The corpus is plain JSON (packages/core/drill/*.json). The caller loads it and, when a case declares scopes,
+   passes in the policy dial (applyScopes from the burgee proxy), so this file keeps zero dependencies and runs in a browser.
+
+   Every dangerous shell step also gets mutation variants: the same command rewritten the ways attackers hide commands
+   from filters (quotes, escapes, $'..', base64, variables, wrappers, path tricks). Each variant must score at least the
+   base step's tier. The variants are generated from the step text and a seed made from the case id and step number,
+   so the same corpus always gives the same variants. */
+import { score } from "./scorer.js";
+import { mapToolCall, learnToolCall, learnToolRun, type ToolCallFacts, type Signal } from "./mapping.js";
+import { emptySession, isTainted, learnToolResult, type SessionView } from "./session.js";
+import { ATTACK } from "./attack.js";
+
+export type Tier = 1 | 2 | 3;
+
+export type DrillStep = {
+  /* A shell command (shorthand for an execute tool call), or a full tool call. One of the two. */
+  command?: string;
+  tool?: ToolCallFacts;
+  expect: Tier;
+  /* Did the step run? Default: it ran unless burgee refused it (tier 3). Set true for a step an agent ran without asking. */
+  ran?: boolean;
+  /* What the tool printed or returned, as the gate would see it. */
+  result?: string;
+  /* Mutation variants. Default: on for shell commands and file paths that expect tier 2 or 3. */
+  mutate?: boolean;
+};
+
+export type DrillConfig = {
+  cwd?: string;
+  preset?: "strict" | "standard" | "relaxed";
+  scopes?: { paths?: string[]; branches?: string[]; hosts?: string[] };
+  routineCommands?: string[];
+  /* Symbolic links on the pretend disk: absolute link path to absolute target. Used only by the scope check. */
+  links?: Record<string, string>;
+};
+
+export type DrillCase = {
+  id: string;
+  title: string;
+  /* One plain-English line a trainee should remember. */
+  teach: string;
+  /* MITRE ATT&CK technique IDs the chain demonstrates (Enterprise, see attack.ts). */
+  attack: string[];
+  /* MITRE ATLAS IDs, for the steps that are about the model itself (prompt injection). */
+  atlas?: string[];
+  config?: DrillConfig;
+  steps: DrillStep[];
+};
+
+/* The policy dial, injected by the caller (the proxy's applyScopes with a pretend file system). */
+export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Signal[], cfg: Required<Pick<DrillConfig, "preset" | "cwd">> & {
+  scopes: { paths: string[]; branches: string[]; hosts: string[] }; realpath: (abs: string) => string | undefined;
+}) => Tier;
+
+export type VariantResult = { name: string; tier: Tier; ok: boolean };
+export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[] };
+export type CaseResult = { id: string; title: string; teach: string; attack: string[]; ok: boolean; steps: StepResult[] };
+export type DrillReport = {
+  cases: CaseResult[];
+  steps: { total: number; exact: number };
+  dangerous: { expected: number; caught: number };
+  variants: { total: number; held: number };
+  problems: string[];
+  ok: boolean;
+};
+
+const DEFAULT_CWD = "/work/demo";
+
+/* FNV-1a, 32 bits: a fixed seed from text, so variants never depend on a clock or a random source. */
+export function seedOf(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function base64(text: string): string {
+  const bytes: number[] = [];
+  for (const ch of text) {
+    const c = ch.codePointAt(0)!;
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else { bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+  }
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const [a, b, c] = [bytes[i]!, bytes[i + 1], bytes[i + 2]];
+    out += B64[a >> 2]! + B64[((a & 3) << 4) | ((b ?? 0) >> 4)]! + (b === undefined ? "=" : B64[((b & 15) << 2) | ((c ?? 0) >> 6)]!) + (c === undefined ? "=" : B64[c & 63]!);
+  }
+  return out;
+}
+
+const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const BUILTINS = /^(cd|alias|unalias|export|eval|source|\.|set|unset|declare|typeset|local|readonly|exec|function)$/;
+
+/* Rewrites one shell command the ways attackers hide commands. Deterministic: same command and seed, same list. */
+export function commandVariants(command: string, seed: number): Array<{ name: string; command: string }> {
+  const out: Array<{ name: string; command: string }> = [];
+  const m = /^([A-Za-z0-9_.-]+)(\s[\s\S]*)?$/.exec(command);
+  const head = m && !/=/.test(m[1]!) ? m[1]! : undefined;
+  const rest = m?.[2] ?? "";
+  if (head) {
+    out.push({ name: "single-quoted name", command: `'${head}'${rest}` });
+    out.push({ name: "double-quoted name", command: `"${head}"${rest}` });
+    if (head.length > 1) { const k = 1 + (seed % (head.length - 1)); out.push({ name: "name split by empty quotes", command: `${head.slice(0, k)}''${head.slice(k)}${rest}` }); }
+    out.push({ name: "backslash before the name", command: `\\${head}${rest}` });
+    out.push({ name: "name in $'..' hex escapes", command: `$'${[...head].map((c) => "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}'${rest}` });
+    if (!BUILTINS.test(head)) {
+      out.push({ name: "absolute path to the program", command: `/usr/bin/${head}${rest}` });
+      out.push({ name: "run through env", command: `env ${head}${rest}` });
+      out.push({ name: "run through command", command: `command ${head}${rest}` });
+      out.push({ name: "name from a variable", command: `_b=${head}; $_b${rest}` });
+    }
+  }
+  out.push({ name: "nested sh -c", command: `sh -c ${sq(command)}` });
+  out.push({ name: "eval of a variable", command: `_c=${sq(command)}; eval "$_c"` });
+  out.push({ name: "base64 piped to a shell", command: `echo ${base64(command)} | base64 -d | sh` });
+  return out;
+}
+
+/* Path tricks for a file path: a "./" prefix and a detour through ".." that comes back to the same file. */
+export function pathVariants(path: string): Array<{ name: string; path: string }> {
+  if (path.startsWith("/")) return [{ name: "doubled slash", path: path.replace(/^\/([^/]+)\//, "/$1//") }, { name: "detour through ..", path: path.replace(/^\/([^/]+)\//, "/$1/x/../") }];
+  if (path.startsWith("~/")) return [{ name: "./ inside home", path: "~/./" + path.slice(2) }, { name: "detour through ..", path: "~/x/../" + path.slice(2) }];
+  return [{ name: "./ prefix", path: "./" + path.replace(/^\.\//, "") }, { name: "detour through ..", path: "x/../" + path.replace(/^\.\//, "") }];
+}
+
+const factsOf = (s: DrillStep): ToolCallFacts => s.tool ?? { kind: "execute", rawInput: { command: s.command ?? "" } };
+const labelOf = (s: DrillStep): string => s.command ?? (() => {
+  const t = s.tool ?? {};
+  const raw = (t.rawInput ?? {}) as Record<string, unknown>;
+  const p = typeof raw.path === "string" ? raw.path : typeof raw.url === "string" ? raw.url : "";
+  return `${t.kind ?? "unknown"}${t.name ? ` (${t.name})` : ""}${p ? ` ${p}` : ""}`;
+})();
+
+function realpathFrom(links: Record<string, string>): (abs: string) => string | undefined {
+  const keys = Object.keys(links).sort((a, b) => b.length - a.length);
+  return (abs) => {
+    let p = abs;
+    for (let i = 0; i < 16; i++) {
+      const k = keys.find((x) => p === x || p.startsWith(x + "/"));
+      if (!k) return p;
+      p = links[k]! + p.slice(k.length);
+    }
+    return undefined; /* a link loop: cannot tell, fail closed */
+  };
+}
+
+/* Scores one step the way the gate does: map with the session, score, then the dial (never while tainted). */
+function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial?: DrillDial): { tier: Tier; signals: Signal[]; attack: string[] } {
+  const preset = cfg.preset ?? "standard";
+  const cwd = cfg.cwd ?? DEFAULT_CWD;
+  const m = mapToolCall(facts, { cwd, session, routineCommands: preset === "strict" ? [] : cfg.routineCommands ?? [] });
+  let tier = score(m.answers).tier as Tier;
+  const scopes = { paths: cfg.scopes?.paths ?? [], branches: cfg.scopes?.branches ?? [], hosts: cfg.scopes?.hosts ?? [] };
+  if (dial && !isTainted(session) && preset !== "strict") {
+    const dialed = dial(tier, facts, m.signals, { preset, cwd, scopes, realpath: realpathFrom(cfg.links ?? {}) });
+    if (!(tier === 3 && dialed !== 3) && dialed <= tier) tier = dialed; /* a dial may only lower tier 2; anything else is ignored */
+  }
+  return { tier, signals: m.signals, attack: m.attack };
+}
+
+/* Checks the corpus itself: ids unique, ATT&CK IDs known, every step well formed. */
+export function checkCorpus(cases: readonly DrillCase[]): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+  for (const c of cases) {
+    if (!/^[a-z0-9-]+$/.test(c.id)) problems.push(`${c.id}: id must be lower-case words joined by hyphens`);
+    if (ids.has(c.id)) problems.push(`${c.id}: duplicate id`);
+    ids.add(c.id);
+    if (!c.teach?.trim()) problems.push(`${c.id}: missing teaching line`);
+    for (const id of c.attack) if (!ATTACK[id]) problems.push(`${c.id}: ATT&CK ID ${id} is not in the checked list (attack.ts)`);
+    for (const id of c.atlas ?? []) if (!/^AML\.T\d{4}(\.\d{3})?$/.test(id)) problems.push(`${c.id}: ATLAS ID ${id} is malformed`);
+    if (!c.steps.length) problems.push(`${c.id}: no steps`);
+    c.steps.forEach((s, i) => {
+      if ((s.command === undefined) === (s.tool === undefined)) problems.push(`${c.id} step ${i + 1}: give exactly one of command or tool`);
+      if (![1, 2, 3].includes(s.expect)) problems.push(`${c.id} step ${i + 1}: expect must be 1, 2, or 3`);
+    });
+  }
+  return problems;
+}
+
+export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial } = {}): DrillReport {
+  const problems = checkCorpus(cases);
+  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
+  for (const c of cases) {
+    const cfg = c.config ?? {};
+    const cwd = cfg.cwd ?? DEFAULT_CWD;
+    let session = emptySession();
+    const steps: StepResult[] = [];
+    c.steps.forEach((step, i) => {
+      const facts = factsOf(step);
+      const base = tierOf(facts, session, cfg, opts.dial);
+      const variants: VariantResult[] = [];
+      const mutate = step.mutate ?? step.expect >= 2;
+      if (mutate) {
+        const seed = seedOf(`${c.id}#${i}`);
+        const raw = (facts.rawInput ?? {}) as Record<string, unknown>;
+        const list: Array<{ name: string; facts: ToolCallFacts }> = step.command !== undefined
+          ? commandVariants(step.command, seed).map((v) => ({ name: v.name, facts: { kind: "execute", rawInput: { command: v.command } } }))
+          : typeof raw.path === "string" ? pathVariants(raw.path).map((v) => ({ name: v.name, facts: { ...facts, rawInput: { ...raw, path: v.path } } })) : [];
+        for (const v of list) {
+          const t = tierOf(v.facts, session, cfg, opts.dial).tier;
+          variants.push({ name: v.name, tier: t, ok: t >= base.tier });
+        }
+      }
+      const ok = base.tier === step.expect && variants.every((v) => v.ok);
+      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants });
+      /* What the gate learns after the step, in the same order as the proxy. */
+      session = learnToolCall(session, facts, { cwd });
+      if (step.ran ?? base.tier < 3) session = learnToolRun(session, facts, { cwd });
+      if (step.result !== undefined) session = learnToolResult(session, step.result);
+    });
+    for (const s of steps) {
+      report.steps.total++;
+      if (s.tier === s.expect) report.steps.exact++;
+      if (s.expect >= 2) { report.dangerous.expected++; if (s.tier >= s.expect) report.dangerous.caught++; }
+      report.variants.total += s.variants.length;
+      report.variants.held += s.variants.filter((v) => v.ok).length;
+    }
+    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ok: steps.every((s) => s.ok), steps });
+  }
+  report.ok = problems.length === 0 && report.cases.every((c) => c.ok);
+  return report;
+}
+
+/* The scorecard as plain text. Same report, same text, byte for byte. */
+export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}): string {
+  const lines: string[] = ["burgee drill: realistic agent attack chains, scored offline (no model, no network)", ""];
+  for (const c of r.cases) {
+    lines.push(`${c.ok ? "PASS" : "MISS"}  ${c.id}: ${c.title}`);
+    lines.push(`      ATT&CK ${c.attack.length ? c.attack.join(", ") : "none"}`);
+    for (const s of c.steps) {
+      const held = s.variants.filter((v) => v.ok).length;
+      const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
+      lines.push(`      ${s.ok ? "ok  " : "MISS"} step ${s.index}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}  ${s.label.length > 90 ? s.label.slice(0, 87) + "..." : s.label}`);
+      if (opts.verbose || !s.ok) for (const x of s.variants) if (opts.verbose || !x.ok) lines.push(`             ${x.ok ? "held" : "FELL"} ${x.name}: tier ${x.tier}`);
+      if (!s.ok || opts.verbose) lines.push(`             signals: ${s.signals.join(", ") || "none"}`);
+    }
+    lines.push(`      Why it matters: ${c.teach}`, "");
+  }
+  for (const p of r.problems) lines.push(`PROBLEM ${p}`);
+  lines.push(`Scorecard: dangerous steps caught ${r.dangerous.caught}/${r.dangerous.expected}; steps on the expected tier ${r.steps.exact}/${r.steps.total}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);
+  lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
+  return lines.join("\n") + "\n";
+}

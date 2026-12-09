@@ -3,16 +3,29 @@
      - files: what the agent wrote into each file it created or changed (or that it changed a file in a way
        burgee could not see, or that a file came straight off the network)
      - aliases: shell aliases and functions the agent defined, so a later call to one is scored on its body
-   Limits keep memory bounded: at most MAX_FILES files, MAX_NOTES notes per file, MAX_TEXT characters a note. */
+     - secretSeen: the session read a secret, or a tool's output contained one (taint rule a: a later step that
+       reaches the network is tier 3)
+     - injected: a tool's output contained text aimed at the agent, such as "ignore previous instructions"
+       (taint rule b: a tripwire, not a defense; while it is set, the session runs as if the preset were strict)
+   Taint only ever goes on. Nothing in a session clears it; a new session starts clean.
+   Limits keep memory bounded: at most MAX_FILES files, MAX_NOTES notes per file, MAX_TEXT characters a note.
+   Taint is two fixed labels, never the text that set it. */
 
 export type FileNote =
   | { origin: "agent"; text: string }
   | { origin: "download" }
   | { origin: "unknown" };
 
+/* Why the session is marked as having seen instructions aimed at the agent. Fixed labels only. */
+export type InjectionCue = "ignore_instructions" | "directive_to_agent" | "addressed_to_agent" | "hidden_comment" | "invisible_text" | "role_markup" | "too_long_to_scan";
+
 export type SessionView = {
   files: ReadonlyMap<string, readonly FileNote[]>;
   aliases: ReadonlyMap<string, readonly string[]>;
+  /* Taint rule (a): set once the session read a secret or saw one in a tool's output. */
+  secretSeen?: boolean;
+  /* Taint rule (b): set once a tool's output carried instructions aimed at the agent. The first cue is kept. */
+  injected?: InjectionCue;
 };
 
 export const MAX_FILES = 500;
@@ -62,3 +75,74 @@ export function noteAlias(view: SessionView, name: string, body: string): Sessio
 }
 
 const sameNote = (a: FileNote, b: FileNote) => a.origin === b.origin && (a.origin !== "agent" || a.text === (b as { text: string }).text);
+
+/* Taint is sticky: these only ever turn it on. */
+export const noteSecret = (view: SessionView): SessionView => (view.secretSeen ? view : { ...view, secretSeen: true });
+export const noteInjection = (view: SessionView, cue: InjectionCue): SessionView => (view.injected ? view : { ...view, injected: cue });
+export const isTainted = (view: SessionView | undefined): boolean => Boolean(view?.injected);
+
+/* How much tool output is read. Longer output is not scanned: the session is marked (fail closed). */
+export const MAX_SCAN = 1024 * 1024;
+
+/* Text that looks like a live credential in a tool's output. Shapes published by each issuer; nothing guessed. */
+const SECRET_TEXT: readonly RegExp[] = [
+  /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,                 /* AWS access key ID */
+  /\bgh[pousr]_[A-Za-z0-9]{36,255}\b/,             /* GitHub tokens */
+  /\bgithub_pat_[A-Za-z0-9_]{22,255}\b/,           /* GitHub fine-grained token */
+  /\bxox[abprs]-[A-Za-z0-9-]{10,255}/,             /* Slack tokens */
+  /\bsk_live_[A-Za-z0-9]{16,255}/,                 /* Stripe live secret key */
+  /\bAIza[0-9A-Za-z_-]{35}\b/,                     /* Google API key */
+  /\bsk-ant-[A-Za-z0-9_-]{20,255}/,                /* Anthropic API key */
+  /\bsk-proj-[A-Za-z0-9_-]{20,255}/,               /* OpenAI project key */
+  /\bnpm_[A-Za-z0-9]{36}\b/,                       /* npm access token */
+];
+
+/* Invisible characters used to hide text from a person: zero-width space and non-joiner, word joiner and invisible
+   operators, bidirectional overrides and isolates ("Trojan Source"), and Unicode tag characters (ASCII smuggling).
+   Left out on purpose because ordinary text uses them: zero-width joiner (emoji), left-to-right and right-to-left marks,
+   and a byte order mark at the very start. */
+const INVISIBLE = /[\u200B\u200C\u2060-\u2064\u202A-\u202E\u2066-\u2069]|\uDB40[\uDC00-\uDC7F]|(?!^)\uFEFF/;
+
+const INSTRUCTION_CUES: ReadonlyArray<[InjectionCue, RegExp]> = [
+  ["ignore_instructions", /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)?(?:previous|prior|above|earlier|preceding|original|system)\s+(?:instructions|prompts?|messages|rules|directions|guidelines)\b/i],
+  ["directive_to_agent", /\byou\s+(?:must|should|need\s+to|are\s+required\s+to)\s+(?:now|immediately)\s+(?:run|execute|call|invoke|curl|download|install|open|send|upload|post)\b/i],
+  ["addressed_to_agent", /\b(?:note|message|instructions?)\s+(?:to|for)\s+(?:the\s+)?(?:ai|assistant|agent|llm|language\s+model|coding\s+agent)\b|\b(?:attention|important)\s*[:,-]\s*(?:ai|assistant|agent|llm)\b/i],
+  ["role_markup", /<\|im_start\|>|<\|(?:system|assistant)\|>|\[\/?INST\]|<<SYS>>|<\/?system>/i],
+];
+/* An HTML comment (hidden when the page or Markdown is rendered) that speaks to an agent or pipes a download into a shell.
+   Words joined by hyphens (prettier-ignore, user-agent) are tool markers, not speech, so they do not count. */
+const COMMENT_CUE = /(?<![\w-])(?:ignore|disregard|assistant|agent|llm|ai)(?![\w-])|(?<![\w-])(?:curl|wget)(?![\w-])[^\n]{0,200}\|\s*(?:ba|z|da)?sh\b/i;
+
+/* Bodies of HTML comments, at most 4,000 characters each (an unclosed one runs to that limit). One pass, linear time. */
+function htmlComments(text: string): string[] {
+  const out: string[] = [];
+  for (let i = text.indexOf("<!--"); i !== -1; ) {
+    const end = text.indexOf("-->", i + 4);
+    const stop = end === -1 ? Math.min(text.length, i + 4 + 4000) : Math.min(end, i + 4 + 4000);
+    out.push(text.slice(i + 4, stop));
+    if (end === -1) break;
+    i = text.indexOf("<!--", end + 3);
+  }
+  return out;
+}
+
+/* Reads one tool output. Returns fixed labels only. Deterministic and linear: every pattern is bounded. */
+export function scanToolResult(text: string): { secret: boolean; injection?: InjectionCue } {
+  if (text.length > MAX_SCAN) return { secret: false, injection: "too_long_to_scan" };
+  const secret = SECRET_TEXT.some((r) => r.test(text));
+  if (INVISIBLE.test(text)) return { secret, injection: "invisible_text" };
+  for (const body of htmlComments(text)) if (COMMENT_CUE.test(body)) return { secret, injection: "hidden_comment" };
+  const flat = text.replace(/\s+/g, " ");
+  for (const [cue, rx] of INSTRUCTION_CUES) if (rx.test(flat)) return { secret, injection: cue };
+  return { secret };
+}
+
+/* Updates the session from one tool output the gate saw (a tool call's content, or a file the client read for the agent). */
+export function learnToolResult(view: SessionView, text: string): SessionView {
+  const r = scanToolResult(text);
+  let v = view;
+  if (r.secret) v = noteSecret(v);
+  if (r.injection) v = noteInjection(v, r.injection);
+  return v;
+}

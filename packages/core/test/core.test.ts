@@ -122,7 +122,9 @@ describe("docs stay in step", () => {
       expect(row, name).toBeTruthy();
       expect(row).toContain(`| ${s.reversibility ?? 0} / ${s.reach ?? 0} / ${s.sensitivity ?? 0} / ${s.who_else_cares ?? 0} |`);
       const tier = score(A({ ...s, ...(f.checks ?? {}) })).tier;
-      expect(row!.trim().endsWith(`| ${tier} |`), name).toBe(true);
+      const cells = row!.trim().replace(/^\||\|$/g, "").split(" | ").map((c) => c.trim());
+      expect(cells.at(-2), name).toBe(String(tier));
+      expect(cells.at(-1), name).toBe(f.attack.length ? f.attack.map((id) => `[${id}](https://attack.mitre.org/techniques/${id.replace(".", "/")}/)`).join(", ") : "none");
     }
   });
 });
