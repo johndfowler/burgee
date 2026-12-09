@@ -129,6 +129,17 @@ The scoring rules live in one place, [`packages/core/src/`](packages/core/src/).
 
 Cost: running the core proxy and offline scorer costs nothing. Live model calls only happen when you explicitly run AI Gateway inside the Sandbox demo or click **Explain** in the viewer (protected by Token Pass featured-model allowlists and BotID).
 
+Both of those are **off by default** on a deployed viewer. Turn them on per environment:
+
+| Variable | What it does | Default |
+| --- | --- | --- |
+| `BURGEE_LIVE_SANDBOX` | `on` allows live Sandbox runs. Anything else answers 403; the recorded replay still works. | off |
+| `BURGEE_LIVE_SANDBOX_DAILY_CAP` | Live Sandbox runs allowed per day, per server instance. | 5 |
+| `BURGEE_LIVE_EXPLAIN` | `on` lets **Explain** call a model. Anything else returns the offline explanation. | off |
+| `BURGEE_LIVE_EXPLAIN_DAILY_CAP` | Model explanations allowed per day, per server instance. | 50 |
+
+The daily cap is counted in memory, so it resets when an instance restarts and each instance counts on its own. It limits a burst. The off switch is the hard stop.
+
 ## Install
 
 burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Install the Agent Skill or run from source:
