@@ -1,20 +1,15 @@
 import { ViewerApp } from "@/components/viewer-app";
-import { resolveViewerFlags } from "@/flags";
-import { listRecentDecisions } from "@/lib/decision-queue";
+import { listRecentDecisions } from "@/lib/decision-log";
+import { VIEWER_POLICY } from "@/lib/sandbox-demo";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const { remoteScorer, allowAlwaysMode, sessionBudgetCap } = await resolveViewerFlags();
   const decisions = listRecentDecisions();
 
   return (
     <ViewerApp
-      initialFlags={{
-        remoteScorer,
-        allowAlwaysMode,
-        sessionBudgetCap,
-      }}
+      policy={VIEWER_POLICY}
       recordedSpans={decisions.recorded}
       initialLiveEvents={decisions.live}
     />

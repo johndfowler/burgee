@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { exporter, pipe } from "./helpers.js";
 import { runGate } from "../src/proxy.js";
 import { parseConfig } from "../src/config.js";
-import { ExportedEventSchema, httpEventSink, remoteApprovalHandler, type ExportedEvent } from "../src/event-sink.js";
+import { agentEnv, ExportedEventSchema, httpEventSink, remoteApprovalHandler, type ExportedEvent } from "../src/event-sink.js";
 
 beforeEach(() => exporter.reset());
 
@@ -139,6 +139,58 @@ describe("eventSink zero-content isolation & remote helpers", () => {
       throw new Error("network down");
     });
     expect(await handler({ sessionId: "S4", tool: "shell", kind: "execute", tier: 2, signals: ["delete_in_workspace"], cost: 10, spent: 10, cap: 100 })).toBe("reject");
+  });
+
+  it("sends the agent token, polls a pending approval to its answer, and keeps the token on one host", async () => {
+    const PROMPT = { sessionId: "S5", tool: "shell", kind: "execute", tier: 2 as const, signals: ["delete_in_workspace"] as const, cost: 10, spent: 10, cap: 100 };
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    let polls = 0;
+    const pendingIds: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({ url, auth: new Headers(init?.headers).get("authorization") });
+      if (url.endsWith("/api/approvals")) {
+        return Response.json({ status: "pending", id: "abc", statusUrl: "/api/approvals/wrun_1" }, { status: 202 });
+      }
+      polls += 1;
+      return Response.json(polls < 2 ? { status: "pending" } : { status: "resolved", outcome: "allow_once" });
+    }) as typeof fetch;
+    const handler = remoteApprovalHandler("https://viewer.example.test/api/approvals", 5000, fetchImpl, {
+      token: "t".repeat(40),
+      pollMs: 1,
+      onPending: (id) => pendingIds.push(id),
+    });
+    expect(await handler(PROMPT)).toBe("allow_once");
+    expect(pendingIds).toEqual(["abc"]);
+    expect(seen.map((s) => s.url)).toEqual([
+      "https://viewer.example.test/api/approvals",
+      "https://viewer.example.test/api/approvals/wrun_1",
+      "https://viewer.example.test/api/approvals/wrun_1",
+    ]);
+    expect(seen.every((s) => s.auth === `Bearer ${"t".repeat(40)}`)).toBe(true);
+
+    const offHost = remoteApprovalHandler("https://viewer.example.test/api/approvals", 5000, (async (input: string | URL | Request) =>
+      String(input).includes("evil")
+        ? Response.json({ status: "resolved", outcome: "allow_once" })
+        : Response.json({ status: "pending", id: "x", statusUrl: "https://evil.example/steal" }, { status: 202 })) as typeof fetch,
+      { pollMs: 1, onPending: () => undefined });
+    expect(await offHost(PROMPT)).toBe("reject");
+
+    const neverAnswered = remoteApprovalHandler("https://viewer.example.test/api/approvals", 50, (async (input: string | URL | Request) =>
+      String(input).endsWith("/api/approvals")
+        ? Response.json({ status: "pending", id: "y", statusUrl: "/api/approvals/wrun_2" }, { status: 202 })
+        : Response.json({ status: "pending" })) as typeof fetch,
+      { pollMs: 5, onPending: () => undefined });
+    expect(await neverAnswered(PROMPT)).toBe("reject");
+
+    const refused = remoteApprovalHandler("https://viewer.example.test/api/approvals", 5000, (async () =>
+      Response.json({ error: "turned off" }, { status: 503 })) as typeof fetch, { pollMs: 1 });
+    expect(await refused(PROMPT)).toBe("reject");
+  });
+
+  it("keeps the agent token out of the agent's environment", () => {
+    const env = agentEnv({ PATH: "/bin", BURGEE_AGENT_TOKEN: "secret" });
+    expect(env).toEqual({ PATH: "/bin" });
   });
 
   it("rejects non-HTTPS approvals and events URLs unless loopback", () => {

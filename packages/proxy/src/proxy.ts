@@ -81,9 +81,9 @@ export type GateOptions = {
   /* Is there a person on the client side who can answer? false in CI. */
   personAvailable?: boolean;
   remote?: RemoteScorer;
-  /* Optional remote/durable Tier-2 approval handler (e.g. Vercel Workflow + Chat SDK). */
+  /* Optional remote/durable Tier-2 approval handler (e.g. the viewer's token-protected Workflow approvals). */
   approvalHandler?: (prompt: ApprovalPrompt) => Promise<ApprovalOutcome>;
-  /* Optional non-blocking sink for closed-set decision and notice events (e.g. Vercel Queues). */
+  /* Optional non-blocking sink for closed-set decision and notice events (e.g. the viewer's POST /api/decisions). */
   eventSink?: EventSink;
   /* Default working directory when the session did not name one. */
   cwd?: string;

@@ -1,208 +1,145 @@
-import { resumeHook, start } from "workflow/api";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { issueApprovalCredential, verifyApprovalCredential } from "./connect";
+import { approvalHookToken, resolveTier2Policy } from "./approval-policy";
 import { recordMetric } from "./metrics";
-import {
-  resolveTier2Policy,
-} from "./approval-policy";
-import {
-  tier2ApprovalWorkflow,
-  type Tier2ApprovalOutcome,
-} from "@/workflows/approval";
+import type { Tier2ApprovalInput, Tier2ApprovalOutcome, Tier2ResumePayload } from "@/workflows/approval";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
 
+/* Only tier 2 goes to a person. Tier 1 and tier 3 are decided by the gate itself and are refused here. */
 export const ApprovalCreateSchema = z.strictObject({
   sessionId: SafeLabel,
   tool: SafeLabel,
   kind: SafeLabel,
-  tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  tier: z.literal(2),
   signals: z.array(SafeLabel).max(32),
   cost: z.number().int().min(0),
   spent: z.number().int().min(0),
   cap: z.number().int().min(0),
-  connectSubject: SafeLabel.optional(),
 });
+
+export const ApprovalIdSchema = z.string().uuid();
+export const RunIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
 export const ApprovalResolveSchema = z.strictObject({
-  hookToken: z.string().min(4).max(128),
+  id: ApprovalIdSchema,
   outcome: z.enum(["allow_once", "allow_always", "reject", "cancelled"]),
   responder: SafeLabel.optional(),
-  credential: z.string().optional(),
 });
 
-export type PendingApprovalRecord = {
-  hookToken: string;
-  runId: string;
+/* What a reviewer sees in the list. No hook token, no run id: answering still needs the reviewer token. */
+export type PendingApproval = {
+  id: string;
   sessionId: string;
   tool: string;
   kind: string;
-  tier: 2;
   signals: string[];
   cost: number;
   spent: number;
   cap: number;
-  credentialSource: "vercel_connect" | "hmac_session";
-  expiresAt: string;
-  status: "pending" | "resolved";
-  result?: Tier2ApprovalOutcome;
   createdAt: string;
+  status: "pending" | "answered";
+  outcome?: Tier2ApprovalOutcome["outcome"];
 };
 
+export type StartRun = (input: Tier2ApprovalInput) => Promise<{ runId: string }>;
+export type ResumeRun = (token: string, payload: Tier2ResumePayload) => Promise<unknown>;
+
+/* Best-effort list of recent requests for reviewers. It lives in one server instance's memory,
+   so a reviewer may not see a request created on another instance; the gate also prints the
+   approval id when it waits, and answering works from any instance because the Workflow is durable. */
 const globalApprovals = globalThis as typeof globalThis & {
-  __burgeeApprovals?: Map<string, PendingApprovalRecord>;
+  __burgeeApprovals?: Map<string, PendingApproval>;
 };
+const approvals: Map<string, PendingApproval> = (globalApprovals.__burgeeApprovals ??= new Map());
+const MAX_APPROVALS = 100;
 
-const approvalMap: Map<string, PendingApprovalRecord> = (globalApprovals.__burgeeApprovals ??= new Map());
-
-export async function createTier2Approval(raw: unknown): Promise<
-  | { immediate: Tier2ApprovalOutcome; record?: undefined }
-  | { immediate?: undefined; record: PendingApprovalRecord; approvalCredential: string }
-> {
+export async function createTier2Approval(
+  raw: unknown,
+  startRun: StartRun,
+): Promise<{ id: string; runId: string; record: PendingApproval }> {
   const input = ApprovalCreateSchema.parse(raw);
-
-  /* Tier 3 never creates a human approval request — fails closed immediately. */
-  if (input.tier === 3) {
-    return {
-      immediate: {
-        outcome: "reject",
-        rawOutcome: "reject",
-        downgraded: false,
-        resolvedAt: new Date().toISOString(),
-      },
-    };
-  }
-
-  /* Tier 1 never needs human approval — runs automatically. */
-  if (input.tier === 1) {
-    return {
-      immediate: {
-        outcome: "allow_once",
-        rawOutcome: "allow_once",
-        downgraded: false,
-        resolvedAt: new Date().toISOString(),
-      },
-    };
-  }
-
-  const hookToken = `burgee:${input.sessionId}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-  let runId = `local-${Date.now()}`;
-
-  try {
-    const run = await start(tier2ApprovalWorkflow, [
-      {
-        hookToken,
-        sessionId: input.sessionId,
-        tool: input.tool,
-        kind: input.kind,
-        tier: 2,
-        signals: input.signals as any,
-        cost: input.cost,
-        spent: input.spent,
-        cap: input.cap,
-      },
-    ]);
-    runId = run.runId;
-  } catch {
-    /* When running standalone unit tests outside Next/Workflow build transforms, track state in memory. */
-  }
-
-  const cred = await issueApprovalCredential({
-    sessionId: input.sessionId,
-    hookToken,
-    connectSubject: input.connectSubject,
-  });
-
-  const record: PendingApprovalRecord = {
-    hookToken,
-    runId,
+  const id = randomUUID();
+  /* No in-memory fallback: if the Workflow cannot start, the request fails and the gate rejects. */
+  const { runId } = await startRun({
+    approvalId: id,
     sessionId: input.sessionId,
     tool: input.tool,
     kind: input.kind,
-    tier: 2,
     signals: [...input.signals],
     cost: input.cost,
     spent: input.spent,
     cap: input.cap,
-    credentialSource: cred.source,
-    expiresAt: cred.expiresAt,
-    status: "pending",
+  });
+
+  const record: PendingApproval = {
+    id,
+    sessionId: input.sessionId,
+    tool: input.tool,
+    kind: input.kind,
+    signals: [...input.signals],
+    cost: input.cost,
+    spent: input.spent,
+    cap: input.cap,
     createdAt: new Date().toISOString(),
+    status: "pending",
   };
-  approvalMap.set(hookToken, record);
-  recordMetric("burgee.approval.created", 1, { tool: input.tool, source: cred.source });
-
-  return { record, approvalCredential: cred.token };
+  approvals.set(id, record);
+  while (approvals.size > MAX_APPROVALS) {
+    const oldest = approvals.keys().next().value;
+    if (oldest === undefined) break;
+    approvals.delete(oldest);
+  }
+  recordMetric("burgee.approval.created", 1, { tool: input.tool });
+  return { id, runId, record };
 }
 
-export async function resolveTier2Approval(raw: unknown): Promise<{
-  ok: true;
-  record: PendingApprovalRecord;
-  outcome: Tier2ApprovalOutcome;
-}> {
+export class ApprovalNotFoundError extends Error {}
+
+export async function resolveTier2Approval(
+  raw: unknown,
+  resumeRun: ResumeRun,
+): Promise<{ id: string; outcome: Tier2ApprovalOutcome["outcome"]; downgraded: boolean }> {
   const input = ApprovalResolveSchema.parse(raw);
-  const existing = approvalMap.get(input.hookToken);
-
-  if (existing && input.credential && existing.credentialSource === "hmac_session") {
-    const valid = verifyApprovalCredential({
-      credential: input.credential,
-      sessionId: existing.sessionId,
-      hookToken: existing.hookToken,
-    });
-    if (!valid) {
-      throw new Error("Invalid approval credential for this session.");
-    }
-  }
-
-  let resumedRun = false;
   try {
-    await resumeHook(input.hookToken, {
-      outcome: input.outcome,
-      responder: input.responder,
-    });
-    resumedRun = true;
+    await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder });
   } catch {
-    /* Hook may have already completed or run in test memory mode. */
+    /* Unknown id, already answered, or timed out. Never invent a record. */
+    throw new ApprovalNotFoundError("No open approval with that id.");
   }
-
-  const resolvedPolicy = resolveTier2Policy(input.outcome, "downgrade_to_once");
-  const outcome: Tier2ApprovalOutcome = {
-    outcome: resolvedPolicy.outcome,
-    rawOutcome: input.outcome,
-    downgraded: resolvedPolicy.downgraded,
-    responder: input.responder,
-    resolvedAt: new Date().toISOString(),
-  };
-
-  const updated: PendingApprovalRecord = existing
-    ? { ...existing, status: "resolved", result: outcome }
-    : {
-        hookToken: input.hookToken,
-        runId: resumedRun ? "resumed" : "unknown",
-        sessionId: "unknown",
-        tool: "unknown",
-        kind: "execute",
-        tier: 2,
-        signals: [],
-        cost: 10,
-        spent: 10,
-        cap: 100,
-        credentialSource: "hmac_session",
-        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-        status: "resolved",
-        result: outcome,
-        createdAt: new Date().toISOString(),
-      };
-  approvalMap.set(input.hookToken, updated);
-  recordMetric("burgee.approval.resolved", 1, { outcome: outcome.outcome });
-
-  return { ok: true, record: updated, outcome };
+  const policy = resolveTier2Policy(input.outcome);
+  const existing = approvals.get(input.id);
+  if (existing) approvals.set(input.id, { ...existing, status: "answered", outcome: policy.outcome });
+  recordMetric("burgee.approval.resolved", 1, { outcome: policy.outcome });
+  return { id: input.id, outcome: policy.outcome, downgraded: policy.downgraded };
 }
 
-export function getTier2Approval(hookToken: string): PendingApprovalRecord | undefined {
-  return approvalMap.get(hookToken);
+export function listPendingApprovals(): PendingApproval[] {
+  return Array.from(approvals.values())
+    .filter((r) => r.status === "pending")
+    .reverse();
 }
 
-export function listTier2Approvals(): PendingApprovalRecord[] {
-  return Array.from(approvalMap.values()).slice(-50).reverse();
+/* Maps a Workflow run's state to what the gate needs: still waiting, or a final outcome. */
+export function approvalStatusFromRun(
+  runStatus: string,
+  returnValue: unknown,
+): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"] } {
+  if (runStatus === "completed") {
+    const outcome = (returnValue as { outcome?: unknown } | undefined)?.outcome;
+    if (outcome === "allow_once" || outcome === "reject" || outcome === "cancelled") {
+      return { status: "resolved", outcome };
+    }
+    /* Anything unexpected, including a stray allow_always, is a rejection. */
+    return { status: "resolved", outcome: "reject" };
+  }
+  if (runStatus === "pending" || runStatus === "running") {
+    return { status: "pending" };
+  }
+  /* failed, cancelled, or unknown: fail closed. */
+  return { status: "resolved", outcome: "reject" };
+}
+
+export function resetApprovalsForTests(): void {
+  approvals.clear();
 }

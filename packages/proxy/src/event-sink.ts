@@ -48,7 +48,27 @@ export function sanitizeSessionId(raw: string): string {
   return cleaned.length > 0 ? cleaned : "session";
 }
 
-export function httpEventSink(url: string, timeoutMs = 2000, fetchImpl: typeof fetch = fetch): EventSink {
+/* Environment variable holding the shared secret the viewer's agent-side routes expect
+   (POST /api/approvals, GET /api/approvals/<run>, POST /api/decisions). burgee sends it as a bearer
+   token and removes it from the agent's environment, so the agent never sees it. */
+export const AGENT_TOKEN_ENV = "BURGEE_AGENT_TOKEN";
+
+function agentAuthHeaders(token: string | undefined): Record<string, string> {
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
+/* A copy of env without the agent token, for starting the agent. */
+export function agentEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const { [AGENT_TOKEN_ENV]: _omit, ...rest } = env;
+  return rest;
+}
+
+export function httpEventSink(
+  url: string,
+  timeoutMs = 2000,
+  fetchImpl: typeof fetch = fetch,
+  token: string | undefined = process.env[AGENT_TOKEN_ENV],
+): EventSink {
   return async (event) => {
     const safe = ExportedEventSchema.parse(event);
     const controller = new AbortController();
@@ -56,7 +76,7 @@ export function httpEventSink(url: string, timeoutMs = 2000, fetchImpl: typeof f
     try {
       await fetchImpl(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...agentAuthHeaders(token) },
         body: JSON.stringify(safe),
         signal: controller.signal,
       });
@@ -68,10 +88,30 @@ export function httpEventSink(url: string, timeoutMs = 2000, fetchImpl: typeof f
   };
 }
 
+type ApprovalAnswer = "allow_once" | "allow_always" | "reject" | "cancelled";
+
+function asAnswer(value: unknown): ApprovalAnswer | undefined {
+  return value === "allow_once" || value === "allow_always" || value === "reject" || value === "cancelled" ? value : undefined;
+}
+
+export type RemoteApprovalOptions = {
+  /* Bearer token for the approval server. Defaults to the BURGEE_AGENT_TOKEN environment variable. */
+  token?: string;
+  /* How often to ask the status URL while a person has not answered yet. */
+  pollMs?: number;
+  /* Called once when the server says the request is waiting, with the id a reviewer answers. */
+  onPending?: (id: string) => void;
+};
+
+/* Sends a tier 2 question to a remote approval server and waits for the answer.
+   The server may answer at once ({ outcome }) or with 202 { status: "pending", id, statusUrl }; then
+   burgee polls statusUrl (same origin as url only) until { status: "resolved", outcome } arrives.
+   Anything else, including a timeout, a network error, or a non-2xx answer, is "reject". */
 export function remoteApprovalHandler(
   url: string,
   timeoutMs = 14_400_000,
   fetchImpl: typeof fetch = fetch,
+  options: RemoteApprovalOptions = {},
 ): (prompt: {
   sessionId: string;
   tool: string;
@@ -81,14 +121,19 @@ export function remoteApprovalHandler(
   cost: number;
   spent: number;
   cap: number;
-}) => Promise<"allow_once" | "allow_always" | "reject" | "cancelled"> {
+}) => Promise<ApprovalAnswer> {
+  const token = options.token ?? process.env[AGENT_TOKEN_ENV];
+  const pollMs = options.pollMs ?? 5000;
+  const onPending = options.onPending ?? ((id: string) => process.stderr.write(`burgee: tier 2 approval waiting for a reviewer (id ${id})\n`));
   return async (prompt) => {
     const controller = new AbortController();
+    const deadline = Date.now() + timeoutMs;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const headers = { "content-type": "application/json", ...agentAuthHeaders(token) };
     try {
       const res = await fetchImpl(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers,
         body: JSON.stringify({
           sessionId: sanitizeSessionId(prompt.sessionId),
           tool: prompt.tool,
@@ -102,9 +147,25 @@ export function remoteApprovalHandler(
         signal: controller.signal,
       });
       if (!res.ok) return "reject";
-      const data = (await res.json()) as { outcome?: unknown };
-      if (data.outcome === "allow_once" || data.outcome === "allow_always" || data.outcome === "reject" || data.outcome === "cancelled") {
-        return data.outcome;
+      const data = (await res.json()) as { outcome?: unknown; status?: unknown; id?: unknown; statusUrl?: unknown };
+      const immediate = asAnswer(data.outcome);
+      if (immediate) return immediate;
+      if (res.status !== 202 || data.status !== "pending" || typeof data.statusUrl !== "string") return "reject";
+
+      const base = new URL(url);
+      const statusUrl = new URL(data.statusUrl, base);
+      /* Never send the token to another host. */
+      if (statusUrl.origin !== base.origin) return "reject";
+      if (typeof data.id === "string") onPending(data.id.slice(0, 64));
+
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(0, deadline - Date.now()))));
+        if (Date.now() >= deadline) break;
+        const poll = await fetchImpl(statusUrl, { headers: agentAuthHeaders(token), signal: controller.signal });
+        if (!poll.ok) return "reject";
+        const state = (await poll.json()) as { status?: unknown; outcome?: unknown };
+        if (state.status === "pending") continue;
+        return asAnswer(state.outcome) ?? "reject";
       }
       return "reject";
     } catch {

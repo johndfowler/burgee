@@ -22,3 +22,15 @@ Keep [`@johndfowler/burgee-core`](../../packages/core/src/index.ts) zero-depende
 
 - `burgee-core` remains installable offline with zero runtime dependencies.
 - Local and Continuous Integration (CI) checks verify every invariant offline (`pnpm build`, `pnpm typecheck`, `pnpm test`), while Vercel Preview deployments exercise Sandbox, Workflows, Queues, Flags, BotID, WAF, and Observability end-to-end.
+
+## Update (2026-12-09, after 0.3.0)
+
+A review of the Vercel stack found that parts of points 3 and 4 did not serve the gate. Each piece was checked against one question: can it help the gate safely and simply? If not, it was cut.
+
+- **Kept and locked: Workflow approvals.** Creating and checking an approval needs `BURGEE_AGENT_TOKEN`; listing and answering needs a different `BURGEE_REVIEWER_TOKEN`. Both are server-side settings, and every route answers 503 until both are set. The agent side can never answer. The gate now polls the status URL, so a waiting approval no longer looks like a rejection.
+- **Cut: Flags SDK.** One flag could loosen a rule ("allow always: honor"); the rest only tuned the demo. The demo policy is now fixed in code.
+- **Cut: Queues SDK.** It stored each event two or three times in one instance's memory, and the send route was open. The gate posts each event once to a token-protected route instead.
+- **Cut: Chat SDK.** The web adapter trusted a reviewer name from a header anyone could set. A Slack version with signature checks and an approver list may come back later.
+- **Cut: Vercel Connect.** It never proved who the reviewer was.
+- **Cut: the Nuxt, TanStack Start, and xmcp examples.** They duplicated the Nitro example, the other TypeScript examples, and `mcp.johndfowler.com`.
+- **Fluid compute** is listed in [`COVERAGE.md`](../../COVERAGE.md) as a platform default, not a feature burgee wires up. Its many-instance model is why in-memory state here (spend cap, event timeline, reviewer list) is best effort only.

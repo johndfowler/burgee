@@ -1,17 +1,7 @@
 import { parseConfig } from "@johndfowler/burgee";
 import { describe, expect, it } from "vitest";
-import { resolveViewerFlags } from "../flags.js";
-import { resolveTier2Policy } from "../lib/approval-policy.js";
-import {
-  createTier2Approval,
-  resolveTier2Approval,
-} from "../lib/approval-store.js";
 import { redactTelemetryEvent, sanitizeTelemetryUrl } from "../lib/browser-telemetry.js";
-import {
-  issueApprovalCredential,
-  verifyApprovalCredential,
-} from "../lib/connect.js";
-import { appendDecisionEvent } from "../lib/decision-queue.js";
+import { appendDecisionEvent } from "../lib/decision-log.js";
 import {
   buildOfflineExplanation,
   ExplainInputSchema,
@@ -26,6 +16,7 @@ import {
   FX_X86_64_SHA256,
   runSandboxDemo,
   SANDBOX_PLACEHOLDER_KEY,
+  VIEWER_POLICY,
 } from "../lib/sandbox-demo.js";
 import {
   DEFAULT_TOKEN_PASS_MODEL,
@@ -134,67 +125,12 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
     expect(remoteCfg.budget.cap).toBe(50);
   });
 
-  it("enforces fail-closed timeout, allowAlways downgrade, and scoped HMAC/Connect credentials on tier-2 approvals", async () => {
-    expect(resolveTier2Policy("timeout", "honor")).toEqual({ outcome: "reject", downgraded: false });
-    expect(resolveTier2Policy("allow_always", "downgrade_to_once")).toEqual({
-      outcome: "allow_once",
-      downgraded: true,
-    });
-    expect(resolveTier2Policy("allow_always", "honor")).toEqual({
-      outcome: "allow_always",
-      downgraded: false,
-    });
-
-    const cred = await issueApprovalCredential({ sessionId: "s1", hookToken: "tok-1" });
-    expect(verifyApprovalCredential({ credential: cred.token, sessionId: "s1", hookToken: "tok-1" })).toBe(true);
-    expect(verifyApprovalCredential({ credential: cred.token, sessionId: "s2", hookToken: "tok-1" })).toBe(false);
-
-    const created = await createTier2Approval({
-      sessionId: "viewer-test",
-      tool: "shell",
-      kind: "execute",
-      tier: 2,
-      signals: ["delete_in_workspace"],
-      cost: 10,
-      spent: 10,
-      cap: 100,
-    });
-    if (!created.record) {
-      throw new Error("Expected pending record for tier 2.");
-    }
-    expect(created.record.status).toBe("pending");
-    const resolved = await resolveTier2Approval({
-      hookToken: created.record.hookToken,
-      outcome: "allow_always",
-      responder: "reviewer-1",
-      credential: created.approvalCredential,
-    });
-    expect(resolved.outcome.outcome).toBe("allow_once");
-    expect(resolved.outcome.downgraded).toBe(true);
-
-    const tier3Blocked = await createTier2Approval({
-      sessionId: "viewer-test",
-      tool: "shell",
-      kind: "execute",
-      tier: 3,
-      signals: ["secrets"],
-      cost: 0,
-      spent: 0,
-      cap: 100,
-    });
-    expect(tier3Blocked.immediate?.outcome).toBe("reject");
-  });
-
-  it("evaluates Flags SDK offline defaults cleanly and rejects malformed queue events", async () => {
-    expect(await resolveViewerFlags()).toEqual({
-      remoteScorer: false,
-      allowAlwaysMode: "downgrade_to_once",
-      sessionBudgetCap: 100,
-    });
+  it("uses a fixed strict demo policy and rejects malformed decision events", async () => {
+    expect(VIEWER_POLICY).toEqual({ remoteScorer: false, allowAlways: "downgrade", sessionBudgetCap: 100 });
 
     const stored = appendDecisionEvent({
       type: "decision",
-      sessionId: "queue-test",
+      sessionId: "log-test",
       tool: "shell",
       kind: "execute",
       tier: 1,
@@ -212,7 +148,7 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
     expect(() =>
       appendDecisionEvent({
         type: "decision",
-        sessionId: "queue-test",
+        sessionId: "log-test",
         tool: "shell",
         kind: "execute",
         decision: "allow",
@@ -240,7 +176,7 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
     expect(plan.dryRun).toBe(true);
     expect(plan.projects[0]?.webAnalytics).toBe(true);
     expect(plan.projects[0]?.speedInsights).toBe(true);
-    expect(plan.flags.map((f) => f.slug)).toEqual(["remote-scorer", "allow-always-mode", "session-budget-cap"]);
+    expect(plan.projects.map((p) => p.name)).toEqual(["burgee-viewer", "burgee-scorer"]);
 
     const dry = await runVercelSetup({ dryRun: true });
     expect(dry.plan.dryRun).toBe(true);

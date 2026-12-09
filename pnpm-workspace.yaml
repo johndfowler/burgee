@@ -5,38 +5,3 @@ allowBuilds:
   '@swc/core': true
   cbor-extract: true
   esbuild: true
-minimumReleaseAgeExclude:
-  - "@agentclientprotocol/sdk@2.13.2"
-  - "@ai-sdk/gateway@4.0.164 || 4.0.165"
-  - "@ai-sdk/mcp@2.0.111 || 2.0.112"
-  - "@ai-sdk/provider-utils@5.0.89 || 5.0.90"
-  - ai@7.1.2 || 7.1.3
-  - "@ai-sdk/react@4.0.198"
-  - "@chat-adapter/catalog@4.47.0"
-  - "@chat-adapter/shared@4.47.0"
-  - "@chat-adapter/slack@4.47.0"
-  - "@chat-adapter/state-memory@4.47.0"
-  - "@chat-adapter/web@4.47.0"
-  - "@workflow/astro@5.0.20"
-  - "@workflow/builders@5.1.11"
-  - "@workflow/cli@5.4.1"
-  - "@workflow/core@5.9.2"
-  - "@workflow/errors@5.2.4"
-  - "@workflow/nest@5.2.2"
-  - "@workflow/next@5.1.11"
-  - "@workflow/nitro@5.0.20"
-  - "@workflow/nuxt@5.0.20"
-  - "@workflow/rollup@5.0.20"
-  - "@workflow/sveltekit@5.0.20"
-  - "@workflow/utils@5.2.1"
-  - "@workflow/vite@5.0.20"
-  - "@workflow/web@5.6.2"
-  - "@workflow/world-local@5.6.4"
-  - "@workflow/world-vercel@5.9.2"
-  - "@workflow/world@5.4.4"
-  - botid@1.5.15
-  - chat@4.47.0
-  - workflow@5.9.2
-  - "@sveltejs/kit@3.5.2"
-  - xmcp@1.15.0
-  - "@xmcp-dev/compiler@1.15.0"

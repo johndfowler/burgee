@@ -13,10 +13,8 @@ export default defineConfig({
   },
   test: {
     include: ["test/**/*.test.ts"],
-    server: {
-      deps: {
-        inline: ["flags", "@flags-sdk/vercel"],
-      },
-    },
+    /* Route tests import Next.js and the Workflow SDK on first use; a cold import took 5.2 s on a
+       slow machine against the 5 s default. */
+    testTimeout: 30_000,
   },
 });

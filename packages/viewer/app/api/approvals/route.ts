@@ -1,68 +1,42 @@
-import { getRun } from "workflow/api";
-import { createTier2Approval, listTier2Approvals } from "@/lib/approval-store";
-import { sendApprovalCardIfConfigured } from "@/lib/chat-bot";
+import { ZodError } from "zod";
+import { requireRole } from "@/lib/access";
+import { createTier2Approval, listPendingApprovals } from "@/lib/approval-store";
 import { withViewerSpan } from "@/lib/metrics";
+import { startApprovalRun } from "@/lib/workflow-runtime";
 
-export async function GET(): Promise<Response> {
-  return Response.json({ approvals: listTier2Approvals() }, { headers: { "cache-control": "no-store" } });
+const NO_STORE = { "cache-control": "no-store" };
+
+/* Reviewer only: open requests, with the id needed to answer them. No hook tokens are ever listed. */
+export async function GET(request: Request): Promise<Response> {
+  const refused = requireRole(request, "reviewer");
+  if (refused) return refused;
+  return Response.json({ approvals: listPendingApprovals() }, { headers: NO_STORE });
 }
 
+/* Agent only (the burgee gate): start a tier 2 approval. Answers 202 with a status URL to poll. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = requireRole(request, "agent");
+  if (refused) return refused;
   return await withViewerSpan("burgee.viewer.approvals.create", {}, async (span) => {
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+      return Response.json({ error: "Invalid JSON body." }, { status: 400, headers: NO_STORE });
     }
-
-    let created;
     try {
-      created = await createTier2Approval(body);
-    } catch (err) {
+      const { id, runId } = await createTier2Approval(body, startApprovalRun);
+      span.setAttribute("burgee.approval.run_id", runId);
       return Response.json(
-        { error: err instanceof Error ? err.message : "Invalid tier-2 approval request." },
-        { status: 400 },
+        { status: "pending", id, statusUrl: `/api/approvals/${encodeURIComponent(runId)}` },
+        { status: 202, headers: NO_STORE },
+      );
+    } catch (err) {
+      const invalid = err instanceof ZodError;
+      return Response.json(
+        { error: invalid ? "Invalid tier 2 approval request." : "Could not start the approval." },
+        { status: invalid ? 400 : 503, headers: NO_STORE },
       );
     }
-
-    if (created.immediate) {
-      return Response.json({
-        status: "resolved",
-        outcome: created.immediate.outcome,
-        immediate: created.immediate,
-      });
-    }
-
-    const { record, approvalCredential } = created;
-    span.setAttribute("burgee.approval.run_id", record.runId);
-    span.setAttribute("burgee.approval.credential_source", record.credentialSource);
-
-    await sendApprovalCardIfConfigured(record);
-
-    const url = new URL(request.url);
-    if (url.searchParams.get("wait") === "1") {
-      try {
-        const run = getRun(record.runId);
-        const result = (await run.returnValue) as { outcome?: string };
-        if (result?.outcome) {
-          return Response.json({ ...record, status: "resolved", outcome: result.outcome });
-        }
-      } catch {
-        /* If synchronous long-poll fails or times out, return pending handle so caller checks /api/approvals/[token]. */
-      }
-    }
-
-    return Response.json(
-      {
-        status: "pending",
-        runId: record.runId,
-        hookToken: record.hookToken,
-        credentialSource: record.credentialSource,
-        approvalCredential,
-        statusUrl: `/api/approvals/${encodeURIComponent(record.hookToken)}`,
-      },
-      { status: 202 },
-    );
   });
 }
