@@ -1,20 +1,17 @@
-import { waitUntil } from "@vercel/functions";
 import { ExportedEventSchema } from "@johndfowler/burgee";
-import {
-  appendDecisionEvent,
-  listRecentDecisions,
-  publishDecisionEvent,
-} from "@/lib/decision-queue";
+import { requireRole } from "@/lib/access";
+import { appendDecisionEvent, listRecentDecisions } from "@/lib/decision-log";
 import { withViewerSpan } from "@/lib/metrics";
 
+/* Public: the timeline holds fixed codes and numbers only, never commands, paths, or prompts. */
 export async function GET(): Promise<Response> {
-  const data = listRecentDecisions();
-  return Response.json(data, {
-    headers: { "cache-control": "no-store" },
-  });
+  return Response.json(listRecentDecisions(), { headers: { "cache-control": "no-store" } });
 }
 
+/* Agent only (the burgee gate's --events-url): add one decision or notice event to the timeline. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = requireRole(request, "agent");
+  if (refused) return refused;
   return await withViewerSpan("burgee.viewer.decisions.post", {}, async (span) => {
     let body: unknown;
     try {
@@ -34,12 +31,7 @@ export async function POST(request: Request): Promise<Response> {
     span.setAttribute("burgee.event.type", parsed.data.type);
     if (parsed.data.tier) span.setAttribute("burgee.tier", parsed.data.tier);
 
-    const immediate = appendDecisionEvent(parsed.data, "manual");
-    waitUntil(publishDecisionEvent(parsed.data));
-
-    return Response.json(
-      { ok: true, id: immediate.id, topic: "burgee-decisions", event: immediate.event },
-      { status: 202 },
-    );
+    const entry = appendDecisionEvent(parsed.data, "gate");
+    return Response.json({ ok: true, id: entry.id }, { status: 201 });
   });
 }

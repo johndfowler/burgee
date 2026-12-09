@@ -8,7 +8,7 @@ import { VercelTelemetry } from "../components/vercel-telemetry";
 export const metadata: Metadata = {
   title: "burgee trace viewer and sandbox demo",
   description:
-    "Replay OpenTelemetry blast-radius decisions, run deterministic scoring, test durable Workflow SDK tier-2 approvals, and run fx inside an isolated Vercel Sandbox.",
+    "Replay OpenTelemetry blast-radius decisions, run deterministic scoring, and run fx inside an isolated Vercel Sandbox.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

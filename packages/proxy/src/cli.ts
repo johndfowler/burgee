@@ -11,7 +11,7 @@ import { runGate } from "./proxy.js";
 import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
 import { VERSION } from "./telemetry.js";
-import { httpEventSink, remoteApprovalHandler } from "./event-sink.js";
+import { agentEnv, httpEventSink, remoteApprovalHandler } from "./event-sink.js";
 
 const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
 
@@ -88,7 +88,7 @@ const eventSink = config.events
     }
   : undefined;
 
-const child = spawn(agentCmd[0]!, agentCmd.slice(1), { stdio: ["pipe", "pipe", "inherit"] });
+const child = spawn(agentCmd[0]!, agentCmd.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: agentEnv() });
 child.on("error", (e) => { process.stderr.write(`burgee: could not start agent: ${e.message}\n`); process.exit(127); });
 
 const client = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>);

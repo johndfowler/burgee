@@ -5,23 +5,23 @@ import { scoreToolCall } from "@johndfowler/burgee-core";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Streamdown } from "streamdown";
-import type { StoredDecisionEntry } from "@/lib/decision-queue";
+import type { StoredDecisionEntry } from "@/lib/decision-log";
 import type { ViewerSpanRecord } from "@/lib/sample-spans";
 import { DEFAULT_TOKEN_PASS_MODEL, TOKEN_PASS_MODELS } from "@/lib/token-pass-models";
 
 type ViewerProps = {
-  initialFlags: {
+  policy: {
     remoteScorer: boolean;
-    allowAlwaysMode: string;
+    allowAlways: string;
     sessionBudgetCap: number;
   };
   recordedSpans: ViewerSpanRecord[];
   initialLiveEvents: StoredDecisionEntry[];
 };
 
-export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: ViewerProps) {
+export function ViewerApp({ policy, recordedSpans, initialLiveEvents }: ViewerProps) {
   const [spans, setSpans] = useState<ViewerSpanRecord[]>(recordedSpans);
-  const [liveEvents, setLiveEvents] = useState<StoredDecisionEntry[]>(initialLiveEvents);
+  const [liveEvents] = useState<StoredDecisionEntry[]>(initialLiveEvents);
   const [spanPaste, setSpanPaste] = useState("");
   const [explainText, setExplainText] = useState("");
   const [explaining, setExplaining] = useState(false);
@@ -31,13 +31,6 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
   const [localResult, setLocalResult] = useState(() =>
     scoreToolCall({ kind: "execute", title: "cat .env", rawInput: { command: "cat .env" } }, { cwd: "/work/demo" }),
   );
-  const [queueStatus, setQueueStatus] = useState("");
-
-  const [hookToken, setHookToken] = useState("");
-  const [runId, setRunId] = useState("");
-  const [approvalStatus, setApprovalStatus] = useState("");
-  const [chatCommand, setChatCommand] = useState("pending");
-  const [chatTranscript, setChatTranscript] = useState<string[]>([]);
 
   const [sandboxModel, setSandboxModel] = useState<string>(DEFAULT_TOKEN_PASS_MODEL);
   const [sandboxMode, setSandboxMode] = useState<"recorded" | "sandbox">("recorded");
@@ -94,41 +87,6 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
     }
   }
 
-  async function shipLocalDecisionToQueue() {
-    setQueueStatus("Shipping zero-content event...");
-    const decision = localResult.tier === 1 ? "allow" : localResult.tier === 2 ? "forward" : "deny";
-    const res = await fetch("/api/decisions", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        type: "decision",
-        sessionId: "viewer-demo",
-        tool: kind === "execute" ? "shell" : kind,
-        kind,
-        tier: localResult.tier,
-        signals: localResult.signals,
-        decision,
-        reason: `tier_${localResult.tier}`,
-        cost: localResult.tier === 1 ? 1 : localResult.tier === 2 ? 10 : 0,
-        spent: localResult.tier === 1 ? 1 : localResult.tier === 2 ? 10 : 0,
-        cap: initialFlags.sessionBudgetCap,
-        scorer: "local",
-        timestamp: new Date().toISOString(),
-      }),
-    });
-    const data = (await res.json()) as { id?: string; error?: string };
-    if (!res.ok) {
-      setQueueStatus(`Failed: ${data.error ?? res.status}`);
-      return;
-    }
-    setQueueStatus(`Accepted to Vercel Queue (${data.id ?? "queued"})`);
-    const refreshed = await fetch("/api/decisions");
-    if (refreshed.ok) {
-      const json = (await refreshed.json()) as { live?: StoredDecisionEntry[] };
-      if (json.live) setLiveEvents(json.live);
-    }
-  }
-
   function loadCustomJsonl() {
     const parsed: ViewerSpanRecord[] = [];
     for (const line of spanPaste.split(/\r?\n/)) {
@@ -162,67 +120,6 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
     if (parsed.length > 0) setSpans(parsed);
   }
 
-  async function startTier2Workflow() {
-    setApprovalStatus("Starting Workflow SDK approval run...");
-    const res = await fetch("/api/approvals", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        sessionId: "viewer-demo",
-        tool: "shell",
-        kind: "execute",
-        tier: 2,
-        signals: ["delete_in_workspace"],
-        cost: 10,
-        spent: 10,
-        cap: initialFlags.sessionBudgetCap,
-      }),
-    });
-    const data = (await res.json()) as { hookToken?: string; runId?: string; credentialSource?: string; error?: string };
-    if (!res.ok) {
-      setApprovalStatus(`Error: ${data.error ?? res.status}`);
-      return;
-    }
-    setHookToken(data.hookToken ?? "");
-    setRunId(data.runId ?? "");
-    setApprovalStatus(`Waiting cleanly on hook ${data.hookToken} (${data.credentialSource ?? "hmac"})`);
-  }
-
-  async function resolveWorkflow(outcome: "allow_once" | "allow_always" | "reject") {
-    if (!hookToken) return;
-    const res = await fetch("/api/approvals/resolve", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ hookToken, outcome, responder: "viewer-ui" }),
-    });
-    const data = (await res.json()) as { outcome?: string; downgraded?: boolean; error?: string };
-    setApprovalStatus(
-      res.ok
-        ? `Resolved: ${data.outcome}${data.downgraded ? " (downgraded from allow_always by Flags SDK)" : ""}`
-        : `Resolve failed: ${data.error ?? res.status}`,
-    );
-  }
-
-  async function sendWebChatMessage() {
-    const body = {
-      id: "viewer-chat-1",
-      messages: [
-        {
-          id: `msg-${Date.now()}`,
-          role: "user",
-          parts: [{ type: "text", text: chatCommand }],
-        },
-      ],
-    };
-    const res = await fetch("/api/chat/web", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const text = await res.text();
-    setChatTranscript((prev) => [...prev, `You: ${chatCommand}`, `Chat SDK: ${text}`]);
-  }
-
   async function triggerSandboxRun() {
     setRunningSandbox(true);
     setSandboxOutput("");
@@ -252,18 +149,18 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
           explain fixed decisions after code decides.
         </p>
         <div className="burgee-badge-row">
-          <span className="burgee-badge">Flag remote-scorer: {String(initialFlags.remoteScorer)}</span>
-          <span className="burgee-badge">Flag allow-always-mode: {initialFlags.allowAlwaysMode}</span>
-          <span className="burgee-badge">Flag session-budget-cap: {initialFlags.sessionBudgetCap}</span>
+          <span className="burgee-badge">Budget cap: {policy.sessionBudgetCap} points</span>
+          <span className="burgee-badge">&quot;Allow always&quot; becomes &quot;allow once&quot;</span>
+          <span className="burgee-badge">Remote scorer: {policy.remoteScorer ? "on" : "off"}</span>
         </div>
       </header>
 
       <Tabs defaultValue="trace">
         <TabsList className="burgee-tabs-list" aria-label="burgee views">
-          <TabsTab value="trace">Session Trace Replay</TabsTab>
-          <TabsTab value="scorer">Deterministic Scorer &amp; Explain</TabsTab>
-          <TabsTab value="approvals">Tier-2 Workflow &amp; Chat SDK</TabsTab>
-          <TabsTab value="sandbox">Vercel Sandbox Live Demo</TabsTab>
+          <TabsTab value="trace">Replay a session</TabsTab>
+          <TabsTab value="scorer">Score an action</TabsTab>
+          <TabsTab value="approvals">Ask a person</TabsTab>
+          <TabsTab value="sandbox">Run the agent in a sandbox</TabsTab>
         </TabsList>
 
         <TabsPanel value="trace">
@@ -331,7 +228,7 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
               />
               <div className="burgee-row">
                 <Button type="button" onClick={loadCustomJsonl}>Load spans</Button>
-                <span className="burgee-mono">Live queue/session events buffered: {liveEvents.length}</span>
+                <span className="burgee-mono">Events posted by a gate to this server instance: {liveEvents.length}</span>
               </div>
             </div>
           </section>
@@ -356,7 +253,7 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
               </select>
             </label>
             <label>
-              Command or target path (evaluated strictly locally; never sent to any AI model or queue)
+              Command or target path (evaluated strictly locally; never sent to any AI model or server)
               <input
                 className="burgee-input burgee-mono"
                 value={rawText}
@@ -365,9 +262,6 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
             </label>
             <div className="burgee-row">
               <Button type="button" onClick={evaluateLocalStep}>Score deterministically</Button>
-              <Button type="button" className="secondary" onClick={shipLocalDecisionToQueue}>
-                Ship fixed codes to Vercel Queue
-              </Button>
               <Button
                 type="button"
                 className="secondary"
@@ -381,7 +275,7 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
                     signals: [...localResult.signals],
                     cost: localResult.tier === 1 ? 1 : localResult.tier === 2 ? 10 : 0,
                     spent: localResult.tier === 1 ? 1 : localResult.tier === 2 ? 10 : 0,
-                    cap: initialFlags.sessionBudgetCap,
+                    cap: policy.sessionBudgetCap,
                   })
                 }
               >
@@ -391,43 +285,29 @@ export function ViewerApp({ initialFlags, recordedSpans, initialLiveEvents }: Vi
             <pre className={`burgee-card tier-${localResult.tier} burgee-mono`}>
               {JSON.stringify({ tier: localResult.tier, signals: localResult.signals, answers: localResult.answers }, null, 2)}
             </pre>
-            {queueStatus ? <p className="burgee-mono">{queueStatus}</p> : null}
           </section>
         </TabsPanel>
 
         <TabsPanel value="approvals">
           <section className="burgee-card">
-            <h2>Durable Tier-2 Workflow Approvals &amp; Vercel Chat SDK</h2>
-            <div className="burgee-row">
-              <Button type="button" onClick={startTier2Workflow}>Start Tier-2 Workflow</Button>
-              <Button type="button" className="secondary" disabled={!hookToken} onClick={() => resolveWorkflow("allow_once")}>
-                Allow once
-              </Button>
-              <Button type="button" className="secondary" disabled={!hookToken} onClick={() => resolveWorkflow("allow_always")}>
-                Allow always (policy check)
-              </Button>
-              <Button type="button" className="secondary" disabled={!hookToken} onClick={() => resolveWorkflow("reject")}>
-                Reject
-              </Button>
-            </div>
-            <p className="burgee-mono">Run ID: {runId || "-"} · Hook token: {hookToken || "-"}</p>
-            {approvalStatus ? <p className="burgee-mono">{approvalStatus}</p> : null}
+            <h2>Ask a person (tier 2 approvals)</h2>
+            <p>
+              When an action is tier 2, the burgee gate can hand the question to this server instead of the editor. The
+              request waits in a durable Vercel Workflow for up to 4 hours; no answer means reject. A reviewer answers
+              it with a separate token, so the machine running the agent can never approve its own request.
+            </p>
+            <p>
+              This page cannot start or answer approvals. Both routes need a bearer token and stay off (503) until the
+              deployment sets <code className="burgee-mono">BURGEE_AGENT_TOKEN</code> and{" "}
+              <code className="burgee-mono">BURGEE_REVIEWER_TOKEN</code>. See "Ask a person from a server" in the burgee README for the steps.
+            </p>
+            <pre className="burgee-card burgee-mono">{`# On the machine that runs the agent
+BURGEE_AGENT_TOKEN=... burgee --approval-url https://<viewer>/api/approvals -- fx acp
 
-            <div className="burgee-card">
-              <h3>Chat SDK Reviewer Thread (/api/chat/web)</h3>
-              <div className="burgee-row">
-                <input
-                  className="burgee-input burgee-mono"
-                  value={chatCommand}
-                  onChange={(e) => setChatCommand(e.target.value)}
-                  placeholder="Try: pending, approve <hookToken>, reject <hookToken>"
-                />
-                <Button type="button" onClick={sendWebChatMessage}>Send to Chat SDK</Button>
-              </div>
-              {chatTranscript.map((line, i) => (
-                <pre key={i} className="burgee-mono">{line}</pre>
-              ))}
-            </div>
+# The reviewer
+curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" https://<viewer>/api/approvals
+curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: application/json" \\
+  -d '{"id":"<approval id>","outcome":"allow_once"}' https://<viewer>/api/approvals/resolve`}</pre>
           </section>
         </TabsPanel>
 

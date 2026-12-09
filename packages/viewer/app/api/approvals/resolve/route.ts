@@ -1,30 +1,29 @@
-import { resolveTier2Approval } from "@/lib/approval-store";
+import { requireRole } from "@/lib/access";
+import { ApprovalNotFoundError, resolveTier2Approval } from "@/lib/approval-store";
 import { withViewerSpan } from "@/lib/metrics";
+import { resumeApprovalRun } from "@/lib/workflow-runtime";
 
+const NO_STORE = { "cache-control": "no-store" };
+
+/* Reviewer only: answer an open approval by its id. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = requireRole(request, "reviewer");
+  if (refused) return refused;
   return await withViewerSpan("burgee.viewer.approvals.resolve", {}, async () => {
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      return Response.json({ error: "Invalid JSON body." }, { status: 400 });
+      return Response.json({ error: "Invalid JSON body." }, { status: 400, headers: NO_STORE });
     }
-
     try {
-      const res = await resolveTier2Approval(body);
-      return Response.json({
-        ok: true,
-        hookToken: res.record.hookToken,
-        status: res.record.status,
-        outcome: res.outcome.outcome,
-        downgraded: res.outcome.downgraded,
-        result: res.outcome,
-      });
+      const res = await resolveTier2Approval(body, resumeApprovalRun);
+      return Response.json({ ok: true, ...res }, { headers: NO_STORE });
     } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Unable to resolve approval." },
-        { status: 400 },
-      );
+      if (err instanceof ApprovalNotFoundError) {
+        return Response.json({ error: err.message }, { status: 404, headers: NO_STORE });
+      }
+      return Response.json({ error: "Invalid answer." }, { status: 400, headers: NO_STORE });
     }
   });
 }

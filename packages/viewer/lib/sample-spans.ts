@@ -2,7 +2,7 @@ import type { ExportedDecisionEvent } from "@johndfowler/burgee";
 
 export type ViewerSpanRecord = ExportedDecisionEvent & {
   id: string;
-  source: "recorded-fx-0.0.19" | "sandbox-live" | "queue" | "manual";
+  source: "recorded-fx-0.0.19" | "sandbox-live" | "gate" | "manual";
 };
 
 /* Recorded zero-content decision spans from scripts/demo.mjs (fx 0.0.19 gated by burgee).

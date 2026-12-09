@@ -1,15 +1,12 @@
 import { createHook, sleep } from "workflow";
-import type { Signal } from "@johndfowler/burgee-core";
-import { resolveTier2Policy, type Tier2OutcomeValue } from "@/lib/approval-policy";
-import { readAllowAlwaysMode } from "./steps";
+import { approvalHookToken, resolveTier2Policy, type Tier2OutcomeValue } from "@/lib/approval-policy";
 
 export type Tier2ApprovalInput = {
-  hookToken: string;
+  approvalId: string;
   sessionId: string;
   tool: string;
   kind: string;
-  tier: 2;
-  signals: readonly Signal[];
+  signals: readonly string[];
   cost: number;
   spent: number;
   cap: number;
@@ -28,12 +25,12 @@ export type Tier2ApprovalOutcome = {
   resolvedAt: string;
 };
 
-/* Durable tier-2 approval workflow: pauses with zero compute on createHook until a person
-   responds via Web Chat card, Slack button, or HTTP resolve, or fails closed after 4 hours. */
+/* Durable tier-2 approval: waits without using compute until a reviewer answers through
+   POST /api/approvals/resolve (which needs the reviewer token), or rejects after 4 hours. */
 export async function tier2ApprovalWorkflow(input: Tier2ApprovalInput): Promise<Tier2ApprovalOutcome> {
   "use workflow";
 
-  using hook = createHook<Tier2ResumePayload>({ token: input.hookToken });
+  using hook = createHook<Tier2ResumePayload>({ token: approvalHookToken(input.approvalId) });
 
   const winner = await Promise.race([
     hook.then((payload) => ({ kind: "resumed" as const, payload })),
@@ -49,9 +46,7 @@ export async function tier2ApprovalWorkflow(input: Tier2ApprovalInput): Promise<
     };
   }
 
-  const mode = await readAllowAlwaysMode();
-  const normalized = resolveTier2Policy(winner.payload.outcome, mode);
-
+  const normalized = resolveTier2Policy(winner.payload.outcome);
   return {
     outcome: normalized.outcome,
     rawOutcome: winner.payload.outcome,

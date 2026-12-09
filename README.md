@@ -19,6 +19,7 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
 - [What's new in 0.2.0](#whats-new-in-020)
 - [How it works](#how-it-works)
 - [Stack and coverage](#stack)
+  - [Ask a person from a server](#ask-a-person-from-a-server)
 - [Install](#install)
 - [Use it with fx](#use-it-with-fx)
 - [Settings (burgee.json)](#settings-burgeejson)
@@ -49,8 +50,8 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 
 - **Monorepo packages:** [`packages/core`](packages/core) (pure offline scorer), [`packages/proxy`](packages/proxy) (the ACP CLI gate), [`packages/scorer`](packages/scorer) (the `eve` Model Context Protocol (MCP) server built on Node.js 24), [`packages/viewer`](packages/viewer) (Next.js App Router trace viewer), and [`packages/drop`](packages/drop) (zero-install static playground for Vercel Drop).
 - **Sandboxed live runner (`packages/viewer`):** Runs `fx` v0.0.19 behind burgee inside a Vercel Sandbox micro-virtual machine with Layer 7 (L7) network-policy credential injection so AI Gateway credentials never enter guest memory.
-- **Durable tier-2 approvals and runtime switches:** Uses Vercel Workflows (`workflow`) + Chat SDK (`chat`) + scoped Connect / Hash-based Message Authentication Code (HMAC) credentials so tier-2 questions survive restarts and fail closed on timeout, alongside Vercel Flags SDK (`flags`) and Vercel Queues (`@vercel/queue`).
-- **One-step installation & six labeled examples:** Ships Agent Skills (`npx skills add johndfowler/burgee`), Plugin manifests, and example integrations for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI` (Python 3.12), and `xmcp` under [`examples/`](examples/). See [`COVERAGE.md`](COVERAGE.md) for every Vercel product's role and what was skipped.
+- **Durable tier-2 approvals:** Uses Vercel Workflows (`workflow`) so a tier 2 question can wait for a reviewer across restarts and is rejected after 4 hours with no answer. Since the cleanup after 0.3.0, the approval routes need two separate bearer tokens and stay off until both are set; see [Ask a person from a server](#ask-a-person-from-a-server).
+- **One-step installation and labeled examples:** Ships Agent Skills (`npx skills add johndfowler/burgee`), Plugin manifests, and example integrations under [`examples/`](examples/). 0.3.0 shipped six examples; the cleanup after it kept three (`SvelteKit`, `Nitro`, `FastAPI` on Python 3.12) and removed Nuxt, TanStack Start, and xmcp as duplicates. The same cleanup removed the Chat SDK, Flags SDK, Queues, and Vercel Connect pieces. See [`COVERAGE.md`](COVERAGE.md) for every Vercel product's role.
 
 ## What's new in 0.2.0
 
@@ -116,7 +117,7 @@ burgee is built on open standards and Vercel packages. Each piece has an honest 
    │
    ├──► optional --remote ──► @ai-sdk/mcp (fingerprintTools pinned) ──► eve MCP server (mcp.johndfowler.com)
    ├──► OpenTelemetry spans ──► Vercel Observability / local trace file
-   └──► optional viewer URL ──► Next.js viewer (UI SDK, Streamdown, Queues, Workflows, Chat, Flags, BotID, Analytics, Speed Insights)
+   └──► optional viewer URL ──► Next.js viewer (UI SDK, Streamdown, Workflows approvals, BotID, Analytics, Speed Insights)
 ```
 
 | Piece | What it does here | Location or Project |
@@ -124,10 +125,10 @@ burgee is built on open standards and Vercel packages. Each piece has an honest 
 | `@johndfowler/burgee-core` | Pure offline deterministic blast-radius scorer, shell reader, budget, and policy rules. Zero dependencies. | [`packages/core`](packages/core) |
 | `@johndfowler/burgee` | ACP proxy gate (`burgee`), static trace replay, tamper protection, and pinned remote client (`@ai-sdk/mcp` + `fingerprintTools`/`detectToolDrift`). | [`packages/proxy`](packages/proxy) |
 | `eve` MCP Scorer (`mcp.johndfowler.com`) | Hosts `score_action` and `explain_tiers` using `@johndfowler/burgee-core` with model features turned off. | [`packages/scorer`](packages/scorer) |
-| Trace Viewer & Sandbox Runner | Next.js App Router viewer with `@ui-sdk/react`, Streamdown post-hoc explanations via AI Gateway (fixed codes only), Vercel Sandbox `fx` execution, Workflows, Chat SDK, Flags SDK, Queues, Connect, BotID, Web Application Firewall (WAF), Web Analytics, Speed Insights, and Fluid Compute. | [`packages/viewer`](packages/viewer) |
+| Trace Viewer & Sandbox Runner | Next.js App Router viewer with `@ui-sdk/react`, Streamdown post-hoc explanations via AI Gateway (fixed codes only), Vercel Sandbox `fx` execution, token-protected Workflows approvals, BotID, Web Analytics, and Speed Insights. | [`packages/viewer`](packages/viewer) |
 | Static Drop Bundle & Packaging | Browser bundle for Vercel Drop, Agent Skills, and Plugin manifests. | [`packages/drop`](packages/drop), [`skills/burgee/SKILL.md`](skills/burgee/SKILL.md), [`plugin.json`](plugin.json) |
-| Framework Examples | Labeled example integrations for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI` (Python 3.12), and `xmcp`. | [`examples/`](examples/) |
-| Coverage & Deployment | Product-by-product role matrix (`core`, `example`, or `skipped`) and `@vercel/sdk` setup automation. | [`COVERAGE.md`](COVERAGE.md), [`scripts/vercel-setup.ts`](scripts/vercel-setup.ts) |
+| Framework Examples | Labeled example integrations for `SvelteKit`, `Nitro`, and `FastAPI` (Python 3.12). | [`examples/`](examples/) |
+| Coverage & Deployment | Product-by-product role matrix (what is used, what is a platform default, what was skipped or removed) and a read-only `@vercel/sdk` setup script. | [`COVERAGE.md`](COVERAGE.md), [`scripts/vercel-setup.ts`](scripts/vercel-setup.ts) |
 
 The scoring rules live in one place, [`packages/core/src/`](packages/core/src/). Both the proxy and the MCP server import the same package so there is no second copy to drift.
 
@@ -143,6 +144,29 @@ Both of those are **off by default** on a deployed viewer. Turn them on per envi
 | `BURGEE_LIVE_EXPLAIN_DAILY_CAP` | Model explanations allowed per day, per server instance. | 50 |
 
 The daily cap is counted in memory, so it resets when an instance restarts and each instance counts on its own. It limits a burst. The off switch is the hard stop.
+
+### Ask a person from a server
+
+By default burgee asks the person in your editor. With `--approval-url`, it hands tier 2 questions to the viewer instead, where a durable Workflow waits up to 4 hours for a reviewer; no answer means reject. Two tokens keep this closed:
+
+| Variable | Who holds it | What it allows | Default |
+| --- | --- | --- | --- |
+| `BURGEE_AGENT_TOKEN` | The viewer and the machine running burgee | Start an approval (`POST /api/approvals`), check it (`GET /api/approvals/<run id>`), post decision events (`POST /api/decisions`) | unset: those routes answer 503 |
+| `BURGEE_REVIEWER_TOKEN` | The viewer and the reviewer only | List open approvals (`GET /api/approvals`) and answer one (`POST /api/approvals/resolve`) | unset: those routes answer 503 |
+
+Each token must be at least 32 characters, and the two must differ; otherwise every route stays off. burgee sends `BURGEE_AGENT_TOKEN` as a bearer token and removes it from the agent's environment, and that token can never answer an approval, so the agent cannot approve its own request. When a request is waiting, burgee prints its approval id; the reviewer answers with it:
+
+```sh
+# On the machine that runs the agent
+BURGEE_AGENT_TOKEN=... burgee --approval-url https://<your viewer>/api/approvals -- fx acp --ask
+
+# The reviewer
+curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" https://<your viewer>/api/approvals
+curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: application/json" \
+  -d '{"id":"<approval id>","outcome":"allow_once"}' https://<your viewer>/api/approvals/resolve
+```
+
+"Allow always" is always turned into "allow once". The reviewer list lives in one server instance's memory, so it can miss a request made on another instance; the id burgee prints always works.
 
 ## Install
 
@@ -504,7 +528,7 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **Tamper protection covers burgee's own files and process, not the machine.** On a local machine, an allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
 - **Titles only, less to go on.** Some agents send only a title, not the raw input. burgee marks those `title_only` (tier 2 at least), but a misleading title can still mislead it.
 - **Allowed once, run once.** burgee approves the exact request fx asked about. What the command then does (a test script that deletes files, say) is outside its view, unless the agent wrote that script in this session.
-- **The CLI budget lives in memory; viewer platform bindings need a Vercel deployment.** Restarting the CLI resets its budget; when run offline without a deployed Vercel environment, Workflows, Queues, Flags, BotID, and Sandbox fall back deterministically or return setup errors rather than faking live platform calls.
+- **The CLI budget lives in memory; viewer platform bindings need a Vercel deployment.** Restarting the CLI resets its budget; when run offline without a deployed Vercel environment, Workflows approvals, BotID, and Sandbox return setup errors (and approvals are rejected) rather than faking live platform calls. The viewer's event timeline and reviewer list are kept in one server instance's memory: short-lived demo state, not an audit log.
 - **The remote scorer is optional and public.** It only ever sees eight numbers and yes/no answers, and it can only make a tier stricter. Turn it off and burgee is fully offline.
 - **Enterprise / separate-credit tools were skipped.** `Passport` (Enterprise-only external OIDC protection), `Vercel Agent` (Pro/Enterprise per-token PR reviews), and `v0` (separate paid credits outside Token Pass) are not wired; see [`COVERAGE.md`](COVERAGE.md).
 
@@ -539,9 +563,9 @@ pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1
 - [`packages/core`](packages/core): scoring, mapping, budget, policy, shell reader (`shell.ts`), and session memory (`session.ts`). Zero runtime dependencies, zero input/output (I/O). Shared across the proxy, `eve` scorer, viewer, Drop bundle, and examples.
 - [`packages/proxy`](packages/proxy): the CLI ACP gate, the policy dial (presets and scopes, `scopes.ts`), full-access refusal, unasked-action audit, delete tripwire, OpenTelemetry spans, and `repo-hygiene` / `packaging` verification tests.
 - [`packages/scorer`](packages/scorer): `eve` Model Context Protocol (MCP) scorer server (`score_action` and `explain_tiers`).
-- [`packages/viewer`](packages/viewer): Next.js trace viewer, Vercel Sandbox runner, Workflow SDK durable approvals, Chat SDK responder, Flags SDK controls, Queues SDK event ingestion, BotID protection, and UI SDK + Streamdown interface.
+- [`packages/viewer`](packages/viewer): Next.js trace viewer, Vercel Sandbox runner, token-protected Workflow SDK durable approvals, BotID protection, and UI SDK + Streamdown interface.
 - [`packages/drop`](packages/drop): static browser bundle for Vercel Drop.
-- [`examples/`](examples/): labeled example applications for `Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI`, and `xmcp`.
+- [`examples/`](examples/): labeled example applications for `SvelteKit`, `Nitro`, and `FastAPI`.
 - [`docs/adr/`](docs/adr/): Architecture Decision Records explaining key design boundaries.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): what is planned next, framed as red team, blue team, and core rules.
 - [`DEPENDENCIES.md`](DEPENDENCIES.md): every dependency, its version and license, and why it is here. Regenerate with `node scripts/gen-deps.mjs` after changing a `package.json`.

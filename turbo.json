@@ -10,8 +10,7 @@
         "!.next/cache/**",
         ".output/**",
         ".vercel/output/**",
-        ".svelte-kit/**",
-        ".xmcp/**"
+        ".svelte-kit/**"
       ]
     },
     "typecheck": {

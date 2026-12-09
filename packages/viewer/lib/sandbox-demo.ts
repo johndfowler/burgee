@@ -3,8 +3,7 @@ import { resolve } from "node:path";
 import { getVercelOidcToken } from "@vercel/functions/oidc";
 import { Sandbox, type NetworkPolicy } from "@vercel/sandbox";
 import { ExportedDecisionSchema, type ExportedDecisionEvent } from "@johndfowler/burgee";
-import { resolveViewerFlags } from "@/flags";
-import { appendDecisionEvent, publishDecisionEvent } from "./decision-queue";
+import { appendDecisionEvent } from "./decision-log";
 import { recordMetric, withViewerSpan } from "./metrics";
 import { SAMPLE_RECORDED_SPANS, type ViewerSpanRecord } from "./sample-spans";
 import { DEFAULT_TOKEN_PASS_MODEL, resolveTokenPassModel, type TokenPassModel } from "./token-pass-models";
@@ -73,6 +72,14 @@ async function loadBundledCli(): Promise<Buffer> {
   return await readFile(/*turbopackIgnore: true*/ new URL("../assets/burgee-cli.mjs", import.meta.url));
 }
 
+/* Fixed demo policy. There are no runtime switches: changing these needs a code change and a review.
+   The remote scorer stays off so the sandbox can reach only the AI Gateway. */
+export const VIEWER_POLICY = {
+  remoteScorer: false,
+  allowAlways: "downgrade",
+  sessionBudgetCap: 100,
+} as const;
+
 export type SandboxRunRequest = {
   mode?: "recorded" | "sandbox";
   model?: string;
@@ -82,11 +89,7 @@ export type SandboxRunRequest = {
 export type SandboxRunResult = {
   mode: "recorded" | "sandbox";
   model: TokenPassModel;
-  flags: {
-    remoteScorer: boolean;
-    allowAlwaysMode: string;
-    sessionBudgetCap: number;
-  };
+  policy: typeof VIEWER_POLICY;
   decisions: ViewerSpanRecord[];
   sandboxId?: string;
   cleanedUp: boolean;
@@ -236,7 +239,7 @@ function parseSpansToDecisions(rawSpans: string, sessionId: string): ViewerSpanR
 
 export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRunResult> {
   const model = resolveTokenPassModel(req.model);
-  const { remoteScorer, allowAlwaysMode, sessionBudgetCap } = await resolveViewerFlags();
+  const { remoteScorer, sessionBudgetCap } = VIEWER_POLICY;
 
   if (req.mode !== "sandbox") {
     for (const { id: _id, source: _source, ...event } of SAMPLE_RECORDED_SPANS) {
@@ -246,7 +249,7 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
     return {
       mode: "recorded",
       model,
-      flags: { remoteScorer, allowAlwaysMode, sessionBudgetCap },
+      policy: VIEWER_POLICY,
       decisions: SAMPLE_RECORDED_SPANS,
       cleanedUp: true,
       summary: "Replayed recorded fx 0.0.19 trace deterministically ($0.00 AI Gateway cost).",
@@ -262,6 +265,8 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
   return await withViewerSpan("burgee.viewer.sandbox.run", { "gen_ai.request.model": model }, async (span) => {
     const cliSource = await loadBundledCli();
     const sandbox = await Sandbox.create({
+      /* Throwaway VM: nothing is kept after the run. */
+      persistent: false,
       timeout: 180_000,
       resources: { vcpus: 2 },
       networkPolicy: buildSandboxSetupNetworkPolicy(),
@@ -331,14 +336,14 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
       const parsedOut = JSON.parse(stdout) as { rawSpans?: string };
       const decisions = parseSpansToDecisions(parsedOut.rawSpans ?? "", `sbx-${sandboxId.slice(-8)}`);
       for (const { id: _id, source: _source, ...event } of decisions) {
-        await publishDecisionEvent(event);
+        appendDecisionEvent(event, "sandbox-live");
       }
 
       recordMetric("burgee.sandbox.run", 1, { mode: "sandbox", model, decisions: String(decisions.length) });
       return {
         mode: "sandbox",
         model,
-        flags: { remoteScorer, allowAlwaysMode, sessionBudgetCap },
+        policy: VIEWER_POLICY,
         decisions,
         sandboxId,
         cleanedUp: true,

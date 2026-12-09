@@ -3,11 +3,8 @@ dist/
 .turbo/
 .next/
 .output/
-.nuxt/
 .svelte-kit/
 .nitro/
-.tanstack/
-.xmcp/
 .venv/
 __pycache__/
 *.pyc

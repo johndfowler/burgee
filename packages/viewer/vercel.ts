@@ -7,22 +7,8 @@ export const config: VercelConfig = {
     "app/api/sandbox/run/route.ts": {
       maxDuration: 300,
     },
-    "app/api/approvals/route.ts": {
-      maxDuration: 300,
-    },
     "app/api/explain/route.ts": {
       maxDuration: 60,
-    },
-    "app/api/queues/decisions/route.ts": {
-      maxDuration: 60,
-      experimentalTriggers: [
-        {
-          type: "queue/v2beta",
-          topic: "burgee-decisions",
-          maxDeliveries: 3,
-          retryAfterSeconds: 30,
-        },
-      ],
     },
   },
   headers: [

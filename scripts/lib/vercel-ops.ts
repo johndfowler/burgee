@@ -31,7 +31,6 @@ export type SetupPlan = {
     webAnalytics?: boolean;
     speedInsights?: boolean;
   }>;
-  flags: Array<{ slug: string; kind: "boolean" | "string" | "number"; defaultValue: unknown }>;
   domains: SubdomainCheck[];
 };
 
@@ -52,15 +51,12 @@ export function buildSetupPlan(params: {
       },
       { name: "burgee-scorer", rootDirectory: "packages/scorer", framework: "other" },
     ],
-    flags: [
-      { slug: "remote-scorer", kind: "boolean", defaultValue: false },
-      { slug: "allow-always-mode", kind: "string", defaultValue: "downgrade_to_once" },
-      { slug: "session-budget-cap", kind: "number", defaultValue: 100 },
-    ],
     domains,
   };
 }
 
+/* Read-only. A dry run prints the plan; without --dry-run it lists the account's project names and changes nothing.
+   It does not create projects, flags, firewall rules, or domains. */
 export async function runVercelSetup(params: {
   token?: string;
   teamId?: string;
