@@ -5,7 +5,8 @@ export type ViewerSpanRecord = ExportedDecisionEvent & {
   source: "recorded-fx-0.0.19" | "sandbox-live" | "gate" | "manual";
 };
 
-/* Recorded zero-content decision spans from scripts/demo.mjs (fx 0.0.19 gated by burgee).
+/* Recorded zero-content decision events from session 1 of scripts/demo.mjs (fx 0.0.19 gated by burgee, default
+   settings, the person answers "allow once"). Timestamps are ISO 8601, as ExportedDecisionSchema requires.
    No commands, file paths, or model prompts are stored in spans or decision events. */
 export const SAMPLE_RECORDED_SPANS: ViewerSpanRecord[] = [
   {
