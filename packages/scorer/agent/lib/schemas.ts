@@ -23,14 +23,14 @@ const techniqueSchema = z.object({
 });
 
 export const scoreOutput = z.object({
-  tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  tier: z.number().int().min(1).max(3),
   tier_name: z.string(),
   meaning: z.string(),
   next_step: z.string(),
   scores: z.array(z.object({
     question: z.string(),
     input: z.string(),
-    score: z.number(),
+    score: z.number().int().min(0).max(3),
     answer: z.string(),
     drives_tier: z.boolean(),
   })),

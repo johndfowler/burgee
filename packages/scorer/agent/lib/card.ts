@@ -2,8 +2,10 @@
 export const ORIGIN = "https://mcp.johndfowler.com";
 export const MCP_URL = `${ORIGIN}/mcp`;
 export const CARD_URL = `${MCP_URL}/server-card`;
-export const SERVER_NAME = "com.johndfowler/blast-radius-scorer";
+export const SERVER_NAME = "io.github.johndfowler/blast-radius-scorer";
 export const SERVER_VERSION = "1.2.0";
+/* serverInfo.name in initialize replies (the short name; SERVER_NAME is the MCP Registry name). */
+export const SERVER_INFO_NAME = "blast-radius-scorer";
 
 export const SERVER_CARD = {
   $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
