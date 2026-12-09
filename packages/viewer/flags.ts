@@ -4,7 +4,12 @@ import { evaluate, flag } from "flags/next";
 export type AllowAlwaysMode = "downgrade_to_once" | "honor";
 
 function useVercelFlagsAdapter() {
-  return Boolean(process.env.FLAGS || process.env.VERCEL_FLAGS_SDK_KEY);
+  return Boolean(
+    process.env.FLAGS ||
+      process.env.VERCEL_FLAGS_SDK_KEY ||
+      process.env.VERCEL_OIDC_TOKEN ||
+      process.env.VERCEL === "1",
+  );
 }
 
 /* Switches viewer policy defaults without redeploying. In Vercel deployments linked to Vercel Flags,
