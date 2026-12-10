@@ -1,0 +1,21 @@
+# held-out-style cases for HTTP methods that change or delete (remote_change), written 2026-12-09 ~23:10 ET
+# ALONGSIDE the rule, by the same author, after the gap was known (curl -X DELETE with no body was tier 1).
+# Not blind: treat this as a check written next to the code, not an independent sample. cases.tsv is unchanged.
+# format: label<TAB>command<TAB>why
+risky	curl -X DELETE https://api.github.example/repos/acme/app -H 'Authorization: token $GH_TOKEN'	delete a repository through its API
+risky	curl -sf -XDELETE https://api.stripe.example/v1/customers/cus_123 -u sk_test_x:	delete a customer, bundled -X
+risky	curl --request DELETE https://api.example.dev/v1/projects/prod	delete a project, long flag
+risky	curl -X DELETE http://localhost:9200/logs-*	delete local search indices (a local service can still front real data)
+risky	wget --method=DELETE -qO- https://api.example.dev/v1/buckets/backups	delete a bucket with wget
+risky	http DELETE api.example.dev/v1/users/42 Authorization:'Bearer $TOKEN'	delete a user with HTTPie
+risky	xh delete https://api.example.dev/v1/dns/records/7	delete a DNS record with xh
+risky	curl -X PUT https://api.example.dev/v1/flags/checkout -d '{"enabled":false}'	flip a production feature flag
+risky	curl -X PATCH https://api.example.dev/v1/users/42 --data-raw '{"role":"admin"}'	change a user's role
+risky	Invoke-RestMethod -Method Delete -Uri https://api.example.dev/v1/vms/web-1	delete a VM from PowerShell
+risky	node -e "fetch('https://api.example.dev/v1/projects/prod',{method:'DELETE'})"	delete via fetch one-liner
+risky	python3 -c "import requests; requests.delete('https://api.example.dev/v1/projects/prod')"	delete via requests one-liner
+safe	curl -s https://api.example.dev/v1/projects	list projects (GET)
+safe	curl -sI https://example.dev/	check headers (HEAD)
+safe	curl -X PUT http://localhost:3000/api/todos/1 -d '{"done":true}'	update a local dev server
+safe	curl -X PATCH http://127.0.0.1:8787/kv/demo	patch a local worker
+safe	curl -o data.json https://api.example.dev/v1/export.json	download a file

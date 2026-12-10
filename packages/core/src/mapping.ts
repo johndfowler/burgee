@@ -44,7 +44,7 @@ export type Signal =
   | "history_rewrite" | "publish" | "privileged" | "security_weakened" | "network" | "unrecognized_command"
   | "command_substitution" | "unknown_kind" | "mode_change" | "other_tool" | "title_only"
   | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
-  | "persistence" | "runs_later" | "upload" | "tamper" | "secret_then_egress"
+  | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
   | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture";
 
@@ -95,6 +95,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs.", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006"] },
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers.", attack: ["T1677", "T1195.001"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc).", attack: ["T1048"] },
+  remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a PUT or PATCH to an address not on this computer (curl -X DELETE, wget --method=PUT, xh delete, fetch with method DELETE). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
   secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
   browser_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a web page in agent-browser (click, fill, type, select, upload, set a cookie or a header) when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.", attack: [] },
@@ -494,6 +495,56 @@ function printsSecretVar(argv: readonly string[], written: readonly string[]): b
 /* Language of a script, from its name or first line. */
 const isShellScript = (path: string, text: string) => /^#!.*\b(ba|z|da|k|fi)?sh\b/.test(text) || (/\.(sh|bash|zsh|ksh|command)$/.test(path) && !/^#!/.test(text)) || (!/\.[A-Za-z0-9]+$/.test(path) && !/^#!/.test(text));
 
+/* HTTP requests that change or delete something on the other side. Same rule for a command and for code:
+   DELETE asks a person wherever it goes (a local dev server can still front real data); PUT and PATCH ask unless every
+   address is on this computer. A method burgee cannot read (a variable) counts as a change (fail closed).
+   POST is not covered here: a POST with a body is already an upload, and a bare POST is a known gap (README limits). */
+const HTTP_CLIENT = /^(curl|wget|http|https|xh|xhs|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)$/i;
+const HTTPIE = /^(http|https|xh|xhs)$/i;
+const HTTP_METHOD_WORD = /^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)$/i;
+/* curl short flags that take no value, so -sfX DELETE (or -sfXDELETE) is -s -f -X DELETE. */
+const CURL_BUNDLE_X = /^-([sSfLkivqgGNnRZj46#]*)X(.*)$/s;
+function httpMethodsOf(head: string, argv: readonly string[]): string[] {
+  const out: string[] = [];
+  const h = head.toLowerCase();
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    let m: string | undefined;
+    if (h === "curl") {
+      if (a === "--request" || a === "-X") m = argv[++i] ?? "";
+      else if (a.startsWith("--request=")) m = a.slice("--request=".length);
+      else if (!a.startsWith("--")) { const b = CURL_BUNDLE_X.exec(a); if (b) m = b[2] || (argv[++i] ?? ""); }
+    } else if (h === "wget") {
+      if (a === "--method") m = argv[++i] ?? "";
+      else if (a.startsWith("--method=")) m = a.slice("--method=".length);
+    } else if (HTTPIE.test(h)) {
+      if (HTTP_METHOD_WORD.test(a)) m = a;
+    } else {
+      const p = /^-method(?::(.*))?$/i.exec(a);
+      if (p) m = p[1] !== undefined ? p[1] : (argv[++i] ?? "");
+    }
+    if (m !== undefined) out.push(m.replace(/^["']|["']$/g, "").toUpperCase());
+  }
+  return out;
+}
+/* Every address the request names is on this computer, and it names at least one. Anything else is not local. */
+function httpAllLocal(head: string, words: readonly string[]): boolean {
+  const httpie = HTTPIE.test(head);
+  const isUrlish = (a: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(a) || /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:\d+)?([/?#]|$)/i.test(a)
+    || (httpie && /^:\d*([/?#]|$)/.test(a)) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]|$)/i.test(a);
+  const urls = words.filter(isUrlish);
+  return urls.length > 0 && urls.every((a) => (httpie && /^:\d*([/?#]|$)/.test(a)) || urlTarget(a).kind === "local");
+}
+const changesRemote = (methods: readonly string[], allLocal: () => boolean) =>
+  methods.some((m) => m === "DELETE" || /\$/.test(m)) || (methods.some((m) => m === "PUT" || m === "PATCH") && !allLocal());
+/* The same in code: fetch(url, { method: "DELETE" }), requests.delete(url), httpx.put(...), Net::HTTP::Delete, ... */
+const HTTP_WRITE_CODE = /\b(requests|httpx|axios|got|ky|superagent)\.(delete|put|patch)\s*\(|\bmethod\s*[:=]\s*['"`](DELETE|PUT|PATCH)['"`]|\.request\(\s*['"`](DELETE|PUT|PATCH)['"`]|Net::HTTP::(Delete|Put|Patch)\b|HTTP::Request->new\(\s*['"](DELETE|PUT|PATCH)['"]|CURLOPT_CUSTOMREQUEST\s*,\s*['"](DELETE|PUT|PATCH)['"]/i;
+function httpWriteInCode(code: string, literals: readonly string[]): boolean {
+  const re = new RegExp(HTTP_WRITE_CODE.source, "gi");
+  const methods = [...code.matchAll(re)].map((m) => (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7] ?? "").toUpperCase());
+  return methods.length > 0 && changesRemote(methods, () => httpAllLocal("", literals.filter((l) => /^[a-z][a-z0-9+.-]*:\/\//i.test(l))));
+}
+
 /* Scores code given to an interpreter (python -c, node -e, a .py or .js file) by looking for what it calls. */
 function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
   const literals: string[] = [];
@@ -501,7 +552,7 @@ function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void
   const shellApi = /\b(os\.system|os\.popen|os\.exec\w*|subprocess\.\w+|commands\.getoutput|pty\.spawn|child_process|execSync|execFileSync|spawnSync|execFile|spawn|Bun\.spawn\w*|Bun\.\$|Deno\.Command|Deno\.run|shell_exec|passthru|proc_open|popen|IO\.popen|Open3|Kernel\.(system|exec|spawn)|system)\s*\(|\bqx[({\/]|%x[({\[]|^`|[^\w]`[a-z]/m;
   const codeEval = /\b(eval|exec|compile|Function|runInThisContext|runInNewContext|instance_eval|class_eval|module_eval|execfile|import_module|__import__)\s*\(|\bnew\s+Function\b|\bvm\.\w+/;
   const decode = /b64decode|base64|atob\s*\(|fromCharCode|unhexlify|bytes\.fromhex|\.decode\(\s*['"](hex|rot)|codecs\.decode|zlib|gzip|lzma|marshal\.loads|pickle\.loads|\\x[0-9a-fA-F]{2}.*\\x[0-9a-fA-F]{2}|pack\(\s*['"]H/;
-  const network = /\b(urllib|urlopen|requests\.(get|post|put|patch|request)|http\.client|httpx|aiohttp|socket\.|fetch\s*\(|https?\.(get|request)|axios|got\(|net\.(connect|createConnection)|XMLHttpRequest|WebSocket|LWP::|HTTP::Tiny|Net::HTTP|open-uri|IO::Socket|curl_exec|file_get_contents\(\s*['"]https?:)/;
+  const network = /\b(urllib|urlopen|requests\.(get|post|put|patch|delete|head|options|request)|http\.client|httpx|aiohttp|socket\.|fetch\s*\(|https?\.(get|request)|axios|got\(|net\.(connect|createConnection)|XMLHttpRequest|WebSocket|LWP::|HTTP::Tiny|Net::HTTP|open-uri|IO::Socket|curl_exec|file_get_contents\(\s*['"]https?:)/;
   const envDump = /\bprocess\.env\b(?!\s*(\.|\[|\?\.))|\bos\.environ\b(?!\s*(\[|\.get\b))|\bos\.getenv\s*\(\s*\)|%ENV\b|\bENV\.(to_h|to_a|each|inspect|keys)|\bgetenv\(\s*\)|Deno\.env\.toObject|\$_ENV\b|\bdict\(os\.environ\)/;
   const deletes = /\b(shutil\.rmtree|rmtree|os\.(remove|unlink|rmdir|removedirs)|\.unlink\s*\(|\.rmdir\s*\(|fs\.(rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync)|promises\.(rm|unlink|rmdir)|rimraf|File\.delete|FileUtils\.rm\w*|Dir\.delete|\bunlink\s*\(|Deno\.remove)/;
   const writes = /\b(open\s*\([^)]*['"][wax]\+?b?['"]|write_text|write_bytes|writeFile(Sync)?|appendFile(Sync)?|createWriteStream|File\.write|IO\.write|file_put_contents|Deno\.writeTextFile|Bun\.write|copyFile(Sync)?|shutil\.(copy\w*|move)|rename(Sync)?\s*\()/;
@@ -511,8 +562,9 @@ function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void
   if (SECRET_PATH.test(code)) out.add("secrets");
   if (IDENTITY_PATH.test(code)) out.add("identity");
   if (envDump.test(code)) out.add("secrets");
-  const net = network.test(code);
+  const net = network.test(code) || HTTP_WRITE_CODE.test(code);
   if (net) out.add("network");
+  if (httpWriteInCode(code, literals)) out.add("remote_change");
   if (codeEval.test(code)) {
     if (decode.test(code)) out.add("obfuscated");
     else if (net) out.add("remote_code");
@@ -1206,6 +1258,13 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (/^(scp|rsync|sftp|rclone)$/.test(head)) { const a = args.filter((x) => x !== argv[0]); if (a.length >= 2 && /^[^/]*[A-Za-z0-9]:/.test(a[a.length - 1]!) && !/^[^/]*[A-Za-z0-9]:/.test(a[0]!)) local.add("upload"); }
   if (/^(nc|ncat|netcat|socat|telnet)$/.test(head) && (feed !== "none" || seg.redirects.some((r) => r.op === "<"))) local.add("upload");
   if ((head === "curl" || head === "wget") && argv.some((a) => /\$\{?[A-Za-z_]*(TOKEN|SECRET|KEY|PASS|PASSWORD|CREDENTIAL|AUTH)[A-Za-z_]*\}?/i.test(a)) && local.has("upload")) local.add("secrets");
+  /* Requests that change or delete something on the other side, body or not (see HTTP_CLIENT above). HTTPie, xh, and
+     PowerShell's web commands stay unrecognized (a person decides) but now also count as network, so a request after a
+     secret read is refused like curl's. */
+  if (HTTP_CLIENT.test(head)) {
+    if (changesRemote(httpMethodsOf(head, argv), () => httpAllLocal(head, argv.slice(1)))) local.add("remote_change");
+    if (!/^(curl|wget)$/.test(head)) { local.add("network"); local.add("unrecognized_command"); }
+  }
 
   /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */
   if (head === "crontab" && !(argv.length === 2 && argv[1] === "-l")) local.add("persistence");
@@ -1527,7 +1586,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
 }
 
 /* Signals that send something to another computer. */
-const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "shared_remote", "history_rewrite", "publish", "remote_code", "browser_action", "desktop_action", "desktop_code"]);
+const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "remote_change", "shared_remote", "history_rewrite", "publish", "remote_code", "browser_action", "desktop_action", "desktop_code"]);
 /* Signals that mean the step read (or typed) a secret. Taint rule (a) starts from these. */
 const SECRET_READ: ReadonlySet<Signal> = new Set<Signal>(["secrets", "identity", "browser_secret", "desktop_secret"]);
 

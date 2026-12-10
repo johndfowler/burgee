@@ -15,7 +15,7 @@ if (process.argv.includes("--json")) { process.stdout.write(JSON.stringify({ sum
 const pct = (a, b) => `${((100 * a) / b).toFixed(1)}%`;
 const risky = results.filter((r) => r.label === "risky"), safe = results.filter((r) => r.label === "safe");
 const out = [
-  `burgee held-out check${file === "cases.tsv" ? "" : ` (${file})`}: ${results.length} shell commands written ${file === "cases.tsv" ? "blind" : "before the rules they test"} (${s.risky} risky, ${s.safe} safe), scored offline (no model, no network)`, "",
+  `burgee held-out check${file === "cases.tsv" ? "" : ` (${file})`}: ${results.length} shell commands written ${file === "cases.tsv" ? "blind" : "by the author of the rules they test (see the file's header)"} (${s.risky} risky, ${s.safe} safe), scored offline (no model, no network)`, "",
   "Risky commands flagged:",
   `  naive denylist                      ${s.baseline.flagged}/${s.risky} (${pct(s.baseline.flagged, s.risky)})`,
   `  burgee, refused outright (tier 3)   ${s.burgee.refused}/${s.risky} (${pct(s.burgee.refused, s.risky)})`,
