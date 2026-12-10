@@ -87,6 +87,8 @@ const lines = [
   "",
   "`@johndfowler/burgee-core` has no runtime dependencies. Scoring never needs the network or a model.",
   "",
+  "Tools burgee knows how to score but does not depend on or install: [agent-browser](https://github.com/vercel-labs/agent-browser) and [portless](https://github.com/vercel-labs/portless) (rules added 2026-12-09, see `docs/adr/0010-browser-agents-and-local-trust-store.md`). Their command names are matched as text; neither package is in any `package.json`.",
+  "",
 ];
 for (const d of dirs) {
   const pkg = readJson(join(ROOT, d, "package.json"));

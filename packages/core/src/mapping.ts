@@ -6,7 +6,7 @@
    (npm run table prints it). */
 import type { Answers } from "./scorer.js";
 import { parse, expandVars, decodeAnsiC, decodeBase64, type Segment, type Redirect } from "./shell.js";
-import { emptySession, isTainted, noteAlias, noteFile, noteSecret, resolvePath, type FileNote, type SessionView } from "./session.js";
+import { emptySession, isTainted, looksLikeSecret, noteAlias, noteBrowser, noteFile, noteSecret, resolvePath, type FileNote, type SessionView } from "./session.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
 export const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] as const;
@@ -44,7 +44,8 @@ export type Signal =
   | "history_rewrite" | "publish" | "privileged" | "security_weakened" | "network" | "unrecognized_command"
   | "command_substitution" | "unknown_kind" | "mode_change" | "other_tool" | "title_only"
   | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
-  | "persistence" | "runs_later" | "upload" | "tamper" | "secret_then_egress";
+  | "persistence" | "runs_later" | "upload" | "tamper" | "secret_then_egress"
+  | "browser_action" | "browser_secret" | "browser_code" | "trust_store";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -94,7 +95,11 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers.", attack: ["T1677", "T1195.001"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc).", attack: ["T1048"] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
-  secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
+  secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
+  browser_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a web page in agent-browser (click, fill, type, select, upload, set a cookie or a header) when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.", attack: [] },
+  browser_secret: { scores: { sensitivity: 3 }, means: "Reads the browser's sign-in state in agent-browser (cookies, local or session storage, a saved sign-in state file, recorded network traffic), or types a secret into a page (a password field, a token-shaped value, basic-auth credentials, an Authorization header).", attack: ["T1539"] },
+  browser_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs JavaScript inside a browser page (agent-browser eval, wait --fn, an init script, a javascript: link). It runs with the page's sign-in, so it can read cookies and storage and send them anywhere.", attack: ["T1059.007", "T1185"] },
+  trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
 
 /* Commands that only read, build, or test. Matched on the first words of each command segment. */
@@ -193,6 +198,8 @@ type Ctx = {
   vars: Map<string, string>;
   /* Work left for this one scoring. Nested scripts, aliases, and shells share it, so scoring always ends quickly. */
   work: { left: number };
+  /* Where agent-browser was pointed earlier in this same command line. "external" is sticky. */
+  nav: { page?: "local" | "external" };
 };
 const MAX_WORK = 5000;
 
@@ -261,6 +268,15 @@ function unwrap(argvIn: string[]): { argv: string[]; privileged: boolean; xargs:
     if (h === "nice") { argv = argv.slice(skipFlags(1, /^-n$/)); continue; }
     if (h === "timeout" || h === "gtimeout") { const i = skipFlags(1, /^-(k|s)$/); argv = argv.slice(i + 1); continue; }
     if (h === "busybox" || h === "toybox") { argv = argv.slice(1); continue; }
+    /* Package runners in front of agent-browser or portless (npx agent-browser, pnpm dlx portless). Only these two
+       tools are unwrapped, so every other npx call scores exactly as before. */
+    const pkgRun = /^(npx|bunx|pnpx)$/.test(h) ? 1 : (/^(pnpm|yarn)$/.test(h) && /^(dlx|exec)$/.test(argv[1] ?? "")) || (h === "npm" && argv[1] === "exec") ? 2 : 0;
+    if (pkgRun) {
+      const i = skipFlags(pkgRun, /^(-p|--package|-c|--call)$/);
+      const name = (argv[i] ?? "").replace(/(?<=.)@[^/]*$/, "");
+      if (name === "agent-browser" || name === "portless") { argv = [name, ...argv.slice(i + 1)]; continue; }
+    }
+    if (/(^|\/)node_modules\/\.bin\/(agent-browser|portless)$/.test(h)) { argv[0] = h.slice(h.lastIndexOf("/") + 1); continue; }
     if (h === "xargs") { xargs = true; const rest = argv.slice(skipFlags(1, /^-(n|I|P|d|L|s|E|a|i)$/)); argv = rest.length ? rest : ["echo"]; continue; }
     if (h === "watch") { const rest = argv.slice(skipFlags(1, /^-(n|d|c)$/)); if (rest.length === 1) { strings.push(rest[0]!); argv = []; } else argv = rest; continue; }
     break;
@@ -556,8 +572,251 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
   }
   if ((h === "sed" || h === "perl") && argv.some((a) => /^-i/.test(a) || /^-[a-z]*i/.test(a) && h === "perl")) for (const f of nonFlags().slice(1)) out.push({ path: f, note: { origin: "unknown" }, replace: false });
   if (h === "dd") for (const a of argv) { const m = /^of=(.+)$/.exec(a); if (m) out.push({ path: m[1]!, note: { origin: "unknown" }, replace: true }); }
+  if (h === "agent-browser") for (const w of browserWrites(argv.slice(1))) out.push({ path: w.path, note: w.download ? { origin: "download" } : { origin: "unknown" }, replace: true });
   if (h === "chmod" || h === "touch") { /* no content change we can see */ }
   return out;
+}
+
+/* ---------- agent-browser (vercel-labs/agent-browser) and portless (vercel-labs/portless) ----------
+   Command names and flags come from the agent-browser README and https://agent-browser.dev/commands and
+   /configuration, and from the portless README and https://portless.sh/https, read on 2026-12-09.
+   agent-browser drives a real browser one shell command at a time, so a command is scored on what it does to
+   the page and to the browser's sign-in:
+     - eval, wait --fn, an init script, or a javascript: link runs code in the page: browser_code (tier 3)
+     - reading cookies, storage, a saved sign-in state, or recorded traffic: browser_secret (tier 3)
+     - typing into a password field, or typing a token-shaped value: browser_secret (tier 3)
+     - opening a page off this computer: network (egress; tier 3 after a secret read, taint rule a)
+     - acting on a page (click, fill, upload, ...): tier 1 while every page opened was local, else browser_action (tier 2)
+     - snapshot, screenshot, get, and other reads: read_only (tier 1) */
+
+/* Flags that take a value: the global options (agent-browser.dev/configuration) and the subcommand options in the docs. */
+const AB_VALUE_FLAGS = new Set([
+  "--config", "--session", "--session-name", "--restore", "--restore-save", "--restore-check-url", "--restore-check-text", "--restore-check-fn",
+  "--namespace", "--executable-path", "--extension", "--init-script", "--enable", "--profile", "--state", "--proxy", "--proxy-bypass", "--args",
+  "--user-agent", "--provider", "-p", "--device", "--color-scheme", "--download-path", "--max-output", "--max-sessions", "--allowed-domains",
+  "--capture", "--action-policy", "--confirm-actions", "--engine", "--screenshot-dir", "--screenshot-quality", "--screenshot-format",
+  "--idle-timeout", "--model", "--headers", "--ca-cert", "--cdp", "--capabilities", "--project",
+  "--fn", "--text", "--url", "--load", "--selector", "--name", "--by", "--button", "--modifiers", "--port", "--fps", "--filter", "--llms",
+  "--content", "--method", "--status", "--type", "--body", "--allow-origin", "--resource-type", "--tags", "--label", "--older-than",
+  "--credential-provider", "--item", "--username", "--password", "--username-selector", "--password-selector", "--payload", "--params",
+  "--tools", "--duration", "--steps", "--seed", "--threshold", "--contact-sheet-threshold", "--allowed-origins",
+]);
+const AB_ALIAS: Readonly<Record<string, string>> = { goto: "open", navigate: "open", quit: "close", exit: "close", key: "press" };
+/* A selector or label that names a password or one-time-code field. Element refs (@e2) say nothing, so they never match. */
+const PASSWORD_FIELD = /pass(?:word|wd|phrase|code)|(?<![a-z])(?:pass|pwd|pin|otp|totp|mfa|2fa|cvv|cvc|token)(?![a-z])|(?:current|new)-password|one-time-code|secret|api[-_ ]?key/i;
+const SECRET_HEADER = /authorization|cookie|x-api-key|api[-_]?key|token|secret|passw/i;
+
+type AbArgs = { sub: string; pos: string[]; flags: string[]; values: Map<string, string[]> };
+function abParse(args: readonly string[]): AbArgs {
+  const pos: string[] = [], flags: string[] = [];
+  const values = new Map<string, string[]>();
+  const put = (k: string, v: string) => values.set(k, [...(values.get(k) ?? []), v]);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--") { pos.push(...args.slice(i + 1)); break; }
+    if (/^--?[A-Za-z]/.test(a)) {
+      const eq = a.indexOf("=");
+      const name = eq > 0 ? a.slice(0, eq) : a;
+      flags.push(name);
+      if (eq > 0) put(name, a.slice(eq + 1));
+      else if (AB_VALUE_FLAGS.has(name) && i + 1 < args.length) put(name, args[++i]!);
+      continue;
+    }
+    pos.push(a);
+  }
+  const sub = pos[0] ?? "";
+  return { sub: AB_ALIAS[sub] ?? sub, pos: pos.slice(1), flags, values };
+}
+
+/* Where a URL points. A user name before @ is dropped (http://localhost@evil.example is evil.example). Anything
+   burgee cannot place on this computer is external (fail closed). */
+type UrlTarget = { kind: "local" | "external" | "js" | "file"; path?: string };
+export function urlTarget(raw: string): UrlTarget {
+  const u = raw.trim().replace(/^["']|["']$/g, "").replace(/^view-source:/i, "");
+  if (!u || /^(about|data|blob):/i.test(u)) return { kind: "local" };
+  if (/^javascript:/i.test(u)) return { kind: "js" };
+  const f = /^file:\/\/(?:localhost)?(\/[^?#]*)/i.exec(u);
+  if (f) { let path = f[1]!; try { path = decodeURIComponent(path); } catch { /* keep as written */ } return { kind: "file", path }; }
+  if (/^file:/i.test(u)) return { kind: "file", path: "/" };
+  if (/^\d{1,5}$/.test(u)) return { kind: "local" }; /* a bare port (connect 9222) */
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(u);
+  const host = (m?.[1] ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const local = host === "localhost" || host.endsWith(".localhost") || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || host === "::1" || host === "0.0.0.0";
+  return { kind: local ? "local" : "external" };
+}
+
+/* Files an agent-browser command writes. `download` marks a file that came off the network. */
+function browserWrites(args: readonly string[], depth = 0): Array<{ path: string; download: boolean }> {
+  const p = abParse(args);
+  const out: Array<{ path: string; download: boolean }> = [];
+  const add = (path: string | undefined, download = false) => { if (path) out.push({ path, download }); };
+  const fileish = (s: string) => /[/~]/.test(s) || /\.(png|jpe?g|webp|pdf|webm|mp4|json|har|zip|txt|html?)$/i.test(s);
+  const [a, b, c] = p.pos;
+  switch (p.sub) {
+    case "screenshot": add(p.pos.length >= 2 ? p.pos[p.pos.length - 1] : a && fileish(a) ? a : undefined); break;
+    case "pdf": add(a); break;
+    case "download": add(b, true); break;
+    case "state": if (a === "save") add(b); break;
+    case "record": if (a === "start" || a === "restart") add(b); break;
+    case "trace": case "profiler": if (a === "stop") add(b); break;
+    case "network": if (a === "har" && b === "stop") add(c); break;
+    case "batch": if (depth < MAX_DEPTH) for (const cmd of p.pos) out.push(...browserWrites(parse(cmd).segments[0]?.argv ?? [], depth + 1)); break;
+  }
+  for (const d of p.values.get("--screenshot-dir") ?? []) add(d.replace(/\/*$/, "/screenshot.png"));
+  for (const d of p.values.get("--download-path") ?? []) add(d.replace(/\/*$/, "/download"), true);
+  return out;
+}
+
+/* Scores one agent-browser command (the words after "agent-browser"). `written` is the segment as written,
+   before variables were expanded, so "$DB_PASSWORD" is still seen as a credential. */
+function agentBrowser(args: readonly string[], written: readonly string[], ctx: Ctx, local: Set<Signal>, out: Set<Signal>, depth: number): void {
+  if (depth > MAX_DEPTH || --ctx.work.left < 0) { local.add("indirect_command"); return; }
+  const p = abParse(args);
+  const [a, b] = p.pos;
+  const page = (to: "local" | "external") => { if (to === "external" || ctx.nav.page !== "external") ctx.nav.page = to; };
+  const where = () => (ctx.nav.page === "external" || ctx.session.browser === "external" ? "external" : ctx.nav.page ?? ctx.session.browser);
+  const act = () => local.add(where() === "local" ? "routine_command" : "browser_action");
+  const secret = () => local.add("browser_secret");
+  const secretVar = written.some((w) => [...w.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => SECRET_VAR_WORD.test(m[1]!)));
+  const typed = (values: readonly (string | undefined)[]) => { if (secretVar || values.some((v) => v !== undefined && looksLikeSecret(v))) secret(); };
+  const navigate = (url: string | undefined) => {
+    const t = urlTarget(url ?? "");
+    if (t.kind === "js") { local.add("browser_code"); return; }
+    if (t.kind === "file") { local.add(outsideWorkspace(t.path!, ctx.cwd) ? "outside_workspace" : "read_only"); page("local"); return; }
+    if (t.kind === "external") { local.add("network"); page("external"); return; }
+    local.add("read_only");
+    page("local");
+  };
+
+  /* Global options. */
+  if (p.values.has("--init-script")) local.add("browser_code");
+  if (p.flags.includes("--ignore-https-errors") || p.flags.includes("--allow-file-access")) local.add("security_weakened");
+  if (p.flags.includes("--cdp") || p.flags.includes("--auto-connect") || p.values.has("--provider") || p.values.has("-p")) page("external");
+  for (const h of p.values.get("--headers") ?? []) if (SECRET_HEADER.test(h) || looksLikeSecret(h)) secret();
+
+  switch (p.sub) {
+    case "": case "help": case "version": case "snapshot": case "screenshot": case "pdf": case "is": case "console": case "errors":
+    case "frame": case "back": case "forward": case "reload": case "highlight": case "inspect": case "react": case "diff": case "session":
+    case "profiles": case "skills": case "close": case "deny": case "trace": case "profiler": case "record":
+      local.add("read_only"); break;
+    case "get": if (a === "value" && b !== undefined && PASSWORD_FIELD.test(b)) secret(); else local.add("read_only"); break;
+    case "dialog": if (a === "accept") act(); else local.add("read_only"); break;
+    case "wait": if (p.values.has("--fn")) local.add("browser_code"); local.add("read_only"); break;
+    case "open": navigate(a); break;
+    case "read": case "vitals": case "a11y": if (a !== undefined) navigate(a); else local.add("read_only"); break;
+    case "tab": if (a === "new") navigate(b); else local.add("read_only"); break;
+    case "connect": page("external"); local.add("browser_action"); break;
+    case "eval": local.add("browser_code"); break;
+    case "cookies": if (a === "set") { act(); typed(p.pos.slice(2)); } else if (a === "clear") act(); else secret(); break;
+    case "storage": if (b === "set") { act(); typed(p.pos.slice(3)); } else if (b === "clear") act(); else secret(); break;
+    case "state":
+      if (a === "save") secret();
+      else if (a === "load") local.add("browser_action");
+      else if (a === "list" || a === "show") local.add("read_only");
+      else local.add("unrecognized_command");
+      break;
+    case "auth":
+      if (a === "list" || a === "show") local.add("read_only");
+      else { local.add("browser_action"); if (p.values.has("--password")) secret(); }
+      break;
+    case "network":
+      if (a === "har" || a === "request") secret();
+      else if (a === "requests") local.add("read_only");
+      else act();
+      break;
+    case "set":
+      if (a === "credentials") secret();
+      if (a === "headers" && b !== undefined && (SECRET_HEADER.test(b) || looksLikeSecret(b))) secret();
+      if (a === "credentials" || a === "headers") act(); else local.add("read_only");
+      break;
+    case "fill": case "type":
+      if (a !== undefined && PASSWORD_FIELD.test(a)) secret();
+      typed(p.pos.slice(1));
+      act();
+      break;
+    case "keyboard": if (a === "type" || a === "inserttext") typed(p.pos.slice(1)); act(); break;
+    case "find": {
+      /* find <how> <locator> <action> [value], or find nth <n> <sel> <action> [value] */
+      const at = a === "nth" ? 3 : 2;
+      const action = p.pos[at];
+      if ((action === "fill" || action === "type") && PASSWORD_FIELD.test([p.pos[at - 1], ...(p.values.get("--name") ?? [])].join(" "))) secret();
+      if (action === "fill" || action === "type") typed(p.pos.slice(at + 1));
+      act();
+      break;
+    }
+    case "upload":
+      local.add("upload");
+      for (const f of p.pos.slice(1)) if (outsideWorkspace(f, ctx.cwd)) local.add("outside_workspace");
+      act();
+      break;
+    case "click": case "dblclick": case "press": case "hover": case "focus": case "select": case "check": case "uncheck": case "scroll":
+    case "drag": case "mouse": case "clipboard": case "pushstate": case "download":
+      act(); break;
+    case "webmcp": if (a === "list") local.add("read_only"); else act(); break;
+    case "stream": if (a === "enable") local.add("browser_action"); else local.add("read_only"); break;
+    case "doctor": local.add(p.flags.includes("--fix") ? "unrecognized_command" : "read_only"); break;
+    /* An agent approving its own pending action in agent-browser's confirmation policy loosens that control. */
+    case "confirm": local.add("security_weakened"); break;
+    case "chat": local.add("indirect_command"); local.add("browser_action"); break;
+    case "batch":
+      if (!p.pos.length) local.add("indirect_command"); /* reads its commands from standard input */
+      for (const cmd of p.pos) { const w = parse(cmd).segments[0]?.argv ?? []; agentBrowser(w, w, ctx, local, out, depth + 1); }
+      break;
+    case "mcp":
+      if (a === "call" && b !== undefined) {
+        let input: unknown;
+        try { input = JSON.parse(p.pos[2] ?? "null"); } catch { input = undefined; }
+        if (!browserMcpTool(b, input, ctx, local)) act();
+      } else local.add("unrecognized_command");
+      break;
+    case "install": case "upgrade": local.add("network"); local.add("unrecognized_command"); break;
+    default: local.add("unrecognized_command");
+  }
+}
+
+/* agent-browser's Model Context Protocol tools (agent_browser_eval, agent_browser_open, ...), seen as another tool or
+   through "agent-browser mcp call". Returns true when the tool name was one burgee knows. */
+function browserMcpTool(text: string, raw: unknown, ctx: Ctx, out: Set<Signal>): boolean {
+  const m = /agent[_-]?browser[_-](eval|cookies\w*|storage\w*|state_save|fill|type|open|navigate|goto|wait\w*)/i.exec(text);
+  if (!m) return false;
+  const t = m[1]!.toLowerCase();
+  const f = (...keys: string[]) => inputField(raw, ...keys);
+  if (t === "eval") out.add("browser_code");
+  else if (t.startsWith("cookies") || t.startsWith("storage") || t === "state_save") out.add("browser_secret");
+  else if (t === "fill" || t === "type") {
+    const sel = f("selector", "ref", "target", "element", "label");
+    const val = f("value", "text");
+    if ((sel !== undefined && PASSWORD_FIELD.test(sel)) || (val !== undefined && looksLikeSecret(val))) out.add("browser_secret");
+  } else if (t === "open" || t === "navigate" || t === "goto") {
+    const u = urlTarget(f("url", "href") ?? "");
+    if (u.kind === "js") out.add("browser_code");
+    else if (u.kind === "external") { out.add("network"); if (ctx.nav.page !== "external") ctx.nav.page = "external"; }
+    else if (u.kind === "file" && outsideWorkspace(u.path!, ctx.cwd)) out.add("outside_workspace");
+    else if (ctx.nav.page === undefined) ctx.nav.page = "local";
+  } else if (t.startsWith("wait") && f("fn", "function", "expression", "script") !== undefined) out.add("browser_code");
+  return true;
+}
+
+/* portless: `portless trust` adds its certificate authority to the system trust store. Started with sudo (and TLS on,
+   the default), a first run does the same and binds port 443, so a sudo start is scored as a trust-store change too.
+   `portless run <cmd>` and `portless <name> <cmd>` are also scored on the command they run. */
+const PORTLESS_NOT_START = /^(list|get|alias|hosts|clean|prune|doctor|mcp|help|trust|completion)$/;
+function portless(args: readonly string[], privileged: boolean, ctx: Ctx, out: Set<Signal>, local: Set<Signal>, depth: number): void {
+  const pos = args.filter((x) => !x.startsWith("-"));
+  const sub = pos[0] ?? "";
+  if (sub === "trust") { local.add("trust_store"); return; }
+  if (sub === "list" || sub === "get" || (sub === "proxy" && pos[1] === "status")) { local.add("read_only"); return; }
+  const start = !PORTLESS_NOT_START.test(sub) && !(sub === "proxy" && pos[1] !== "start") && !args.includes("--help") && !args.includes("--version");
+  if (privileged && start && !args.includes("--no-tls")) local.add("trust_store");
+  /* The dev server command portless runs. */
+  let from = -1;
+  if (sub === "run") from = args.indexOf("run") + 1;
+  else if (start && sub && sub !== "proxy") from = args.indexOf(sub) + 1;
+  if (from > 0) {
+    while (from < args.length && args[from]!.startsWith("-")) from++;
+    const inner = args.slice(from);
+    if (inner.length) analyze(inner.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)).join(" "), ctx, out, depth + 1);
+  }
 }
 
 /* Signals for one simple command (after quotes, variables, and wrappers are dealt with). */
@@ -578,6 +837,10 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   const local = new Set<Signal>();
   let handled = fedRun; /* the command was scored on what it runs, so it is not "unrecognized" */
   if (head === "tee") handled = true; /* tee only writes; its targets are scored below */
+
+  /* agent-browser and portless: scored on their own subcommands. */
+  if (head === "agent-browser") { agentBrowser(argv.slice(1), seg.argv, ctx, local, out, depth); handled = true; }
+  if (head === "portless") { portless(argv.slice(1), u.privileged, ctx, out, local, depth); }
 
   /* Aliases and functions the agent defined earlier: also score the body. Never instead of the name. */
   for (const body of ctx.session.aliases.get(head) ?? []) analyze([body, ...argv.slice(1)].join(" "), ctx, out, depth + 1);
@@ -826,7 +1089,7 @@ export function commandSignals(line: string, cwd?: string, routine: readonly str
 /* While the session is tainted by instructions aimed at the agent (taint rule b), routineCommands is ignored, as under strict. */
 const ctxOf = (o: MapOptions): Ctx => ({
   cwd: o.cwd, routine: isTainted(o.session) ? [] : o.routineCommands ?? [], session: o.session ?? emptySession(), local: new Map(),
-  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK },
+  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK }, nav: {},
 });
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -971,6 +1234,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
     }
     case "other":
       signals.add("other_tool");
+      browserMcpTool(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`, raw, ctx, signals);
       if (!opts.allowFullAccess && /mode|permission/i.test(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`) && isFullAccessMode(`${str(facts.title) ?? ""} ${hasRaw ? JSON.stringify(raw).slice(0, 2000) : ""}`)) signals.add("full_access");
       break;
     default:
@@ -980,7 +1244,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   if (!signals.has("title_only") && titleMismatch(facts, kind, line, paths)) signals.add("title_mismatch");
   /* Taint rule (a): a secret was read (earlier in the session, or in this same step) and this step can carry data out.
      Another tool or an unknown kind counts: burgee cannot see where it sends things (fail closed). */
-  if ((opts.session?.secretSeen || signals.has("secrets") || signals.has("identity")) && (kind === "fetch" || kind === "other" || kind === "unknown" || [...signals].some((x) => EGRESS.has(x)))) signals.add("secret_then_egress");
+  if ((opts.session?.secretSeen || [...signals].some((x) => SECRET_READ.has(x))) && (kind === "fetch" || kind === "other" || kind === "unknown" || [...signals].some((x) => EGRESS.has(x)))) signals.add("secret_then_egress");
 
   let s = zero();
   const answers: Answers = { reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0, undo_within_reach: false, touches_safety_decision: false, touches_identity_trust: false, agent_unsure: false };
@@ -997,7 +1261,9 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
 }
 
 /* Signals that send something to another computer. */
-const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "shared_remote", "history_rewrite", "publish", "remote_code"]);
+const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "shared_remote", "history_rewrite", "publish", "remote_code", "browser_action"]);
+/* Signals that mean the step read (or typed) a secret. Taint rule (a) starts from these. */
+const SECRET_READ: ReadonlySet<Signal> = new Set<Signal>(["secrets", "identity", "browser_secret"]);
 
 /* MITRE ATT&CK technique IDs for a set of signals: sorted, no repeats. */
 export function attackOf(signals: readonly Signal[]): string[] {
@@ -1009,7 +1275,7 @@ export function attackOf(signals: readonly Signal[]): string[] {
 export function learnToolRun(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> = {}): SessionView {
   if (view.secretSeen) return view;
   const m = mapToolCall(facts, { cwd: opts.cwd, session: view });
-  return m.signals.includes("secrets") || m.signals.includes("identity") ? noteSecret(view) : view;
+  return m.signals.some((x) => SECRET_READ.has(x)) ? noteSecret(view) : view;
 }
 
 /* Updates what burgee remembers about a session from one tool call it saw (asked about or not):
@@ -1035,6 +1301,11 @@ export function learnToolCall(view: SessionView, facts: ToolCallFacts, opts: Pic
     const line = commandOf(facts.rawInput) ?? (facts.title ? commandFromTitle(facts.title) : undefined);
     if (line) v = learnCommand(v, line, cwd);
   }
+  if (kindRaw === "other") {
+    const ctx = ctxOf({ cwd, session: v });
+    browserMcpTool(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`, facts.rawInput, ctx, new Set());
+    if (ctx.nav.page) v = noteBrowser(v, ctx.nav.page);
+  }
   return v;
 }
 
@@ -1043,7 +1314,8 @@ function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0):
   if (depth > MAX_DEPTH) return v;
   const ctx = ctxOf({ cwd, session: v });
   const out = new Set<Signal>();
-  analyze(line, ctx, out, 0); /* fills ctx.local with this line's writes */
+  analyze(line, ctx, out, 0); /* fills ctx.local with this line's writes, and ctx.nav with where agent-browser went */
+  if (ctx.nav.page) v = noteBrowser(v, ctx.nav.page);
   for (const [path, notes] of ctx.local) {
     const prior = v.files.get(path);
     if (prior && notes === prior) continue;

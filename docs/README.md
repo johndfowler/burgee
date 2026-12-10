@@ -28,3 +28,4 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0007](adr/0007-vercel-platform-showcase.md) | Extend burgee across the Vercel platform without weakening the deterministic gate (with a later update on what was cut). |
 | [0008](adr/0008-policy-dial-presets-and-scopes.md) | A policy dial: presets, and declared scopes that can move tier 2 to tier 1 but never move tier 3. |
 | [0009](adr/0009-attack-ids-session-taint-and-drill.md) | MITRE ATT&CK technique IDs, session taint, and the attack-chain drill. |
+| [0010](adr/0010-browser-agents-and-local-trust-store.md) | Scoring agent-browser and portless commands inside the existing mapping, taint, and drill. |

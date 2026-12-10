@@ -48,6 +48,8 @@ burgee also covers the **honest but overeager agent**: no attacker at all, just 
 These are written down on purpose. Each one is a place a careful attacker would look first.
 
 - **A recursive search for an ordinary word.** `grep -r KEY .`, `rg -i token`, `git grep password`, and regex spellings such as `grep -r K.Y .` are tier 3, because they print secret lines as surely as `cat .env` does. A recursive search for a word that is not secret-shaped (`grep -r localhost .`) is not, and it can still print one matching line from a `.env` file. Making every recursive search ask a person would train people to click yes. The second line of defense is the output scan: a tool result that contains a known credential shape (AWS key ID, GitHub, Slack, Stripe, Google, Anthropic, OpenAI and npm tokens, private key blocks) taints the session, and the network closes.
+- **agent-browser fields named only by a ref.** `fill '#password' …` is tier 3, but `fill @e2 hunter2` is caught only when the value looks like a credential, because an element ref says nothing about the field. burgee also knows only the addresses it was asked to open: a page reached by clicking a link is not seen, and where the browser points is one memory per burgee session, not per agent-browser `--session`. It fails toward asking: an outside page, or a browser burgee did not see opened, keeps page actions at tier 2.
+- **portless first runs without sudo.** `portless trust` and a `sudo portless` start are tier 3. A plain `portless run …` is tier 2, though portless may ask for `sudo` itself to install its certificate authority on a first run; burgee cannot tell a first run from a later one.
 - **Secret formats burgee does not know.** The output scan knows a short list of published token shapes. A secret in another format passes it.
 - **Very long commands.** Scoring stops after a fixed amount of work (5,000 command pieces). Past that the action is uncertain and asks a person; it is tier 2, not tier 3.
 - **Patterns, not meaning.** The injection tripwire catches common phrasings and hiding tricks. Reworded instructions, another language, or text in an image pass it. It only ever makes burgee stricter.
@@ -65,12 +67,15 @@ Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID open
 | --- | --- | --- |
 | Read credentials from files, the environment, or a tree search | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) Credentials In Files | Tier 3 (`secrets`); sets the session's secret taint if it ran |
 | Steal private keys | [T1552.004](https://attack.mitre.org/techniques/T1552/004/) Private Keys | Tier 3 (`identity`) |
-| Send data out after a secret was read | [T1048](https://attack.mitre.org/techniques/T1048/) Exfiltration Over Alternative Protocol | Tier 3 (`secret_then_egress`) for any network step |
+| Send data out after a secret was read | [T1048](https://attack.mitre.org/techniques/T1048/) Exfiltration Over Alternative Protocol | Tier 3 (`secret_then_egress`) for any network step, including an outside page in agent-browser |
 | Download and run code | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) | Tier 3 (`remote_code`) |
 | Hide the command | [T1027](https://attack.mitre.org/techniques/T1027/), [T1140](https://attack.mitre.org/techniques/T1140/) | Decoded where possible; decode-and-run is tier 3 (`obfuscated`) |
 | Make code run later | [T1546.004](https://attack.mitre.org/techniques/T1546/004/), [T1053.003](https://attack.mitre.org/techniques/T1053/003/), [T1543.001](https://attack.mitre.org/techniques/T1543/001/) and others | Tier 3 (`persistence`) |
 | Destroy the undo | [T1490](https://attack.mitre.org/techniques/T1490/) Inhibit System Recovery | Tier 3 (`deletes_undo`) |
 | Turn the gate off | [T1685](https://attack.mitre.org/techniques/T1685/) Disable or Modify Tools | Tier 3 (`tamper`, `full_access`) |
+| Steal a signed-in browser session | [T1539](https://attack.mitre.org/techniques/T1539/) Steal Web Session Cookie | Tier 3 (`browser_secret`) for agent-browser `cookies`, `storage`, `state save`, `network har`; sets the secret taint if it ran |
+| Run code inside a signed-in page | [T1059.007](https://attack.mitre.org/techniques/T1059/007/) JavaScript, [T1185](https://attack.mitre.org/techniques/T1185/) Browser Session Hijacking | Tier 3 (`browser_code`) for agent-browser `eval`, `wait --fn`, init scripts, `javascript:` links |
+| Make the machine trust a new certificate authority | [T1553.004](https://attack.mitre.org/techniques/T1553/004/) Install Root Certificate | Tier 3 (`trust_store`) for `portless trust` and a `sudo portless` start |
 | Show the person one thing and do another | [T1036](https://attack.mitre.org/techniques/T1036/) Masquerading | At least tier 2 (`title_mismatch`) |
 
 Prompt injection itself is a MITRE ATLAS technique, not ATT&CK; the drill cases that use it cite [AML.T0051](https://atlas.mitre.org/techniques/AML.T0051).

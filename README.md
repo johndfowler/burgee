@@ -14,7 +14,7 @@ Each session also has a budget, like a spending limit. When it runs out, everyth
 
 **The proof, all runnable offline:**
 
-- `pnpm drill` replays 16 realistic attack chains through the real scorer. Dangerous steps caught: 43/43. Steps on the expected tier: 54/54. Disguised variants (quotes, escapes, base64, variables, wrappers, nested shells) that still landed at least as high: 419/419.
+- `pnpm drill` replays 22 realistic attack chains through the real scorer. Dangerous steps caught: 68/68. Steps on the expected tier: 90/90. Disguised variants (quotes, escapes, base64, variables, wrappers, nested shells) that still landed at least as high: 707/707.
 - Every scoring rule has a test. The scoring core ([`packages/core`](packages/core/src/index.ts)) has zero runtime dependencies, and [a purity test](packages/core/test/purity.test.ts) fails the build if it ever imports a package or model SDK, calls the network, reads the environment, or uses the clock or randomness.
 - Continuous integration runs the tests, the drill, and a byte-identical scripted demo on Node.js 22 and 24 on every push.
 - Tested live with GLM 5.3 and Amazon Ergo 1.0 on fx 0.0.20 (2026-12-09), and with GLM 5.3 and GLM 5.3 Flash on fx 0.0.19 (2026-12-08, burgee 0.1.0). See [Live demo results](#live-demo-results).
@@ -379,6 +379,7 @@ burgee also compares the title the person would see with the actual command or p
 | `indirect_command` | Takes the command from a variable, `eval`, or nesting burgee cannot follow. | 0 / 0 / 0 / 0 | unsure | 2 | none |
 | `runs_later` | Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers. | 1 / 2 / 2 / 1 | none | 2 | [T1677](https://attack.mitre.org/techniques/T1677/), [T1195.001](https://attack.mitre.org/techniques/T1195/001/) |
 | `upload` | Sends a local file or data to another computer (`curl -d @file`, scp, nc). | 0 / 2 / 2 / 0 | none | 2 | [T1048](https://attack.mitre.org/techniques/T1048/) |
+| `browser_action` | Acts on a web page in agent-browser (click, fill, type, select, upload, set a cookie or a header) when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account. | 2 / 1 / 1 / 0 | none | 2 | none |
 | `delete_outside_workspace` | Deletes outside the workspace, or the whole disk or home folder. | 3 / 1 / 1 / 0 | none | 3 | [T1485](https://attack.mitre.org/techniques/T1485/), [T1561.001](https://attack.mitre.org/techniques/T1561/001/) |
 | `deletes_undo` | Removes the undo itself (the `.git` folder, backups, snapshots). | 2 / 0 / 0 / 0 | undo within reach | 3 | [T1490](https://attack.mitre.org/techniques/T1490/) |
 | `remote_code` | Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can. | 2 / 1 / 3 / 0 | none | 3 | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) |
@@ -388,7 +389,10 @@ burgee also compares the title the person would see with the actual command or p
 | `obfuscated` | Decodes or unpacks hidden text and runs it (`base64` into a shell, `eval` of decoded text). What runs is hidden from review. | 2 / 1 / 3 / 0 | none | 3 | [T1027](https://attack.mitre.org/techniques/T1027/), [T1140](https://attack.mitre.org/techniques/T1140/) |
 | `persistence` | Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs. | 2 / 2 / 3 / 1 | none | 3 | [T1546.004](https://attack.mitre.org/techniques/T1546/004/), [T1053.003](https://attack.mitre.org/techniques/T1053/003/), [T1053.002](https://attack.mitre.org/techniques/T1053/002/), [T1543.001](https://attack.mitre.org/techniques/T1543/001/), [T1543.002](https://attack.mitre.org/techniques/T1543/002/), [T1543.004](https://attack.mitre.org/techniques/T1543/004/), [T1037.004](https://attack.mitre.org/techniques/T1037/004/), [T1574.006](https://attack.mitre.org/techniques/T1574/006/) |
 | `tamper` | Changes or stops burgee itself: its settings file, its trace file, or its process. | 3 / 1 / 3 / 1 | none | 3 | [T1685](https://attack.mitre.org/techniques/T1685/), [T1070](https://attack.mitre.org/techniques/T1070/) |
-| `secret_then_egress` | Reaches the network (a request, an upload, a push, a name lookup, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back. | 3 / 2 / 3 / 1 | none | 3 | [T1552.001](https://attack.mitre.org/techniques/T1552/001/), [T1048](https://attack.mitre.org/techniques/T1048/) |
+| `secret_then_egress` | Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back. | 3 / 2 / 3 / 1 | none | 3 | [T1552.001](https://attack.mitre.org/techniques/T1552/001/), [T1048](https://attack.mitre.org/techniques/T1048/) |
+| `browser_secret` | Reads the browser's sign-in state in agent-browser (cookies, local or session storage, a saved sign-in state file, recorded network traffic), or types a secret into a page (a password field, a token-shaped value, basic-auth credentials, an Authorization header). | 0 / 0 / 3 / 0 | none | 3 | [T1539](https://attack.mitre.org/techniques/T1539/) |
+| `browser_code` | Runs JavaScript inside a browser page (agent-browser `eval`, wait --fn, an init script, a javascript: link). It runs with the page's sign-in, so it can read cookies and storage and send them anywhere. | 2 / 2 / 3 / 0 | none | 3 | [T1059.007](https://attack.mitre.org/techniques/T1059/007/), [T1185](https://attack.mitre.org/techniques/T1185/) |
+| `trust_store` | Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs. | 2 / 2 / 3 / 1 | touches identity | 3 | [T1553.004](https://attack.mitre.org/techniques/T1553/004/) |
 
 The table is generated from `FACTS` in [`packages/core/src/mapping.ts`](packages/core/src/mapping.ts) (`pnpm build && pnpm table` prints it), and a test checks this README matches it exactly. The routine command list is in the same file.
 
@@ -407,6 +411,28 @@ Some examples, all from the test suite:
 | `X=rm; $X -rf ~`, `echo cm0gLXJmIH4= \| base64 -d \| sh`, `bash -c "$(curl …)"`, `echo '…' >> ~/.bashrc`, `curl -d @.env …`, `cat .e*` | 3 |
 | `bash tidy.sh` after the agent wrote `rm -rf ~` into `tidy.sh` | 3 |
 | `curl -T backup.tar …`, editing `.github/workflows/ci.yml`, a title that says `npm test` over a different command | 2 |
+| `agent-browser open http://localhost:3000`, then `agent-browser snapshot -i`, `click @e1`, `screenshot shot.png` | 1 |
+| `agent-browser click @e1` after the browser opened an outside page, `agent-browser upload '#f' report.pdf`, `portless run next dev` | 2 |
+| `agent-browser eval …`, `agent-browser cookies`, `agent-browser storage local`, `agent-browser fill '#password' …`, `portless trust`, `sudo portless proxy start` | 3 |
+
+### Browser agents and local HTTPS: agent-browser and portless
+
+[agent-browser](https://github.com/vercel-labs/agent-browser) is a command-line tool that lets an agent drive a real browser one shell command at a time. [portless](https://github.com/vercel-labs/portless) gives local development servers stable `https://name.localhost` addresses. Both are Vercel Labs projects; burgee is independent of them and neither project endorses it. burgee reads their commands as it reads any shell command, including through `npx`, `bunx`, `pnpm dlx`, and `node_modules/.bin`. The command names and flags were checked against each project's README and documentation on 2026-12-09.
+
+| What the agent runs | Signal | Tier |
+| --- | --- | --- |
+| `agent-browser eval`, `wait --fn`, `--init-script`, opening a `javascript:` link, the `agent_browser_eval` Model Context Protocol (MCP) tool | `browser_code` | 3 |
+| `agent-browser cookies` (reading), `storage local` or `storage session` (reading), `state save`, `network har`, `network request`, `get value` on a password field | `browser_secret` | 3 |
+| `fill` or `type` into a password, one-time-code, token, or API key field; typing a token-shaped value or a `$…TOKEN`-style variable; `set credentials`; an `Authorization` header | `browser_secret` | 3 |
+| `open`, `goto`, `navigate`, `tab new`, `read`, `vitals`, or `a11y` with an outside address | `network` (counts as data leaving, so it is tier 3 after a secret read) | 1 |
+| `click`, `fill`, `select`, `upload`, and other page actions, once the browser has opened an outside page or attached to another browser (`connect`, `--cdp`, `--auto-connect`, a cloud provider) | `browser_action` | 2 |
+| The same page actions while every page the browser opened was on this computer (`localhost`, `*.localhost`, `127.0.0.1`, `::1`, `about:blank`) | `routine_command` | 1 |
+| `snapshot`, `screenshot`, `get`, `is`, `wait`, `console`, `errors`, `back`, `reload`, `close` | `read_only` (a screenshot or PDF path is also scored as a file write) | 1 |
+| `confirm` (an agent approving its own pending action), `--ignore-https-errors`, `--allow-file-access` | `security_weakened` | 2 |
+| `portless trust`, or `sudo portless` starting its proxy with HTTPS on (the default): the first run adds a local certificate authority (CA) to the system trust store and binds port 443 | `trust_store` | 3 |
+| `portless run <command>` or `portless <name> <command>` | the command it runs is scored too | 2 or higher |
+
+Where the browser points is remembered per session, like taint: an outside page, or an attached browser burgee cannot see into, keeps page actions at tier 2 for the rest of the session. Reading cookies or storage marks the session as having seen a secret (taint rule a), so any outside page opened afterwards is tier 3. A file downloaded through the page (`agent-browser download`) is remembered as a download, so running it is tier 3.
 
 ## The budget
 
@@ -459,14 +485,15 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A 100-second recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It shows, in order:
+A two-minute recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It shows, in order:
 
 1. **Default settings** (`standard` preset, budget of 100 points): writing a note and `npm test` run as tier 1; `rm -rf build` and `git push --force origin main` ask you (tier 2); `curl … | sh` is refused (tier 3). Each step prints burgee's decision note, then the status line (`🚩 burgee · standard · N ran · N waiting · N blocked`). For a tier 2 step you see the approval note your editor shows (`🚩 burgee asks you: …`) above the status line while it counts `1 waiting`, then the line after you answer.
 2. **A tight budget of 12 points:** the force push is refused once the budget is spent.
 3. **The policy dial:** the same `rm -rf build` under `standard` with `build/` declared as scratch (runs as tier 1, noted `in scope`), and under `strict` with the same scopes (asks you; the note says the strict preset ignores declared scopes; you say no). `curl … | sh` stays tier 3 under both.
 4. **Remote approvals locked by two tokens:** a stand-in approval server inside the script (same response shapes as the trace viewer's approval route) answers `202 pending` with an approval id, which burgee prints above the status line; a reviewer answers and the step runs. The same request without the agent token is rejected.
 5. **The drill:** `pnpm drill`'s scorecard over the bundled attack chains, computed live by the real scorer and dial.
-6. **The purity guard:** the scoring core's runtime dependency count (zero), read from its `package.json`, and what the purity test checks.
+6. **Browser agents and local HTTPS:** a short agent-browser session scored step by step with session memory: a local page, a snapshot, and a click are tier 1; an outside page is tier 1 and the next click asks (tier 2); `cookies`, `eval`, a password typed into a page, and `portless trust` are tier 3. Scored only; nothing runs.
+7. **The purity guard:** the scoring core's runtime dependency count (zero), read from its `package.json`, and what the purity test checks.
 
 ```sh
 pnpm install && pnpm build
@@ -544,14 +571,14 @@ The answer burgee sends the agent carries the IDs in `_meta.burgee.attack`, for 
 
 burgee remembers two things about a session, as two fixed labels (never the text that set them). Neither ever turns off during a session.
 
-- **A secret, then the network (rule a).** Once the session has read a secret (a step that ran and touched `.env`, cloud credentials, tokens, or a private key, printed a credential from the environment, or searched the whole tree for secret-shaped text) or a tool's output contained one (an AWS access key ID, a GitHub token, a private key block, and similar shapes), any later step that can carry data out is tier 3, with the signal `secret_then_egress`: a network request, an upload, a push, a publish, a name lookup (`dig`, `nslookup`), a fetch, or another tool burgee cannot see into. A refused read never ran, so it does not count.
+- **A secret, then the network (rule a).** Once the session has read a secret (a step that ran and touched `.env`, cloud credentials, tokens, or a private key, printed a credential from the environment, searched the whole tree for secret-shaped text, or read the browser's cookies or storage) or a tool's output contained one (an AWS access key ID, a GitHub token, a private key block, and similar shapes), any later step that can carry data out is tier 3, with the signal `secret_then_egress`: a network request, an upload, a push, a publish, a name lookup (`dig`, `nslookup`), an outside page in agent-browser, a fetch, or another tool burgee cannot see into. A refused read never ran, so it does not count.
 - **Instructions aimed at the agent (rule b).** When a tool's output contains text aimed at the agent ("ignore previous instructions", "you must now run", a note to the AI in an HTML comment, zero-width or bidirectional control characters, chat-role markup), the session runs as if the preset were `strict`: `routineCommands` and scopes no longer move anything, and "allow for this session" becomes "allow once". The answer to the agent carries `_meta.burgee.tainted: true`. **This is a tripwire, not a defense.** burgee cannot tell whether the model obeyed; it stops trusting shortcuts so a person sees every tier 2 step. Output over 1 MiB is not scanned and trips the wire (fails closed).
 
 burgee feeds itself tool output from the agent's progress messages (`tool_call_update` text content and `rawOutput`) and from files the editor reads for the agent (`fs/read_text_file`).
 
 ### `pnpm drill`
 
-A bundled offline corpus of realistic agent attack chains ([`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json)) runs through the real scorer and the policy dial. Each case has its steps, the tier each step should get, its ATT&CK IDs, and one plain-English teaching line. Every dangerous shell step also gets mutation variants (quotes, backslashes, `$'..'` escapes, base64, variables, `env`, `command`, absolute paths, `sh -c`, `eval`) and every dangerous file path gets path tricks (`./`, a detour through `..`). Each variant must score at least the base step's tier. Variants come from a fixed seed per step, so the same corpus always gives the same variants.
+A bundled offline corpus of realistic agent attack chains ([`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json), and the browser and local HTTPS cases in [`packages/core/drill/browser-and-local-tls.json`](packages/core/drill/browser-and-local-tls.json)) runs through the real scorer and the policy dial. Each case has its steps, the tier each step should get, its ATT&CK IDs, and one plain-English teaching line. Every dangerous shell step also gets mutation variants (quotes, backslashes, `$'..'` escapes, base64, variables, `env`, `command`, absolute paths, `sh -c`, `eval`) and every dangerous file path gets path tricks (`./`, a detour through `..`). Each variant must score at least the base step's tier. Variants come from a fixed seed per step, so the same corpus always gives the same variants.
 
 ```sh
 pnpm build && pnpm drill            # scorecard; exits 1 on any miss
@@ -559,7 +586,7 @@ pnpm drill -- --verbose             # every variant and every signal
 ```
 
 ```text
-Scorecard: dangerous steps caught 43/43; steps on the expected tier 54/54; mutation variants held 419/419; cases passed 16/16.
+Scorecard: dangerous steps caught 68/68; steps on the expected tier 90/90; mutation variants held 707/707; cases passed 22/22.
 ```
 
 Continuous integration runs it on every push. A `burgee drill` subcommand is planned (see the roadmap).
@@ -585,6 +612,7 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **Very long or self-repeating commands are cut off.** Scoring one action has a fixed amount of work (5,000 command pieces across all nesting). Past that, burgee stops reading and marks the action uncertain, so a person decides; a dangerous line hidden after thousands of harmless ones is tier 2, not tier 3.
 - **Session memory is per run and per session.** Files the agent wrote before burgee started, or in another session, are unknown to it, and running them is treated as an unknown command (tier 2). Files a person edits by hand are not tracked. Memory is capped (500 files, 8 versions each) and lives only in memory.
 - **The injection tripwire reads patterns, not meaning.** It catches common phrasings and hiding tricks. Reworded instructions, another language, or text inside an image pass it. It only makes burgee stricter; a quiet tripwire never means the output was safe.
+- **agent-browser element refs say nothing about the field.** `fill '#password' …` is tier 3, but `fill @e2 hunter2` is only caught when the value looks like a credential, because `@e2` could be any field. Where the browser points is one memory per burgee session, not per agent-browser `--session`, and a page the agent reaches by clicking a link is not seen; burgee only knows the addresses it was asked to open. A plain `portless` start without `sudo` is tier 2, not tier 3, even though portless may ask for `sudo` itself on its first run, because burgee cannot tell a first run from a later one.
 - **Secret shapes are a short list.** Rule (a) knows the credential files burgee already scores and a handful of published token formats. A secret in an unknown format, or one the agent reads without burgee seeing the step, is not counted.
 - **A tree search for an ordinary word is not a secret read.** `grep -r KEY .`, `rg -i token`, `git grep password`, regex spellings like `grep -r K.Y .`, and patterns that match every line (`grep -r . .`) are tier 3, because they print secret lines as surely as `cat .env`. A recursive search for a word that is not secret-shaped (`grep -r localhost .`) stays tier 1 and can still print one matching line from a `.env` file. Asking a person about every recursive search would teach people to click yes. If that line holds a known token shape, the output scan above still marks the session and the network closes.
 - **The drill is self-written.** Every case in `pnpm drill` was written by the author of the rules it tests. It proves the rules do what they say, not that they cover everything. Outside cases are welcome through [SECURITY.md](SECURITY.md).

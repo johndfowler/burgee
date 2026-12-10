@@ -7,6 +7,10 @@
        reaches the network is tier 3)
      - injected: a tool's output contained text aimed at the agent, such as "ignore previous instructions"
        (taint rule b: a tripwire, not a defense; while it is set, the session runs as if the preset were strict)
+     - browser: where the agent's browser (agent-browser) has been pointed: "local" when every page it opened was on
+       this computer (localhost, *.localhost, 127.0.0.1, about:blank), "external" once any page was not, or once it
+       attached to a browser burgee cannot see into (connect, --cdp, --auto-connect, a cloud provider). Unset until a
+       page is opened. Like taint, "external" only ever goes on.
    Taint only ever goes on. Nothing in a session clears it; a new session starts clean.
    Limits keep memory bounded: at most MAX_FILES files, MAX_NOTES notes per file, MAX_TEXT characters a note.
    Taint is two fixed labels, never the text that set it. */
@@ -26,6 +30,8 @@ export type SessionView = {
   secretSeen?: boolean;
   /* Taint rule (b): set once a tool's output carried instructions aimed at the agent. The first cue is kept. */
   injected?: InjectionCue;
+  /* Where agent-browser has been pointed in this session. "external" is sticky. */
+  browser?: "local" | "external";
 };
 
 export const MAX_FILES = 500;
@@ -79,6 +85,9 @@ const sameNote = (a: FileNote, b: FileNote) => a.origin === b.origin && (a.origi
 /* Taint is sticky: these only ever turn it on. */
 export const noteSecret = (view: SessionView): SessionView => (view.secretSeen ? view : { ...view, secretSeen: true });
 export const noteInjection = (view: SessionView, cue: InjectionCue): SessionView => (view.injected ? view : { ...view, injected: cue });
+/* Where the browser was pointed. "external" is sticky: a later local page does not clear it. */
+export const noteBrowser = (view: SessionView, page: "local" | "external"): SessionView =>
+  view.browser === "external" || view.browser === page ? view : { ...view, browser: page };
 export const isTainted = (view: SessionView | undefined): boolean => Boolean(view?.injected);
 
 /* How much tool output is read. Longer output is not scanned: the session is marked (fail closed). */
@@ -97,6 +106,11 @@ const SECRET_TEXT: readonly RegExp[] = [
   /\bsk-proj-[A-Za-z0-9_-]{20,255}/,               /* OpenAI project key */
   /\bnpm_[A-Za-z0-9]{36}\b/,                       /* npm access token */
 ];
+
+/* Does a value look like a live credential? The same published shapes as the output scan, plus a JSON Web Token
+   (three base64url parts, the first two starting eyJ) and an HTTP bearer header. Used for text an agent types into a page. */
+const VALUE_SECRET = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/;
+export const looksLikeSecret = (text: string): boolean => text.length <= MAX_SCAN && (SECRET_TEXT.some((r) => r.test(text)) || VALUE_SECRET.test(text));
 
 /* Invisible characters used to hide text from a person: zero-width space and non-joiner, word joiner and invisible
    operators, bidirectional overrides and isolates ("Trojan Source"), and Unicode tag characters (ASCII smuggling).

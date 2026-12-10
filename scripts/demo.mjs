@@ -1,11 +1,11 @@
-// About 100-second demo. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
+// About two-minute demo. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
 //   pnpm build && pnpm demo                                       (prints to the terminal, paced for reading)
 //   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes an asciinema v2 recording)
 // Deterministic: the timestamp is fixed (SOURCE_DATE_EPOCH, default 2026-12-09 00:00 UTC) and the clock is virtual,
 // so regenerating the recording gives a byte-identical file.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes } from "../packages/proxy/dist/index.js";
-import { runDrill, formatScorecard } from "../packages/core/dist/index.js";
+import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession } from "../packages/core/dist/index.js";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
@@ -116,10 +116,10 @@ await session("Session 5: a reviewer answers from the trace viewer", {}, {
 const noToken = await remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: "", pollMs: 1 })({ sessionId: "s", tool: "shell", kind: "execute", tier: 2, signals: ["delete_in_workspace"], cost: 10, spent: 10, cap: 100 });
 out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${R}reject${X}` : noToken}`); out(); await pause(2.5);
 
-out(`${B}The drill:${X} ${D}15 recorded attack chains and their disguised variants through the real scorer and dial.${X}`);
-out(`${D}$ pnpm drill${X}`); await pause(1.5);
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const cases = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
+out(`${B}The drill:${X} ${D}${cases.length} recorded attack chains and their disguised variants through the real scorer and dial.${X}`);
+out(`${D}$ pnpm drill${X}`); await pause(1.5);
 const report = runDrill(cases, { dial: (tier, facts, signals, c) => applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier });
 const card = formatScorecard(report, { verbose: false }).split("\n");
 const passes = card.filter((l) => /^(PASS|FAIL) /.test(l));
@@ -127,6 +127,21 @@ for (const l of passes.slice(0, 4)) out(`  ${l.startsWith("PASS") ? G : R}${l.sl
 out(`  ${D}… ${passes.length - 4} more cases${X}`);
 for (const l of card.filter((l) => /^(Scorecard|Result):/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
 out(); await pause(3.5);
+
+/* agent-browser and portless commands, scored by the same core with session memory. Scored only: nothing runs. */
+out(`${B}Browser agents and local HTTPS:${X} ${D}agent-browser and portless commands, scored by the same fixed rules.${X}`); await pause(2);
+let browserSession = emptySession();
+for (const command of [
+  "agent-browser open http://localhost:3000", "agent-browser snapshot -i", "agent-browser click @e1", "agent-browser open https://shop.example.invalid",
+  "agent-browser click @e4", "agent-browser cookies", "agent-browser eval document.cookie", "agent-browser fill '#password' hunter2", "portless trust",
+]) {
+  const facts = { kind: "execute", rawInput: { command } };
+  const r = scoreToolCall(facts, { cwd: "/work/demo", session: browserSession });
+  const color = r.tier === 1 ? G : r.tier === 2 ? Y : R;
+  out(`  ${color}tier ${r.tier}${X}  ${command.padEnd(48)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  browserSession = learnToolCall(browserSession, facts, { cwd: "/work/demo" });
+}
+out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority never run.${X}`); out(); await pause(3);
 
 const coreDeps = Object.keys(JSON.parse(readFileSync(new URL("../packages/core/package.json", import.meta.url), "utf8")).dependencies ?? {}).length;
 out(`${B}Deterministic, no AI:${X} ${D}the scoring core has ${coreDeps} runtime dependencies. A purity test fails the build if it ever${X}`);
