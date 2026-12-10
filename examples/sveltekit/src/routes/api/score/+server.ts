@@ -1,5 +1,5 @@
 import { json, type RequestHandler } from "@sveltejs/kit";
-import { evaluateSvelteKitAction } from "../../../lib/score";
+import { ACTION_INPUT_ERRORS, ActionInputError, evaluateSvelteKitAction } from "../../../lib/score";
 
 export const POST: RequestHandler = async ({ request }) => {
   let body: unknown;
@@ -12,9 +12,12 @@ export const POST: RequestHandler = async ({ request }) => {
   try {
     return json(evaluateSvelteKitAction(body));
   } catch (err) {
-    return json(
-      { error: err instanceof Error ? err.message : "Invalid action payload." },
-      { status: 400 },
-    );
+    if (err instanceof ActionInputError) {
+      return json({ error: ACTION_INPUT_ERRORS[err.code] }, { status: 400 });
+    }
+    /* Unexpected failure: generic body plus an opaque id; the real error stays in the server log. */
+    const requestId = crypto.randomUUID();
+    console.error("[burgee-example] POST /api/score failed", { requestId, error: err });
+    return json({ error: "internal error", requestId }, { status: 500, headers: { "x-request-id": requestId } });
   }
 };

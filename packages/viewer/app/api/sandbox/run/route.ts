@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { guardWithBotId } from "@/lib/bot-guard";
+import { internalErrorResponse } from "@/lib/errors";
 import { claimLiveRun } from "@/lib/live-guard";
 import { recordMetric } from "@/lib/metrics";
 import { runSandboxDemo } from "@/lib/sandbox-demo";
+import { isAllowedTokenPassModel } from "@/lib/token-pass-models";
 
 export const maxDuration = 300;
 
@@ -33,6 +35,14 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  /* Check the model here so a caller mistake gets a fixed 400 before any live run is claimed. */
+  if (parsed.data.model && !isAllowedTokenPassModel(parsed.data.model)) {
+    return Response.json(
+      { error: "Rejected model. Only Token Pass featured models are permitted." },
+      { status: 400 },
+    );
+  }
+
   if (parsed.data.mode === "sandbox") {
     const live = claimLiveRun("sandbox");
     if (!live.allowed) {
@@ -54,9 +64,6 @@ export async function POST(request: Request): Promise<Response> {
     const result = await runSandboxDemo(parsed.data);
     return Response.json(result);
   } catch (err) {
-    return Response.json(
-      { error: err instanceof Error ? err.message : "Sandbox execution failed." },
-      { status: 400 },
-    );
+    return internalErrorResponse("/api/sandbox/run", err);
   }
 }
