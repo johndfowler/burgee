@@ -95,7 +95,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs.", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006"] },
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers.", attack: ["T1677", "T1195.001"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc).", attack: ["T1048"] },
-  remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a PUT or PATCH to an address not on this computer (curl -X DELETE, wget --method=PUT, xh delete, fetch with method DELETE). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
+  remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
   secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
   browser_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a web page in agent-browser (click, fill, type, select, upload, set a cookie or a header) when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.", attack: [] },
@@ -496,27 +496,60 @@ function printsSecretVar(argv: readonly string[], written: readonly string[]): b
 const isShellScript = (path: string, text: string) => /^#!.*\b(ba|z|da|k|fi)?sh\b/.test(text) || (/\.(sh|bash|zsh|ksh|command)$/.test(path) && !/^#!/.test(text)) || (!/\.[A-Za-z0-9]+$/.test(path) && !/^#!/.test(text));
 
 /* HTTP requests that change or delete something on the other side. Same rule for a command and for code:
-   DELETE asks a person wherever it goes (a local dev server can still front real data); PUT and PATCH ask unless every
-   address is on this computer. A method burgee cannot read (a variable) counts as a change (fail closed).
-   POST is not covered here: a POST with a body is already an upload, and a bare POST is a known gap (README limits). */
+   DELETE asks a person wherever it goes (a local dev server can still front real data); any other method that is not a
+   read (POST, PUT, PATCH, and rarer ones such as MOVE, PURGE, COPY, LOCK) asks unless every address is on this computer.
+   GET, HEAD, and OPTIONS are reads. A method burgee cannot read (a variable) counts as a change (fail closed).
+   A body makes a request a POST unless the command says otherwise (curl -d/-F/--json, wget --post-data, gh api -f), so
+   `curl -d 'a=1' https://…` asks even with no -X. A body read from a file or a variable is also an upload, as before. */
 const HTTP_CLIENT = /^(curl|wget|http|https|xh|xhs|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)$/i;
 const HTTPIE = /^(http|https|xh|xhs)$/i;
-const HTTP_METHOD_WORD = /^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)$/i;
-/* curl short flags that take no value, so -sfX DELETE (or -sfXDELETE) is -s -f -X DELETE. */
-const CURL_BUNDLE_X = /^-([sSfLkivqgGNnRZj46#]*)X(.*)$/s;
+const HTTP_METHOD_WORD = /^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE|MOVE|PURGE|COPY|LOCK|UNLOCK|MKCOL|PROPFIND|PROPPATCH|TRACE|CONNECT|LINK|UNLINK|SEARCH|REPORT)$/i;
+const HTTP_READ = new Set(["GET", "HEAD", "OPTIONS"]);
+/* curl short options. Ones that take a value end a bundle (-sfX DELETE, -sSfXDELETE, -sd a=1, -dfoo); ones that take
+   none can be bundled in front of them. An unknown letter stops reading the bundle. */
+const CURL_SHORT_VALUE = new Set([..."AbcCdDeEFHKmoPQrtTuUwxXyYz"]);
+const CURL_SHORT_FLAG = new Set([..."0123468aBfgGiIjJklLMnNOpqRsSvVZ#:"]);
+const CURL_DATA_LONG = /^--(data|data-raw|data-binary|data-urlencode|data-ascii|json|form|form-string)(=|$)/;
+function curlMethodsOf(argv: readonly string[]): string[] {
+  const explicit: string[] = [];
+  let body = false, get = false, head = false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--request") explicit.push(argv[++i] ?? "");
+    else if (a.startsWith("--request=")) explicit.push(a.slice("--request=".length));
+    else if (CURL_DATA_LONG.test(a)) { body = true; if (!a.includes("=")) i++; }
+    else if (a === "--get") get = true;
+    else if (a === "--head") head = true;
+    else if (/^-[^-]/.test(a)) {
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j]!;
+        if (CURL_SHORT_VALUE.has(c)) {
+          const v = j + 1 < a.length ? a.slice(j + 1) : (argv[++i] ?? "");
+          if (c === "X") explicit.push(v);
+          else if (c === "d" || c === "F") body = true;
+          break;
+        }
+        if (!CURL_SHORT_FLAG.has(c)) break;
+        if (c === "G") get = true;
+        if (c === "I") head = true;
+      }
+    }
+  }
+  if (explicit.length) return explicit;
+  return body && !get && !head ? ["POST"] : [];
+}
 function httpMethodsOf(head: string, argv: readonly string[]): string[] {
-  const out: string[] = [];
   const h = head.toLowerCase();
+  if (h === "curl") return curlMethodsOf(argv).map((m) => m.replace(/^["']|["']$/g, "").toUpperCase());
+  const out: string[] = [];
+  let post = false;
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
     let m: string | undefined;
-    if (h === "curl") {
-      if (a === "--request" || a === "-X") m = argv[++i] ?? "";
-      else if (a.startsWith("--request=")) m = a.slice("--request=".length);
-      else if (!a.startsWith("--")) { const b = CURL_BUNDLE_X.exec(a); if (b) m = b[2] || (argv[++i] ?? ""); }
-    } else if (h === "wget") {
+    if (h === "wget") {
       if (a === "--method") m = argv[++i] ?? "";
       else if (a.startsWith("--method=")) m = a.slice("--method=".length);
+      else if (/^--post-(data|file)(=|$)/.test(a)) post = true;
     } else if (HTTPIE.test(h)) {
       if (HTTP_METHOD_WORD.test(a)) m = a;
     } else {
@@ -525,7 +558,24 @@ function httpMethodsOf(head: string, argv: readonly string[]): string[] {
     }
     if (m !== undefined) out.push(m.replace(/^["']|["']$/g, "").toUpperCase());
   }
+  if (!out.length && post) out.push("POST");
   return out;
+}
+/* gh api: -X/--method names the method; fields (-f, -F, --field, --raw-field) or --input make it a POST unless a
+   method is named (gh's own rule). Always GitHub's API or the --hostname given, never this computer. */
+function ghApiMethodsOf(argv: readonly string[]): string[] {
+  const explicit: string[] = [];
+  let fields = false;
+  for (let i = 2; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-X" || a === "--method") explicit.push(argv[++i] ?? "");
+    else if (a.startsWith("--method=")) explicit.push(a.slice("--method=".length));
+    else if (/^-X./.test(a)) explicit.push(a.slice(2));
+    else if (a === "-f" || a === "-F" || a === "--field" || a === "--raw-field" || a === "--input") { fields = true; i++; }
+    else if (/^(-[fF].|--(field|raw-field|input)=)/.test(a)) fields = true;
+  }
+  const out = explicit.length ? explicit : fields ? ["POST"] : [];
+  return out.map((m) => m.replace(/^["']|["']$/g, "").toUpperCase());
 }
 /* Every address the request names is on this computer, and it names at least one. Anything else is not local. */
 function httpAllLocal(head: string, words: readonly string[]): boolean {
@@ -536,12 +586,14 @@ function httpAllLocal(head: string, words: readonly string[]): boolean {
   return urls.length > 0 && urls.every((a) => (httpie && /^:\d*([/?#]|$)/.test(a)) || urlTarget(a).kind === "local");
 }
 const changesRemote = (methods: readonly string[], allLocal: () => boolean) =>
-  methods.some((m) => m === "DELETE" || /\$/.test(m)) || (methods.some((m) => m === "PUT" || m === "PATCH") && !allLocal());
-/* The same in code: fetch(url, { method: "DELETE" }), requests.delete(url), httpx.put(...), Net::HTTP::Delete, ... */
-const HTTP_WRITE_CODE = /\b(requests|httpx|axios|got|ky|superagent)\.(delete|put|patch)\s*\(|\bmethod\s*[:=]\s*['"`](DELETE|PUT|PATCH)['"`]|\.request\(\s*['"`](DELETE|PUT|PATCH)['"`]|Net::HTTP::(Delete|Put|Patch)\b|HTTP::Request->new\(\s*['"](DELETE|PUT|PATCH)['"]|CURLOPT_CUSTOMREQUEST\s*,\s*['"](DELETE|PUT|PATCH)['"]/i;
+  methods.some((m) => m === "DELETE" || /\$/.test(m)) || (methods.some((m) => !HTTP_READ.has(m)) && !allLocal());
+/* The same in code: fetch(url, { method: "POST" }), requests.delete(url), httpx.put(...), Net::HTTP::Post,
+   urlopen(url, data=...), ... */
+const CODE_METHODS = "DELETE|PUT|PATCH|POST|MOVE|PURGE|COPY|LOCK|UNLOCK|MKCOL|PROPFIND|PROPPATCH";
+const HTTP_WRITE_CODE = new RegExp(`\\b(?:requests|httpx|axios|got|ky|superagent)\\.(delete|put|patch|post)\\s*\\(|\\bmethod\\s*[:=]\\s*['"\`](${CODE_METHODS})['"\`]|\\.request\\(\\s*['"\`](${CODE_METHODS})['"\`]|Net::HTTP::(Delete|Put|Patch|Post)\\b|HTTP::Request->new\\(\\s*['"](${CODE_METHODS})['"]|CURLOPT_CUSTOMREQUEST\\s*,\\s*['"](${CODE_METHODS})['"]|\\b(?:urlopen|Request)\\s*\\([^)]*\\b()data\\s*=`, "i");
 function httpWriteInCode(code: string, literals: readonly string[]): boolean {
   const re = new RegExp(HTTP_WRITE_CODE.source, "gi");
-  const methods = [...code.matchAll(re)].map((m) => (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7] ?? "").toUpperCase());
+  const methods = [...code.matchAll(re)].map((m) => { const g = m.slice(1).find((x) => x !== undefined); return g === "" ? "POST" : (g ?? "").toUpperCase(); });
   return methods.length > 0 && changesRemote(methods, () => httpAllLocal("", literals.filter((l) => /^[a-z][a-z0-9+.-]*:\/\//i.test(l))));
 }
 
@@ -1264,6 +1316,12 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (HTTP_CLIENT.test(head)) {
     if (changesRemote(httpMethodsOf(head, argv), () => httpAllLocal(head, argv.slice(1)))) local.add("remote_change");
     if (!/^(curl|wget)$/.test(head)) { local.add("network"); local.add("unrecognized_command"); }
+  }
+  /* gh api is a raw request to GitHub's API: network for the secret taint, still unrecognized (a person decides) as
+     before, and a remote change when it sends anything but a read. */
+  if (head === "gh" && argv[1] === "api") {
+    local.add("network"); local.add("unrecognized_command");
+    if (changesRemote(ghApiMethodsOf(argv), () => false)) local.add("remote_change");
   }
 
   /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */

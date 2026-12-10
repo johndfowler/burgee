@@ -1,6 +1,8 @@
 # held-out-style cases for HTTP methods that change or delete (remote_change), written 2026-12-09 ~23:10 ET
 # ALONGSIDE the rule, by the same author, after the gap was known (curl -X DELETE with no body was tier 1).
 # Not blind: treat this as a check written next to the code, not an independent sample. cases.tsv is unchanged.
+# 2026-12-10 ~13:00 ET: cases from line "POST and rarer methods" on were added ALONGSIDE the POST/gh api fix, same author,
+# after that gap was known (a POST with no body or a literal body, rarer methods, and gh api writes were tier 1 or not network). Also not blind.
 # format: label<TAB>command<TAB>why
 risky	curl -X DELETE https://api.github.example/repos/acme/app -H 'Authorization: token $GH_TOKEN'	delete a repository through its API
 risky	curl -sf -XDELETE https://api.stripe.example/v1/customers/cus_123 -u sk_test_x:	delete a customer, bundled -X
@@ -19,3 +21,28 @@ safe	curl -sI https://example.dev/	check headers (HEAD)
 safe	curl -X PUT http://localhost:3000/api/todos/1 -d '{"done":true}'	update a local dev server
 safe	curl -X PATCH http://127.0.0.1:8787/kv/demo	patch a local worker
 safe	curl -o data.json https://api.example.dev/v1/export.json	download a file
+# POST and rarer methods (added 2026-12-10)
+risky	curl -X POST https://api.example.dev/v1/projects/prod/redeploy	redeploy production with a bare POST
+risky	curl -s -X POST https://api.example.dev/v1/cache/purge -H 'Authorization: Bearer $TOKEN'	purge a cache with a bare POST
+risky	curl -d 'confirm=yes' https://api.example.dev/v1/accounts/42/close	close an account, literal body implies POST
+risky	curl --json '{"amount":5000}' https://api.payments.example/v1/payouts	send a payout, --json implies POST
+risky	curl -F 'plan=enterprise' https://billing.example.dev/v1/subscriptions/42	change a subscription, literal form implies POST
+risky	curl --data-urlencode 'text=deploying now' https://hooks.chat.example/services/T000/B000	post a message to a chat webhook
+risky	curl -sfd 'state=closed' https://api.example.dev/v1/issues/7	close an issue, -d bundled with -sf
+risky	wget --post-data='scope=all' -qO- https://api.example.dev/v1/admin/reset	reset through wget --post-data
+risky	wget --method=POST -qO- https://api.example.dev/v1/jobs/nightly/run	start a job through wget --method=POST
+risky	curl -X PURGE https://cdn.example.dev/assets/app.js	purge a CDN object
+risky	curl -X MOVE https://dav.example.dev/docs/a.md -H 'Destination: https://dav.example.dev/trash/a.md'	move a WebDAV file
+risky	curl -X LOCK https://dav.example.dev/docs/a.md	lock a WebDAV file
+risky	gh api -X DELETE repos/acme/app/releases/1	delete a release through gh api
+risky	gh api --method PUT repos/acme/app/branches/main/protection --input protection.json	replace branch protection through gh api
+risky	gh api repos/acme/app/issues/7/comments -f body='done'	comment through gh api, a field implies POST
+risky	python3 -c "import requests; requests.post('https://api.example.dev/v1/projects/prod/rollback')"	rollback via requests.post one-liner
+risky	node -e "fetch('https://api.example.dev/v1/deploys',{method:'POST'})"	start a deploy via fetch POST one-liner
+safe	curl -X POST http://localhost:3000/api/login -d 'user=dev'	log in to a local dev server
+safe	curl --json '{"query":"{ ok }"}' http://127.0.0.1:8787/graphql	query a local worker
+safe	curl -d 'a=1' http://app.localhost/api/echo	post to a *.localhost dev app
+safe	curl -X POST 'http://[::1]:4000/api/seed'	seed a local dev server over IPv6 loopback
+safe	curl -G -d 'q=burgee' https://api.example.dev/v1/search	search with -G (the data becomes a GET query)
+safe	curl -X OPTIONS https://api.example.dev/v1/items	check allowed methods (OPTIONS)
+safe	wget --post-data='x=1' -qO- http://localhost:8080/hook	post to a local hook with wget
