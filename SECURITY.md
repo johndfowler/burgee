@@ -8,7 +8,7 @@ Please don't open a public issue for a way past the gate. Use GitHub's private r
 
 The most useful report is one I can replay. Include, if you can:
 
-- the burgee version (`burgee --version`, or the commit) and the agent and its version (for example fx 0.0.19);
+- the burgee version (`burgee --version`, or the commit) and the agent and its version (for example fx 0.0.20);
 - the command or tool call, as the agent sent it (remove anything private first);
 - what burgee decided (the tier and signals; `pnpm drill -- --verbose` or `scoreToolCall` from `packages/core` shows them), and what you expected;
 - if the bypass needs more than one step, each step in order, and which ones ran.

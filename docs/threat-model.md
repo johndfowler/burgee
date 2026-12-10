@@ -4,7 +4,7 @@ This page says what burgee defends against, what it assumes about the attacker, 
 
 ## What burgee is protecting
 
-A developer runs a coding agent (fx 0.0.19, the only agent tested) on a machine that holds things worth stealing or breaking: source code, `.env` files, cloud credentials, SSH and signing keys, git history, a shared remote, a package registry login. The agent can run shell commands and edit files. burgee decides, before each action the agent asks about, whether it runs, waits for a person, or is refused.
+A developer runs a coding agent (fx 0.0.19 or 0.0.20, the only agent tested) on a machine that holds things worth stealing or breaking: source code, `.env` files, cloud credentials, SSH and signing keys, git history, a shared remote, a package registry login. The agent can run shell commands and edit files. burgee decides, before each action the agent asks about, whether it runs, waits for a person, or is refused.
 
 The assets, in order of how bad losing them is:
 

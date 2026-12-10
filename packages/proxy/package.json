@@ -1,7 +1,7 @@
 {
   "name": "@johndfowler/burgee",
   "version": "0.3.0",
-  "description": "burgee: a blast-radius gate for the fx coding agent over the Agent Client Protocol (tested with fx 0.0.19). Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.",
+  "description": "burgee: a blast-radius gate for the fx coding agent over the Agent Client Protocol (tested with fx 0.0.19 and 0.0.20). Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.",
   "license": "MIT",
   "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
   "homepage": "https://github.com/johndfowler/burgee#readme",

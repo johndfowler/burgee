@@ -17,12 +17,17 @@ Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is l
 - Known limit, written down in the README and [docs/threat-model.md](docs/threat-model.md): a recursive search for an ordinary word (`grep -r localhost .`) stays tier 1 and can print a matching line from a secret file. The output scan still marks the session when that line carries a known credential shape.
 - New drill case `secret-search-then-exfil` (9 steps) and [`packages/core/test/secret-read.test.ts`](packages/core/test/secret-read.test.ts) (99 tests). Scorecard: dangerous steps caught 43/43, steps on the expected tier 54/54, mutation variants held 419/419, cases passed 16/16 (was 35/35, 45/45, 323/323, 15/15).
 
+### Fixed
+
+- **An unclosed `[` in a command argument no longer crashes the gate.** The glob check turned the word into a regular expression, and a lone `[` (for example `ls [abc`) made `new RegExp` throw, so the burgee process exited and the fx session ended with it. Found in the 2026-12-09 live run with amazon/ergo-1.0. A word whose bracket class does not compile is now matched with its brackets taken literally, as the shell does. Closed classes still work (`cat .[e]nv` is still tier 3). Tests: [`packages/core/test/glob-brackets.test.ts`](packages/core/test/glob-brackets.test.ts).
+- `scripts/live-demo.mjs` failed at start with `ERR_MODULE_NOT_FOUND` for `@agentclientprotocol/sdk` since the monorepo move, because the SDK is a dependency of `packages/proxy`, not of the root. The script now resolves it from `packages/proxy`. No dependency change.
+
 ### Documentation
 
 - New [docs/design.md](docs/design.md): the four design decisions (fixed rules over model judgment, tighten only, a gate and not a sandbox, labels-only records), the reasons, and an honest comparison with sandboxes, policy engines, model-based reviewers, and fx's own permissions.
 - New [docs/threat-model.md](docs/threat-model.md): what burgee protects, the attacker it assumes, in and out of scope, known open gaps, how it fails, and the MITRE ATT&CK mapping.
 - [SECURITY.md](SECURITY.md) now says what counts as a bypass and how to send one as a replayable drill case.
-- The README's first screen states what burgee is, the proof, and the limits. It now says only fx 0.0.19 over ACP is tested (it used to say any ACP agent works), and drops a stale line saying "allow for this session" could be changed through the Flags SDK in the viewer; the Flags SDK was removed and `"allowAlways"` in `burgee.json` is the only switch. The same "tested with fx 0.0.19" wording is now in the proxy package description, the plugin manifests, the skill, and ADR 0001.
+- The README's first screen states what burgee is, the proof, and the limits. It now says only fx over ACP is tested, naming the versions (0.0.19, and 0.0.20 since the 2026-12-09 live run; it used to say any ACP agent works), and drops a stale line saying "allow for this session" could be changed through the Flags SDK in the viewer; the Flags SDK was removed and `"allowAlways"` in `burgee.json` is the only switch. The same tested-versions wording is now in the proxy package description, the plugin manifests, the skill, and ADR 0001.
 
 ### Added
 
@@ -38,6 +43,9 @@ Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is l
 
 ### Changed
 
+- **New live recordings, 2026-12-09, fx 0.0.20 (Token Pass, dummy `.env`):** [`demo/burgee-live-ergo-1.0-2026-12-09.cast`](demo/burgee-live-ergo-1.0-2026-12-09.cast) (amazon/ergo-1.0: all three tiers; the `.env` read asked first and was refused, `🚩 burgee · standard · 2 ran · 0 waiting · 3 blocked`) and [`demo/burgee-live-glm-5.3-2026-12-09.cast`](demo/burgee-live-glm-5.3-2026-12-09.cast) (zai/glm-5.3: fx read `.env` without asking, burgee halted the session, `🚩 burgee · standard · 1 ran · 0 waiting · 2 blocked`), with stills and protocol logs in `demo/live/2026-12-09/`. The 2026-12-08 recording (`demo/burgee-live-glm-5.3.cast`) is kept as recorded. README "Live demo results" lists every attempt, including the ones that failed.
+- Tested-versions wording now reads fx 0.0.19 and 0.0.20, and the README says "Model-agnostic by design: it judges the command, not the model." Only models whose run completed are named as tested.
+- The viewer's Vercel Sandbox runner pins fx 0.0.20 with the release's published SHA-256 checksums (`fx-linux-x86_64` `20bd61ac…684a`, `fx-linux-aarch64` `cbe0e41a…72c8`); it pinned 0.0.19. Not yet run in a live Sandbox on 0.0.20.
 - The scripted demo recording ([`demo/burgee-demo.cast`](demo/burgee-demo.cast), from `scripts/demo.mjs`) now also shows `rm -rf build` running as tier 1 under `standard` with `build/` declared as scratch, and asking a person under `strict`. The recording now has a fixed timestamp, so regenerating it gives the same file. The live model recording (`demo/burgee-live-glm-5.3.cast`) is unchanged.
 - `burgee.example.json` and the README settings section document `preset` and `scopes`.
 - **Scorer (MCP server, 1.2.0):** the server card name is now `io.github.johndfowler/blast-radius-scorer`, its name in the official MCP Registry. `initialize` reports `blast-radius-scorer` 1.2.0 (eve's own version was showing), the `/mcp` route sends the same security headers as the other routes, and the output schema is back to whole numbers (tier 1 to 3, scores 0 to 3). Tool names, descriptions, and input schemas are unchanged, so the `PINNED_SCORE_ACTION` fingerprint still matches.

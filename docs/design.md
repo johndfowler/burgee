@@ -58,5 +58,5 @@ None of these is a competitor. They sit at different points, and a careful setup
 ## What would change these decisions
 
 - Evidence that a specific rule is wrong (an action that lands too low or too high). Report it; it becomes a test and a drill case.
-- An agent besides fx 0.0.19 tested end to end. Until then burgee claims only what was tested.
+- An agent besides fx (0.0.19, 0.0.20) tested end to end. Until then burgee claims only what was tested.
 - A way to see inside running programs cheaply. Until then, "allowed once, run once" is the limit.
