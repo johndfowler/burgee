@@ -1,35 +1,43 @@
 # Security
 
-burgee is a permission gate. If you find a way to get an action past it that the rules say should stop, that's a security bug, and I'd like to hear about it.
+burgee is a permission gate. If you find a way to get an action past it that the rules say should stop, that is a security bug, and I want to hear about it. What burgee defends against, and what it does not, is written down in [docs/threat-model.md](docs/threat-model.md).
 
-## Report a problem
+## Report a bypass
 
-Please don't open a public issue for a security problem. Use GitHub's private reporting instead: **Security → Report a vulnerability** on this repository ([direct link](https://github.com/johndfowler/burgee/security/advisories/new)).
+Please don't open a public issue for a way past the gate. Use GitHub's private reporting: **Security → Report a vulnerability** on this repository ([direct link](https://github.com/johndfowler/burgee/security/advisories/new)).
 
-Include, if you can:
+The most useful report is one I can replay. Include, if you can:
 
-- the burgee version (`burgee --version`) and the agent and its version (for example fx 0.0.19)
-- the permission request burgee received (remove anything private first), or the command that should have scored higher
-- what burgee decided, and what you expected
+- the burgee version (`burgee --version`, or the commit) and the agent and its version (for example fx 0.0.19);
+- the command or tool call, as the agent sent it (remove anything private first);
+- what burgee decided (the tier and signals; `pnpm drill -- --verbose` or `scoreToolCall` from `packages/core` shows them), and what you expected;
+- if the bypass needs more than one step, each step in order, and which ones ran.
 
-I'll reply as soon as I can, and credit you in the fix unless you'd rather I didn't.
+The best form is a drill case: a JSON entry like the ones in [`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json), with each step and the tier it should get. If the fix lands, the case stays in the corpus so the bypass cannot come back, with credit to you unless you would rather not.
+
+I'll reply as soon as I can. This is a one-person project, so I won't promise a response time, but bypasses come before anything else.
 
 ## In scope
 
-- An action that scores a lower tier than the rules in README.md say it should (for example, a way to delete outside the workspace that lands in tier 1).
-- A way to make burgee answer "allow" when it should refuse or ask: a malformed request, an odd option list, a race between two requests, a lost budget.
-- A way for the remote scorer, or anyone between you and it, to lower a tier.
-- Anything private in burgee's spans or logs: a command, a path, an argument, a key.
+- **An action that lands on a lower tier than the rules say.** For example, a way to read `.env`, print a token, or delete outside the workspace that scores tier 1 or 2; a disguise (quoting, encoding, a wrapper, a nested shell, a script written earlier) that drops a dangerous step's tier.
+- **A way to make burgee answer "allow" when it should ask or refuse:** a malformed request, an odd option list, a race between two requests, a lost budget, a session that should have been stopped.
+- **A way past the session rules:** a secret read that does not set the taint, or a network step after one that is not refused.
+- **A way for the remote scorer, or anyone between you and it, to lower a tier.**
+- **Anything private in burgee's spans or logs:** a command, a path, an argument, a key.
+- **A way for the agent to change burgee's settings, trace file, or process** without that step being tier 3.
 
 ## Not in scope
 
-These are known limits, written down in README.md ("Limits and threat model"):
+These are known limits, written down in [docs/threat-model.md](docs/threat-model.md) and the README's [Limits](README.md#limits-and-threat-model):
 
 - burgee isn't a sandbox. An allowed command runs with the agent's full rights.
 - fx in full-access mode never asks, so burgee never sees anything.
-- Actions the agent runs without asking (fx's own allow rules, reads inside the workspace).
+- Actions the agent runs without asking (fx's own allow rules, reads inside the workspace). burgee audits these after the fact.
+- A recursive search for a word that is not secret-shaped (`grep -r localhost .`) is not treated as reading a secret.
 - A person saying yes to a tier 2 question they shouldn't have.
+
+If you think one of these limits is drawn in the wrong place, that is worth a public issue.
 
 ## Supported versions
 
-Only the latest release gets fixes.
+Only the latest commit on `main` gets fixes. burgee is not published to npm yet.

@@ -1,9 +1,11 @@
 # burgee docs
 
-Start with the [main README](../README.md): what burgee is, the 60-second quick start, and how to use it with fx.
+Start with the [main README](../README.md): what burgee is, the proof, the limits, and how to use it with fx.
 
 ## Guides
 
+- [Design](design.md): the four choices that shape burgee (fixed rules over model judgment, tighten only, a gate and not a sandbox, labels-only records), why, and how burgee compares with sandboxes, policy engines, model reviewers, and fx's own permissions.
+- [Threat model](threat-model.md): what burgee protects, the attacker it assumes, what is in and out of scope, the known open gaps, and the MITRE ATT&CK mapping.
 - [Local development](local-development.md): build, run, and test each package and example on your own machine.
 - [COVERAGE.md](../COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
 - [DEPENDENCIES.md](../DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.

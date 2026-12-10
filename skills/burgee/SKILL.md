@@ -5,7 +5,7 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 
 # burgee: Deterministic Blast-Radius Gate
 
-`burgee` sits between an editor or host and a coding agent (`fx` or any Agent Client Protocol (ACP) agent) on every permission question (`session/request_permission`). It checks how much damage an action could do and decides deterministically:
+`burgee` sits between an editor or host and a coding agent (`fx`, over the Agent Client Protocol (ACP); only fx 0.0.19 is tested) on every permission question (`session/request_permission`). It checks how much damage an action could do and decides deterministically:
 
 - **Tier 1 (`1` point by default)**: Runs freely within the session authority budget (read-only operations, recognized build/test commands, workspace edits).
 - **Tier 2 (`10` points by default)**: Waits for a person to approve or reject (destructive commands in the workspace, shared remote changes, package installs, unknown commands, uploads).
@@ -17,7 +17,7 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 
 ## Commands
 
-`burgee` isn't on the npm registry yet. Build it from a clone of https://github.com/johndfowler/burgee (`pnpm install && pnpm build`), then run it on standard input and output (STDIO) in front of `fx` or any Agent Client Protocol agent:
+`burgee` isn't on the npm registry yet. Build it from a clone of https://github.com/johndfowler/burgee (`pnpm install && pnpm build`), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 is the tested version):
 
 ```bash
 node packages/proxy/dist/cli.js -- fx acp --ask

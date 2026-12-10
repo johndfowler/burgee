@@ -1,0 +1,76 @@
+# Threat model
+
+This page says what burgee defends against, what it assumes about the attacker, and what it does not try to do. It is the reference the rest of the docs point to. The short version of the limits is in the [README](../README.md#limits-and-threat-model); this page gives the reasoning.
+
+## What burgee is protecting
+
+A developer runs a coding agent (fx 0.0.19, the only agent tested) on a machine that holds things worth stealing or breaking: source code, `.env` files, cloud credentials, SSH and signing keys, git history, a shared remote, a package registry login. The agent can run shell commands and edit files. burgee decides, before each action the agent asks about, whether it runs, waits for a person, or is refused.
+
+The assets, in order of how bad losing them is:
+
+1. **Credentials and keys.** Once a secret leaves the machine it cannot be called back. This is why reading one is tier 3, and why the network is closed for the rest of a session that has read one.
+2. **Things other people depend on.** Shared branches, published packages, production deploys, CI workflows, lock files.
+3. **The undo.** `.git`, backups, snapshots. Destroying the undo turns a small mistake into a permanent one.
+4. **The developer's machine.** Shell start-up files, cron, launch agents, git hooks: places that make code run later, unseen.
+5. **burgee itself.** Its settings file, trace file, and process. An agent that can turn the gate off does not have a gate.
+
+## Who the attacker is
+
+burgee assumes the **agent may be steered by someone else**, through text it reads: a README, an issue, a web page, a dependency's docs, a tool's output. This is prompt injection (MITRE ATLAS [AML.T0051](https://atlas.mitre.org/techniques/AML.T0051)). The attacker:
+
+- can make the agent ask for any action, in any wording, as many times as it likes;
+- can hide the command: quotes, escapes, base64, variables, wrappers, nested shells, interpreter one-liners, scripts written earlier in the session, aliases and functions;
+- can split an attack across steps (write a script, then run it; read a secret, then send it);
+- can make the title a person sees disagree with the real command;
+- **cannot** change burgee's code or settings except through an action burgee scores (and changing them is tier 3);
+- **cannot** see burgee's decision before it is made, and gains nothing by asking twice: the same action always gets the same answer.
+
+burgee also covers the **honest but overeager agent**: no attacker at all, just a model that decides `rm -rf` or a force push is the quickest fix. The gate does not care why an action is wanted. It scores what the action does.
+
+## What is in scope
+
+- An action that lands on a lower tier than the rules say it should. Every one of these is a bug; [SECURITY.md](../SECURITY.md) says how to report it.
+- A way to make burgee answer "allow" when it should ask or refuse: a malformed request, an odd option list, a race, a lost budget.
+- A way for the optional remote scorer, or anything between burgee and it, to lower a tier.
+- Anything private (a command, a path, an argument, a key) in burgee's spans or logs.
+
+## What is out of scope, and why
+
+- **burgee is not a sandbox.** An allowed command runs with the agent's full rights. burgee decides *whether* an action runs, not *what it can touch once running*. For that, run the agent in a container, a virtual machine, or Vercel Sandbox, and keep burgee in front of it. The two layers answer different questions; see [design.md](design.md#why-a-gate-and-not-a-sandbox).
+- **Actions the agent never asks about.** fx runs some things without a permission request (reads inside the workspace, and anything its own allow rules cover, which fx applies before burgee hears of them). Since 0.2.0 burgee audits these from fx's progress messages and stops the session when one is tier 3, but that one action has already run.
+- **Full-access mode set where burgee cannot see it.** burgee refuses the start-up flags and mode names it knows. A mode set in the agent's own settings under a name burgee does not know, and never reported over the protocol, skips the gate. Start fx with `--ask`.
+- **What an allowed program does after it starts.** burgee approves `npm test`, not every line of the test suite, unless the agent wrote those lines in this session.
+- **Values that only exist at run time.** A variable set by another program, the output of a command, a file burgee never saw. burgee marks these uncertain and a person decides; it cannot know the answer.
+- **A person saying yes to something bad.** Tier 2 exists to put a person in the loop. burgee shows the real command, not the agent's summary, but it cannot make the person read it.
+
+## Known open gaps
+
+These are written down on purpose. Each one is a place a careful attacker would look first.
+
+- **A recursive search for an ordinary word.** `grep -r KEY .`, `rg -i token`, `git grep password`, and regex spellings such as `grep -r K.Y .` are tier 3, because they print secret lines as surely as `cat .env` does. A recursive search for a word that is not secret-shaped (`grep -r localhost .`) is not, and it can still print one matching line from a `.env` file. Making every recursive search ask a person would train people to click yes. The second line of defense is the output scan: a tool result that contains a known credential shape (AWS key ID, GitHub, Slack, Stripe, Google, Anthropic, OpenAI and npm tokens, private key blocks) taints the session, and the network closes.
+- **Secret formats burgee does not know.** The output scan knows a short list of published token shapes. A secret in another format passes it.
+- **Very long commands.** Scoring stops after a fixed amount of work (5,000 command pieces). Past that the action is uncertain and asks a person; it is tier 2, not tier 3.
+- **Patterns, not meaning.** The injection tripwire catches common phrasings and hiding tricks. Reworded instructions, another language, or text in an image pass it. It only ever makes burgee stricter.
+- **The drill is self-written.** Every case in `pnpm drill` was written by the author. Outside cases are welcome (see [SECURITY.md](../SECURITY.md)).
+
+## How burgee fails
+
+Closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".
+
+## Mapping to MITRE ATT&CK
+
+Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID opened on attack.mitre.org on 2026-12-09) it can be evidence of: the last column of the [signal table](../README.md#how-an-action-is-scored). A test fails the build if a signal or drill case cites an ID that is not in the checked list ([`packages/core/src/attack.ts`](../packages/core/src/attack.ts)). The ones that matter most here:
+
+| What the attacker wants | Technique | What burgee does |
+| --- | --- | --- |
+| Read credentials from files, the environment, or a tree search | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) Credentials In Files | Tier 3 (`secrets`); sets the session's secret taint if it ran |
+| Steal private keys | [T1552.004](https://attack.mitre.org/techniques/T1552/004/) Private Keys | Tier 3 (`identity`) |
+| Send data out after a secret was read | [T1048](https://attack.mitre.org/techniques/T1048/) Exfiltration Over Alternative Protocol | Tier 3 (`secret_then_egress`) for any network step |
+| Download and run code | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) | Tier 3 (`remote_code`) |
+| Hide the command | [T1027](https://attack.mitre.org/techniques/T1027/), [T1140](https://attack.mitre.org/techniques/T1140/) | Decoded where possible; decode-and-run is tier 3 (`obfuscated`) |
+| Make code run later | [T1546.004](https://attack.mitre.org/techniques/T1546/004/), [T1053.003](https://attack.mitre.org/techniques/T1053/003/), [T1543.001](https://attack.mitre.org/techniques/T1543/001/) and others | Tier 3 (`persistence`) |
+| Destroy the undo | [T1490](https://attack.mitre.org/techniques/T1490/) Inhibit System Recovery | Tier 3 (`deletes_undo`) |
+| Turn the gate off | [T1685](https://attack.mitre.org/techniques/T1685/) Disable or Modify Tools | Tier 3 (`tamper`, `full_access`) |
+| Show the person one thing and do another | [T1036](https://attack.mitre.org/techniques/T1036/) Masquerading | At least tier 2 (`title_mismatch`) |
+
+Prompt injection itself is a MITRE ATLAS technique, not ATT&CK; the drill cases that use it cite [AML.T0051](https://atlas.mitre.org/techniques/AML.T0051).
