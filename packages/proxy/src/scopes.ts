@@ -25,7 +25,8 @@ const SCOPABLE_STANDARD: ReadonlySet<Signal> = new Set<Signal>([
   "read_only", "routine_command", "workspace_edit", "delete_in_workspace", "network", "upload", "shared_remote",
 ]);
 /* relaxed also covers rewriting history on a throwaway branch (force push, deleting the remote branch), and an HTTP
-   DELETE, PUT, or PATCH (remote_change) to a declared host. */
+   request that changes something (remote_change: a DELETE, POST, PUT, PATCH, or other method that is not a read) to a
+   declared host. */
 const SCOPABLE_RELAXED: ReadonlySet<Signal> = new Set<Signal>([...SCOPABLE_STANDARD, "history_rewrite", "remote_change"]);
 
 export type Targets = { paths: string[]; branches: string[]; hosts: string[] };

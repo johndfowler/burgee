@@ -8,7 +8,7 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 `burgee` sits between an editor or host and a coding agent (`fx`, over the Agent Client Protocol (ACP); only fx 0.0.19 and 0.0.20 are tested) on every permission question (`session/request_permission`). It checks how much damage an action could do and decides deterministically:
 
 - **Tier 1 (`1` point by default)**: Runs freely within the session authority budget (read-only operations, recognized build/test commands, workspace edits).
-- **Tier 2 (`10` points by default)**: Waits for a person to approve or reject (destructive commands in the workspace, shared remote changes, package installs, unknown commands, uploads, an HTTP DELETE, or a PUT or PATCH off this computer).
+- **Tier 2 (`10` points by default)**: Waits for a person to approve or reject (destructive commands in the workspace, shared remote changes, package installs, unknown commands, uploads, an HTTP DELETE, or a POST, PUT, PATCH, or other non-read request off this computer, including `gh api` writes).
 - **Tier 3 (never runs)**: Stops immediately (reading `.env` or secret key material, decoding and running obfuscated text, `curl | sh`, modifying identity trust material, touching git undo storage, tampering with `burgee`, running JavaScript in a browser page or reading its cookies or storage with agent-browser, typing a password into a page, adding a certificate authority with `portless trust`, or, with agent-desktop, launching a shell or script, reading the clipboard, notifications, or a password manager, or typing a credential into an app).
 
 ## Non-Negotiable Rule

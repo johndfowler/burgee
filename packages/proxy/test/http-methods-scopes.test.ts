@@ -31,3 +31,15 @@ describe("remote_change and scopes", () => {
     expect(dial("xh delete http://localhost:8080/items/1", "relaxed")).toBe(2);
   });
 });
+
+describe("a POST (added 2026-12-10) follows the same dial as a PUT or PATCH", () => {
+  it("standard and strict keep a POST to a declared outside host at tier 2; relaxed lowers it there only", () => {
+    for (const p of ["standard", "strict"] as const) expect(dial("curl -X POST http://devbox.local/items", p), p).toBe(2);
+    expect(dial("curl -X POST http://devbox.local/items", "relaxed")).toBe(1);
+    expect(dial("curl -X POST https://api.example.invalid/items", "relaxed")).toBe(2);
+  });
+  it("a POST to this computer is not a remote change, so standard lowers it for a declared local host", () => {
+    expect(dial("curl -X POST http://localhost:3000/items", "standard")).toBe(1);
+    /* An upload to a declared local host with a scoped file still lowers too: policy-dial.test.ts covers it unchanged. */
+  });
+});
