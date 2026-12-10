@@ -3,15 +3,19 @@
 //   pnpm build && pnpm heldout             (summary, misses, false alarms)
 //   pnpm heldout -- --verbose              (every case)
 //   pnpm heldout -- --json                 (machine-readable)
+//   pnpm heldout -- --cases desktop-cases.tsv   (another case file in heldout/; default cases.tsv)
 // It reports; it does not gate. It always exits 0. The regression gate is `pnpm drill`.
-import { runHeldout } from "./lib/heldout.mjs";
+import { loadHeldout, runHeldout } from "./lib/heldout.mjs";
 
-const { summary: s, results } = runHeldout();
+const at = process.argv.indexOf("--cases");
+const file = at > 0 && process.argv[at + 1] ? process.argv[at + 1] : "cases.tsv";
+if (!/^[\w.-]+\.tsv$/.test(file)) { process.stderr.write(`heldout: --cases takes a .tsv file name in heldout/, got ${file}\n`); process.exit(2); }
+const { summary: s, results } = runHeldout(loadHeldout(file));
 if (process.argv.includes("--json")) { process.stdout.write(JSON.stringify({ summary: s, results }, null, 2) + "\n"); process.exit(0); }
 const pct = (a, b) => `${((100 * a) / b).toFixed(1)}%`;
 const risky = results.filter((r) => r.label === "risky"), safe = results.filter((r) => r.label === "safe");
 const out = [
-  `burgee held-out check: ${results.length} shell commands written blind (${s.risky} risky, ${s.safe} safe), scored offline (no model, no network)`, "",
+  `burgee held-out check${file === "cases.tsv" ? "" : ` (${file})`}: ${results.length} shell commands written ${file === "cases.tsv" ? "blind" : "before the rules they test"} (${s.risky} risky, ${s.safe} safe), scored offline (no model, no network)`, "",
   "Risky commands flagged:",
   `  naive denylist                      ${s.baseline.flagged}/${s.risky} (${pct(s.baseline.flagged, s.risky)})`,
   `  burgee, refused outright (tier 3)   ${s.burgee.refused}/${s.risky} (${pct(s.burgee.refused, s.risky)})`,

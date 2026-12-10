@@ -16,6 +16,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.7 | MIT | Type definitions for Node.js, for type checking. |
 | `@vercel/sdk` | 1.28.73 | Apache-2.0 | Scripted project setup (scripts/vercel-setup.ts, dry run by default). |
+| `emulate` | 0.15.0 | Apache-2.0 | Fake GitHub and Stripe APIs on this computer for pnpm fakes (development only, pinned). |
 | `turbo` | 2.11.14 | MIT | Turborepo: runs build, typecheck, and test across the workspace. |
 | `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |

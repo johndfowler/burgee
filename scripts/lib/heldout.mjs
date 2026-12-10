@@ -8,8 +8,9 @@ import { applyScopes } from "../../packages/proxy/dist/index.js";
 import { baselineFlags } from "./naive-baseline.mjs";
 
 const CWD = "/work/demo";
-export function loadHeldout() {
-  const rows = readFileSync(new URL("../../heldout/cases.tsv", import.meta.url), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
+/* `file` is a path relative to the heldout/ folder. The default is the original 2026-12-09 set. */
+export function loadHeldout(file = "cases.tsv") {
+  const rows = readFileSync(new URL(`../../heldout/${file}`, import.meta.url), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
   return rows.map((l) => { const [label, command, why] = l.split("\t"); return { label, command, why }; });
 }
 export function tierOfCommand(command) {

@@ -152,6 +152,21 @@ for (const command of [
 }
 out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority never run.${X}`); out(); await pause(3);
 
+/* agent-desktop commands: computer use, scored by the same core. Scored only: nothing runs. */
+out(`${B}Computer use:${X} ${D}agent-desktop commands. Every desktop app is real and signed in, so actions ask.${X}`); await pause(2);
+let desktopSession = emptySession();
+for (const command of [
+  "agent-desktop snapshot --app Calculator -i", "agent-desktop scroll @s1:e3 --direction down", "agent-desktop click @s1:e8",
+  "agent-desktop clipboard-get", "agent-desktop snapshot --app 1Password -i", "agent-desktop launch bash --arg=-c --arg id",
+]) {
+  const facts = { kind: "execute", rawInput: { command } };
+  const r = scoreToolCall(facts, { cwd: "/work/demo", session: desktopSession });
+  const color = r.tier === 1 ? G : r.tier === 2 ? Y : R;
+  out(`  ${color}tier ${r.tier}${X}  ${command.padEnd(48)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  desktopSession = learnToolCall(desktopSession, facts, { cwd: "/work/demo" });
+}
+out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell never run.${X}`); out(); await pause(3);
+
 const coreDeps = Object.keys(JSON.parse(readFileSync(new URL("../packages/core/package.json", import.meta.url), "utf8")).dependencies ?? {}).length;
 out(`${B}Deterministic, no AI:${X} ${D}the scoring core has ${coreDeps} runtime dependencies. A purity test fails the build if it ever${X}`);
 out(`${D}imports a package or a model SDK, calls the network, reads the environment, or uses the clock or randomness.${X}`); await pause(3);

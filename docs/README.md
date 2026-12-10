@@ -29,3 +29,4 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0008](adr/0008-policy-dial-presets-and-scopes.md) | A policy dial: presets, and declared scopes that can move tier 2 to tier 1 but never move tier 3. |
 | [0009](adr/0009-attack-ids-session-taint-and-drill.md) | MITRE ATT&CK technique IDs, session taint, and the attack-chain drill. |
 | [0010](adr/0010-browser-agents-and-local-trust-store.md) | Scoring agent-browser and portless commands inside the existing mapping, taint, and drill. |
+| [0011](adr/0011-computer-use-and-fake-apis.md) | Scoring agent-desktop (computer use) commands, and running an agent session against fake APIs from emulate. |
