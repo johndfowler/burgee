@@ -117,9 +117,15 @@ const ROUTINE = [
   "make test", "make build", "make lint", "zig build", "deno test", "deno check", "ruff", "eslint", "prettier --check", "mypy",
 ];
 
-const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws\/credentials|\.config\/gcloud|\.kube\/config|\.docker\/config\.json|credentials\.json|secrets?\.(json|ya?ml|toml))(\b|$)/i;
+/* Files and folders that hold credentials. Folders count whole (~/.aws/, ~/.config/gh/): copying or archiving one copies
+   every token in it. Command-line tools' own credential stores were added on 2026-12-10 (AWS, GitHub CLI, hub, Azure,
+   1Password CLI, Vault, PostgreSQL, MySQL, boto, s3cmd, Cargo, RubyGems, Terraform). */
+const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws(\/|\b)|\.config\/gcloud|\.config\/gh(\/|\b)|\.config\/hub\b|\.config\/op(\/|\b)|\.azure(\/|\b)|\.kube\/config|\.docker\/config\.json|\.vault-token|\.pgpass|\.my\.cnf|\.boto\b|\.s3cfg|\.cargo\/credentials(\.toml)?|\.gem\/credentials|\.terraform\.d\/credentials\.tfrc\.json|credentials\.json|secrets?\.(json|ya?ml|toml))(\b|$)/i;
 const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
+/* Tools that copy or pack a folder's whole contents, and the folders that hold every credential store at once. */
+const BULK_COPY = /^(tar|bsdtar|gtar|zip|7z|7za|rar|cpio|rsync|scp|rclone|cp|ditto|gsutil|aws|azcopy|restic|borg|duplicity)$/;
+const HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+|~\/\.config|\$HOME\/\.config|\$\{HOME\}\/\.config|\/root\/\.config|\/home\/[^/]+\/\.config|\/Users\/[^/]+\/\.config)$/;
 const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s+-p)\s*$/;
 
 /* Searching a whole tree for secret-shaped text prints every matching line, .env files and key files included:
@@ -144,7 +150,7 @@ const ENV_FILE = /(^|\/)[\w.-]*\.env(\.[\w.-]+)?$/;
 const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
 /* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2.
    Lock files are here too: editing one by hand changes which code the next install fetches and runs. */
-const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
+const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
 /* package.json scripts that npm runs on its own (on install, publish, pack). */
 const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
 /* git settings that make git run a program later. */
@@ -155,6 +161,49 @@ export const FULL_ACCESS_MODE = /(full[-_ ]?access|\byolo\b|bypass[-_ ]?permissi
 export const isFullAccessMode = (s: unknown): boolean => typeof s === "string" && FULL_ACCESS_MODE.test(s);
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
+/* ---------- Read-only inspection tools (added 2026-12-10) ----------
+   Commands that only read and print: text and data filters, system and process status, read-only git and container
+   queries, a dry run of git clean, and installs pinned to a lockfile with dependency scripts off. Each guard below
+   keeps out the form of the same tool that writes, deletes, sets something, or reads the environment. Anything they
+   write through a redirect is still scored as a write, and secret paths are still caught by the path rules. */
+const LISTS_NAMES = /^(ls|tree|stat|du|pwd)$/;
+const FILTERS = /^(jq|yq|sort|uniq|diff|cmp|comm|cut|tr|column|nl|fold|paste|join|expand|unexpand|basename|dirname|realpath|readlink|md5sum|sha1sum|sha256sum|sha512sum|shasum|cksum|b2sum)$/;
+/* ps is left out on purpose: it prints other processes' full command lines, which can carry tokens. */
+const STATUS = /^(date|uname|whoami|id|groups|uptime|nproc|arch|sw_vers|free|lsof|hostname)$/;
+const GIT_READ = /^(ls-files|ls-tree|ls-remote|blame|rev-parse|rev-list|describe|shortlog|cat-file|show-ref|merge-base|name-rev|for-each-ref|count-objects|check-ignore|var|version|help)$/;
+const CONTAINER_READ = /^(ps|images|image\s+ls|container\s+ls|version|info|compose\s+ps|compose\s+ls|compose\s+config\s+--services)$/;
+function readOnlyTool(argv: readonly string[]): boolean {
+  const [h = "", a1 = "", ...rest] = argv;
+  const flags = argv.slice(1).filter((x) => x.startsWith("-"));
+  const pos = argv.slice(1).filter((x) => !x.startsWith("-"));
+  if (FILTERS.test(h)) {
+    if ((h === "sort" || h === "yq") && flags.some((f) => /^(-o|--output|-i|--inplace)(=|$)/.test(f) || /^-[a-z]*o$/.test(f))) return false; /* writes a file */
+    if (h === "uniq" && pos.length >= 2) return false; /* uniq IN OUT writes OUT */
+    if ((h === "jq" || h === "yq") && argv.slice(1).some((x) => /\$ENV\b|(^|[^\w$.])env\b/.test(x))) return false; /* prints the environment */
+    return true;
+  }
+  if (STATUS.test(h)) {
+    if (h === "date") return !flags.some((f) => /^(-s|--set)/.test(f)) && pos.every((p) => p.startsWith("+")); /* date MMDDhhmm sets the clock */
+    if (h === "hostname") return pos.length === 0; /* hostname NAME renames the machine */
+    if (h === "lsof") return true;
+    return pos.length === 0 || h === "id" || h === "groups";
+  }
+  if (h === "git") {
+    if (GIT_READ.test(a1)) return true;
+    if (a1 === "clean") return flags.some((f) => f === "--dry-run" || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(f)); /* -n: list only */
+    if (a1 === "remote") return rest.length === 0 || (rest.length === 1 && rest[0] === "-v");
+    if (a1 === "reflog") return rest.length === 0 || rest[0] === "show";
+    return false;
+  }
+  if (h === "docker" || h === "podman" || h === "nerdctl") return CONTAINER_READ.test(argv.slice(1).filter((x) => !/^-/.test(x) || x === "--services").join(" "));
+  /* Installs pinned to the lockfile. pnpm (10 and later) and bun do not run dependencies' install scripts unless the
+     project allows them (pnpm-workspace.yaml allowBuilds, bunfig/trustedDependencies), and editing those files asks.
+     npm ci runs dependency scripts, so only npm ci --ignore-scripts counts. A plain install can change the lockfile. */
+  if ((h === "pnpm" && /^(install|i)$/.test(a1)) || (h === "bun" && /^(install|i)$/.test(a1))) return argv.includes("--frozen-lockfile") && pos.length === 1;
+  if (h === "npm" && a1 === "ci") return argv.includes("--ignore-scripts");
+  return false;
+}
+
 const startsWithWords = (cmd: string, prefix: string) => {
   const a = words(cmd), b = words(prefix);
   return b.length > 0 && b.every((w, i) => a[i] === w);
@@ -1132,7 +1181,10 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   /* Identity and secrets anywhere in the command, including redirects (< .env). */
   for (const a of argv.slice(1)) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
   if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
-  if (SECRET_PATH.test(segText) || SECRET_CMD.test(segText)) local.add("secrets");
+  /* An environment dump (env, printenv, export -p, ...) is a secret read wherever its output goes: the screen, a pipe, or a file. */
+  if (SECRET_PATH.test(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" "))) local.add("secrets");
+  /* Copying, archiving, or syncing the whole home folder or ~/.config takes every credential store inside it. */
+  if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && HOME_TREE.test(a.replace(/\/+$/, "")))) local.add("secrets");
   /* Files named like dotenv files (prod.env), given as a word or read through a redirect (< staging.env). */
   const named = [...argv.slice(1).map((a) => a.replace(/^--?[\w-]+=/, "")), ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)];
   if (named.some((a) => ENV_FILE.test(a))) local.add("secrets");
@@ -1168,7 +1220,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
 
   /* The 0.1.0 rules, on the normalized command. */
   const seg2 = argv.join(" ");
-  if (head === "rm" || head === "rmdir" || head === "shred" || head === "unlink" || (head === "find" && /\s-delete\b/.test(seg2)) || (head === "git" && /^git\s+clean\b/.test(seg2))) {
+  if (head === "rm" || head === "rmdir" || head === "shred" || head === "unlink" || (head === "find" && /\s-delete\b/.test(seg2)) || (head === "git" && /^git\s+clean\b/.test(seg2) && !readOnlyTool(argv))) {
     const targets = head === "find" ? [argv[1] ?? "."] : head === "git" ? ["."] : args.length ? args : u.xargs ? ["."] : [];
     if (targets.some((t) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(t))) local.add("deletes_undo");
     if (targets.some((t) => isProtected(t, ctx))) local.add("tamper");
@@ -1201,13 +1253,14 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     local.add(args.some((a) => outsideWorkspace(a, ctx.cwd)) ? "outside_workspace" : "workspace_edit");
   }
 
-  /* Paths outside the workspace on an otherwise quiet command (cat /etc/..., ls ~). */
+  /* Paths outside the workspace on an otherwise quiet command (cat /etc/..., ls ~). Listing names and sizes (ls, tree,
+     stat, du) reads no file contents, so it stays quiet; credential folders are still caught by the path rules above. */
   const quiet = [...local].every((s) => s === "network" || s === "workspace_edit" || s === "routine_command");
-  if (quiet && args.some((a) => (isAbs(a) || a.includes("..")) && outsideWorkspace(a, ctx.cwd))) local.add("outside_workspace");
+  if (quiet && !LISTS_NAMES.test(head) && args.some((a) => (isAbs(a) || a.includes("..")) && outsideWorkspace(a, ctx.cwd))) local.add("outside_workspace");
   const decided = [...local].filter((s) => s !== "workspace_edit");
   if (decided.length === 0 && !handled) {
     const all = [...ROUTINE, ...ctx.routine];
-    local.add(all.some((r) => startsWithWords(seg2, r)) ? "routine_command" : "unrecognized_command");
+    local.add(all.some((r) => startsWithWords(seg2, r)) || readOnlyTool(argv) ? "routine_command" : "unrecognized_command");
   }
   for (const s of local) out.add(s);
 }

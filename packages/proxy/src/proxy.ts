@@ -291,7 +291,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     /* Taint: a step that ran and read a secret (rule a), and what its output says (rules a and b). */
     if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd });
     for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text);
-    if ((status === "in_progress" || status === "completed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
+    /* An unasked call is audited when it runs, and also when it only tried and failed (a read of ~/.npmrc that found no
+       file): the attempt is the signal. A failed attempt never read anything, so it does not set the secret taint above. */
+    if ((status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
       st.audited.add(id);
       const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
       const tier = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
