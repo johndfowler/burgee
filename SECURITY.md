@@ -35,6 +35,7 @@ These are known limits, written down in [docs/threat-model.md](docs/threat-model
 - Actions the agent runs without asking (fx's own allow rules, reads inside the workspace). burgee audits these after the fact.
 - A recursive search for a word that is not secret-shaped (`grep -r localhost .`) is not treated as reading a secret.
 - A person saying yes to a tier 2 question they shouldn't have.
+- The known gaps listed in the threat model (the cloud metadata service, `git show --output=.git/config`, other agents' config files, fx's own key file). They are already known; a new way past the gate is still in scope.
 
 If you think one of these limits is drawn in the wrong place, that is worth a public issue.
 
