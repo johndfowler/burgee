@@ -10,7 +10,7 @@
     "#*": "./agent/*"
   },
   "engines": {
-    "node": ">=22"
+    "node": "26.x"
   },
   "scripts": {
     "build": "node scripts/build.mjs",

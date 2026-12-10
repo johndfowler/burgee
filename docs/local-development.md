@@ -50,7 +50,7 @@ It refuses to start an agent with a flag that turns off permission questions (fo
 
 ### `packages/scorer` (`@johndfowler/burgee-scorer`)
 
-The Model Context Protocol (MCP) server that serves `score_action` and `explain_tiers` at `mcp.johndfowler.com`. It's built with `eve`, which needs Node.js 24. On Node.js 22, `pnpm build` runs a TypeScript check for this package instead and says so; its tests still run. With Node.js 24, `pnpm --filter @johndfowler/burgee-scorer dev` starts it locally.
+The Model Context Protocol (MCP) server that serves `score_action` and `explain_tiers` at `mcp.johndfowler.com`. It's built with `eve`, which needs Node.js 24 or newer. On Node.js 22, `pnpm build` runs a TypeScript check for this package instead and says so; its tests still run. With Node.js 24 or 26, `pnpm --filter @johndfowler/burgee-scorer dev` starts it locally. Vercel builds it on Node.js 26 (`engines.node` is `26.x`).
 
 ### `packages/viewer` (`@johndfowler/burgee-viewer`)
 
@@ -117,6 +117,15 @@ curl -s -X POST -H 'content-type: application/json' \
 
 Add `"remote": true` to also ask the public scorer at `mcp.johndfowler.com`. The answer uses the higher of the two tiers, so the remote answer can only make it stricter.
 
+## Node.js versions
+
+| Package | `engines.node` | Why |
+| --- | --- | --- |
+| root, `packages/core`, `packages/proxy`, `packages/drop` | `>=22` | Libraries and the CLI people install or run locally. CI tests 22, 24, and 26. `packages/drop` is uploaded as static files to Vercel Drop, not built by Vercel. |
+| `packages/viewer`, `packages/scorer`, `examples/nitro`, `examples/sveltekit`, `examples/fastapi` | `26.x` | Deployed to Vercel. `engines.node` overrides the Node.js version in the Vercel project settings, and Vercel's build only picks Node.js 26 when the range rules out anything older than 26 (checked against `getSupportedNodeVersion` in vercel/vercel `packages/build-utils` on 2026-12-10), so `>=22` would keep these on 24. |
+
+On Node.js 22 or 24, `pnpm install` warns "Unsupported engine" for the five `26.x` packages. It is a warning only: they still install, build, typecheck, and test on 22 and 24, and CI checks that.
+
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs, on Node.js 22 and Node.js 24: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, `pnpm heldout`, and the scripted demo. None of them calls a model. Node.js 24 also runs the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs, on Node.js 22, 24, and 26: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, `pnpm heldout`, and the scripted demo. None of them calls a model. Node.js 24 and 26 also run the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.

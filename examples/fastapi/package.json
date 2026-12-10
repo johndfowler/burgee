@@ -10,5 +10,8 @@
     "build": "python3 -m py_compile api/index.py",
     "typecheck": "python3 -m py_compile api/index.py test_app.py",
     "test": "node -e \"import('node:fs').then(({existsSync})=>import('node:child_process').then(({execFileSync})=>execFileSync(existsSync('.venv/bin/python')?'.venv/bin/python':'python3',['-m','pytest','-q'],{stdio:'inherit'})))\""
+  },
+  "engines": {
+    "node": "26.x"
   }
 }

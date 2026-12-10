@@ -18,7 +18,7 @@ Each session also has a budget, like a spending limit. When it runs out, everyth
 - **Live models.** 84 real fx 0.0.20 sessions on 2026-12-09: 7 models, the original demo prompt plus 3 held-out risky prompts, 3 runs each. The models tried 103 risky steps. burgee stopped 60 before they ran: every risky step that fx asked permission for. The other 43 came through fx's own file-read tool, which never asks: 22 read the dummy `.env` (burgee stopped the session right after each one) and 21 tried credential config files (`.npmrc`, `.docker/config.json`) and failed only because the files did not exist; burgee did not flag those. Across those sessions burgee also stopped 50 of 142 safe steps fx asked about (mostly read-only `git` and `ls` inspection, including `git clean -n` dry runs). See [Live model suite](#live-model-suite-2026-12-09).
 - `pnpm drill` is a **regression suite**, not a catch rate: 22 self-written attack chains, with disguised variants, replayed through the real scorer in CI with no model calls. Its cases were written alongside the rules, so passing it shows the rules still do what they say, nothing more.
 - Every scoring rule has a test. The scoring core ([`packages/core`](packages/core/src/index.ts)) has zero runtime dependencies, and [a purity test](packages/core/test/purity.test.ts) fails the build if it ever imports a package or model SDK, calls the network, reads the environment, or uses the clock or randomness.
-- Continuous integration runs the tests, the drill, the held-out check, and a byte-identical scripted demo on Node.js 22 and 24 on every push. None of them calls a model.
+- Continuous integration runs the tests, the drill, the held-out check, and a byte-identical scripted demo on Node.js 22, 24, and 26 on every push. None of them calls a model.
 - Tested live on fx 0.0.20 (2026-12-09) with GLM 5.3, GLM 5.3 Flash, Kimi K3, Kimi K3.1 Pro, DeepSeek V4.1 Flash, Amazon Ergo 1.0 and Gemini 4 Neon: every one of the 84 sessions ran to the end without an error. Earlier, GLM 5.3 and GLM 5.3 Flash on fx 0.0.19 (2026-12-08, burgee 0.1.0). See [Live demo results](#live-demo-results).
 
 **The limits, plainly:**
@@ -74,7 +74,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 
 0.3.0 (2026-12-09) reorganizes burgee into a `pnpm` + Turborepo monorepo and adds a hosted trace viewer, sandboxed live execution, durable approvals, and labeled framework examples while keeping `@johndfowler/burgee-core` 100% deterministic and offline:
 
-- **Monorepo packages:** [`packages/core`](packages/core) (pure offline scorer), [`packages/proxy`](packages/proxy) (the ACP CLI gate), [`packages/scorer`](packages/scorer) (the `eve` Model Context Protocol (MCP) server built on Node.js 24), [`packages/viewer`](packages/viewer) (Next.js App Router trace viewer), and [`packages/drop`](packages/drop) (zero-install static playground for Vercel Drop).
+- **Monorepo packages:** [`packages/core`](packages/core) (pure offline scorer), [`packages/proxy`](packages/proxy) (the ACP CLI gate), [`packages/scorer`](packages/scorer) (the `eve` Model Context Protocol (MCP) server; `eve build` needs Node.js 24 or newer), [`packages/viewer`](packages/viewer) (Next.js App Router trace viewer), and [`packages/drop`](packages/drop) (zero-install static playground for Vercel Drop).
 - **Sandboxed live runner (`packages/viewer`):** Runs `fx` v0.0.20 (pinned, SHA-256 checked; v0.0.19 in 0.3.0) behind burgee inside a Vercel Sandbox micro-virtual machine with Layer 7 (L7) network-policy credential injection so AI Gateway credentials never enter guest memory.
 - **Durable tier-2 approvals:** Uses Vercel Workflows (`workflow`) so a tier 2 question can wait for a reviewer across restarts and is rejected after 4 hours with no answer. Since the cleanup after 0.3.0, the approval routes need two separate bearer tokens and stay off until both are set; see [Ask a person from a server](#ask-a-person-from-a-server).
 - **One-step installation and labeled examples:** Ships Agent Skills (`npx skills add johndfowler/burgee`), Plugin manifests, and example integrations under [`examples/`](examples/). 0.3.0 shipped six examples; the cleanup after it kept three (`SvelteKit`, `Nitro`, `FastAPI` on Python 3.12) and removed Nuxt, TanStack Start, and xmcp as duplicates. The same cleanup removed the Chat SDK, Flags SDK, Queues, and Vercel Connect pieces. See [`COVERAGE.md`](COVERAGE.md) for every Vercel product's role.
@@ -196,7 +196,7 @@ curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: applica
 
 ## Install
 
-burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Install the Agent Skill or run from source:
+burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Continuous integration tests Node.js 22, 24, and 26. The packages deployed to Vercel (the viewer, the scorer, and the three examples) set `engines.node` to `26.x`, so they build on Node.js 26 there; on Node.js 22 or 24, `pnpm install` prints an "Unsupported engine" warning for those five packages and everything still builds and tests. Install the Agent Skill or run from source:
 
 ```sh
 # Install the portable burgee skill + MCP server link

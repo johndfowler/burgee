@@ -18,3 +18,4 @@ packages/drop/dist/
 packages/viewer/assets/
 *.tsbuildinfo
 next-env.d.ts
+.eve/
