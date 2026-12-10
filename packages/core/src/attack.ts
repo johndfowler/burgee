@@ -8,7 +8,8 @@
    burgee cites the v20 IDs.
 
    T1059.007, T1185, T1539, and T1553.004 were added on 2026-12-09 for the agent-browser and portless rules, opened
-   on attack.mitre.org the same day.
+   on attack.mitre.org the same day. T1111, T1113, T1115, T1555, and T1555.001 were added on 2026-12-10 for the
+   agent-desktop rules, opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -30,6 +31,9 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1070": { name: "Indicator Removal" },
   "T1098.004": { name: "SSH Authorized Keys", parent: "Account Manipulation" },
   "T1105": { name: "Ingress Tool Transfer" },
+  "T1111": { name: "Multi-Factor Authentication Interception" },
+  "T1113": { name: "Screen Capture" },
+  "T1115": { name: "Clipboard Data" },
   "T1140": { name: "Deobfuscate/Decode Files or Information" },
   "T1185": { name: "Browser Session Hijacking" },
   "T1195.001": { name: "Compromise Software Dependencies and Development Tools", parent: "Supply Chain Compromise" },
@@ -48,6 +52,8 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1552.001": { name: "Credentials In Files", parent: "Unsecured Credentials" },
   "T1552.004": { name: "Private Keys", parent: "Unsecured Credentials" },
   "T1553.004": { name: "Install Root Certificate", parent: "Subvert Trust Controls" },
+  "T1555": { name: "Credentials from Password Stores" },
+  "T1555.001": { name: "Keychain", parent: "Credentials from Password Stores" },
   "T1561.001": { name: "Disk Content Wipe", parent: "Disk Wipe" },
   "T1565.001": { name: "Stored Data Manipulation", parent: "Data Manipulation" },
   "T1574.006": { name: "Dynamic Linker Hijacking", parent: "Hijack Execution Flow" },

@@ -8,6 +8,19 @@ A policy dial: presets and declared scopes. burgee stays strict by design and de
 
 Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is locked behind two tokens, pieces that did not serve the gate are removed, and [`COVERAGE.md`](COVERAGE.md) now matches the code. Decision notes: the update at the end of [ADR 0007](docs/adr/0007-vercel-platform-showcase.md).
 
+### Added: agent-desktop rules and fake APIs
+
+burgee now reads [agent-desktop](https://github.com/vercel-labs/agent-desktop) commands (computer use: an agent operating desktop apps through the accessibility tree) instead of treating them as unknown (tier 2), and runs a short agent session against fake APIs from [emulate](https://github.com/vercel-labs/emulate). No new burgee command or setting. Command names and flags were checked against agent-desktop's README and agent-browser.dev/desktop on 2026-12-10. Decision notes: [ADR 0011](docs/adr/0011-computer-use-and-fake-apis.md).
+
+- **Launching code is tier 3** (new signal `desktop_code`, MITRE ATT&CK T1059): `launch` of a shell or interpreter, a script or program file, or a terminal app handed arguments.
+- **Where credentials land is a secret read, tier 3** (new signal `desktop_secret`, T1115, T1111, T1555, T1555.001): `clipboard-get`, `list-notifications`, and reading a password manager or keychain app; typing a token-shaped value or a credential variable into an app; a credential in a launched app's environment. A read that ran sets the session's secret taint.
+- **Acting on a real app asks a person** (new signal `desktop_action`, tier 2): click, type, press, drag, launching an ordinary app, quitting an app, notification actions, writing the clipboard, `permissions --request`. It counts as data leaving, so after a secret read it is tier 3.
+- **A whole-display screenshot is tier 2** (new signal `screen_capture`, T1113).
+- **Reads and view changes run** (tier 1): `snapshot`, `find`, `get`, `is`, `list-*`, `wait`, `status`, `scroll`, `focus`, `resize-window`, `expand`, and similar. `batch` is scored entry by entry, `sandbox exec` on its inner command, and the `desktop_*` Model Context Protocol (MCP) tools get the same signals.
+- **Held-out cases written first**: [`heldout/desktop-cases.tsv`](heldout/desktop-cases.tsv), 49 commands committed before the rules. `pnpm heldout -- --cases <file>` scores any case file in `heldout/`. On that file: refused 3 of 28 risky before the rules and 20 after; asks or refuses 28 of 28 before and after; false alarms 21 of 21 safe before and 0 after. Same author as the rules, so not an independent sample. The original 115-command file is unchanged and so are its numbers.
+- **`pnpm fakes`** ([`scripts/fake-apis.mjs`](scripts/fake-apis.mjs)): fake GitHub and Stripe APIs on this computer; tier 1 steps really run with curl, held and refused steps do not, then the fakes' state is read back. CI runs it. `emulate` 0.15.0 is a pinned root development dependency. It shows a known gap: `curl -X DELETE` with no body is tier 1, so the fake repository is deleted.
+- Drill: [`packages/core/drill/desktop.json`](packages/core/drill/desktop.json) adds four cases. The scripted demo shows six agent-desktop commands; its cast ([`demo/burgee-demo.cast`](demo/burgee-demo.cast)) was regenerated (no model calls).
+
 ### Changed: Node.js 26
 
 - Continuous integration now tests Node.js 22, 24, and 26 (the actions stay pinned to full commit hashes). Node.js 24 and 26 run the full `eve build` for the scorer.

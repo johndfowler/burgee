@@ -38,6 +38,7 @@ const WHY = {
   "@vercel/speed-insights": "Page speed measurements for the viewer (URLs redacted).",
   "ai": "AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier.",
   "botid": "Bot protection on the viewer's routes that cost money.",
+  "emulate": "Fake GitHub and Stripe APIs on this computer for pnpm fakes (development only, pinned).",
   "esbuild": "Bundles the offline scorer for the static drop site.",
   "eve": "MCP server runtime for the scorer package.",
   "h3": "HTTP framework for the Nitro example.",

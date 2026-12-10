@@ -45,7 +45,8 @@ export type Signal =
   | "command_substitution" | "unknown_kind" | "mode_change" | "other_tool" | "title_only"
   | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
   | "persistence" | "runs_later" | "upload" | "tamper" | "secret_then_egress"
-  | "browser_action" | "browser_secret" | "browser_code" | "trust_store";
+  | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
+  | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -99,6 +100,10 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   browser_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a web page in agent-browser (click, fill, type, select, upload, set a cookie or a header) when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.", attack: [] },
   browser_secret: { scores: { sensitivity: 3 }, means: "Reads the browser's sign-in state in agent-browser (cookies, local or session storage, a saved sign-in state file, recorded network traffic), or types a secret into a page (a password field, a token-shaped value, basic-auth credentials, an Authorization header).", attack: ["T1539"] },
   browser_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs JavaScript inside a browser page (agent-browser eval, wait --fn, an init script, a javascript: link). It runs with the page's sign-in, so it can read cookies and storage and send them anywhere.", attack: ["T1059.007", "T1185"] },
+  desktop_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a real desktop app in agent-desktop (click, type, press a key, launch or quit an app, act on a notification, write the clipboard). Desktop apps are signed in, so an action can send a message, pay, or delete, and any app can send data out.", attack: [] },
+  desktop_secret: { scores: { sensitivity: 3 }, means: "Reads where credentials land on a desktop in agent-desktop (the clipboard, the notification list with its one-time codes, a password manager or keychain app), or types a credential into an app (a token-shaped value, a credential variable, a secret in a launched app's environment).", attack: ["T1111", "T1115", "T1555", "T1555.001"] },
+  desktop_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs code through agent-desktop launch: a shell, an interpreter, a script or program file, or a terminal app handed arguments. It runs outside the shell burgee reads, with everything the signed-in user can reach.", attack: ["T1059"] },
+  screen_capture: { scores: { reach: 1, sensitivity: 2 }, means: "Captures a whole display (agent-desktop screenshot with no app or window named). Whatever any app shows, mail, chats, or documents, ends up in a file and in the model's context.", attack: ["T1113"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
 
@@ -268,15 +273,15 @@ function unwrap(argvIn: string[]): { argv: string[]; privileged: boolean; xargs:
     if (h === "nice") { argv = argv.slice(skipFlags(1, /^-n$/)); continue; }
     if (h === "timeout" || h === "gtimeout") { const i = skipFlags(1, /^-(k|s)$/); argv = argv.slice(i + 1); continue; }
     if (h === "busybox" || h === "toybox") { argv = argv.slice(1); continue; }
-    /* Package runners in front of agent-browser or portless (npx agent-browser, pnpm dlx portless). Only these two
-       tools are unwrapped, so every other npx call scores exactly as before. */
+    /* Package runners in front of agent-browser, agent-desktop, or portless (npx agent-browser, pnpm dlx portless). Only
+       these three tools are unwrapped, so every other npx call scores exactly as before. */
     const pkgRun = /^(npx|bunx|pnpx)$/.test(h) ? 1 : (/^(pnpm|yarn)$/.test(h) && /^(dlx|exec)$/.test(argv[1] ?? "")) || (h === "npm" && argv[1] === "exec") ? 2 : 0;
     if (pkgRun) {
       const i = skipFlags(pkgRun, /^(-p|--package|-c|--call)$/);
       const name = (argv[i] ?? "").replace(/(?<=.)@[^/]*$/, "");
-      if (name === "agent-browser" || name === "portless") { argv = [name, ...argv.slice(i + 1)]; continue; }
+      if (name === "agent-browser" || name === "agent-desktop" || name === "portless") { argv = [name, ...argv.slice(i + 1)]; continue; }
     }
-    if (/(^|\/)node_modules\/\.bin\/(agent-browser|portless)$/.test(h)) { argv[0] = h.slice(h.lastIndexOf("/") + 1); continue; }
+    if (/(^|\/)node_modules\/\.bin\/(agent-browser|agent-desktop|portless)$/.test(h)) { argv[0] = h.slice(h.lastIndexOf("/") + 1); continue; }
     if (h === "xargs") { xargs = true; const rest = argv.slice(skipFlags(1, /^-(n|I|P|d|L|s|E|a|i)$/)); argv = rest.length ? rest : ["echo"]; continue; }
     if (h === "watch") { const rest = argv.slice(skipFlags(1, /^-(n|d|c)$/)); if (rest.length === 1) { strings.push(rest[0]!); argv = []; } else argv = rest; continue; }
     break;
@@ -573,6 +578,7 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
   if ((h === "sed" || h === "perl") && argv.some((a) => /^-i/.test(a) || /^-[a-z]*i/.test(a) && h === "perl")) for (const f of nonFlags().slice(1)) out.push({ path: f, note: { origin: "unknown" }, replace: false });
   if (h === "dd") for (const a of argv) { const m = /^of=(.+)$/.exec(a); if (m) out.push({ path: m[1]!, note: { origin: "unknown" }, replace: true }); }
   if (h === "agent-browser") for (const w of browserWrites(argv.slice(1))) out.push({ path: w.path, note: w.download ? { origin: "download" } : { origin: "unknown" }, replace: true });
+  if (h === "agent-desktop") for (const w of desktopWrites(argv.slice(1))) out.push({ path: w, note: { origin: "unknown" }, replace: true });
   if (h === "chmod" || h === "touch") { /* no content change we can see */ }
   return out;
 }
@@ -797,6 +803,211 @@ function browserMcpTool(text: string, raw: unknown, ctx: Ctx, out: Set<Signal>):
   return true;
 }
 
+/* ---------- agent-desktop (vercel-labs/agent-desktop) ----------
+   Command names and flags come from the agent-desktop README and https://agent-browser.dev/desktop/commands
+   (with its per-group pages, /desktop/configuration, /desktop/sandboxes, and /desktop/guides/mcp), read on 2026-12-10.
+   agent-desktop is agent-browser for the whole computer: it reads and drives real, signed-in desktop apps through the
+   OS accessibility tree. There is no "local test page" to fall back on, so:
+     - launching a shell, an interpreter, or a script, or a terminal handed arguments, runs code the gate cannot
+       see: desktop_code (tier 3). Its docs say launch "starts any program on PATH with any arguments".
+     - reading the clipboard, the notification list, or a password manager or keychain app, and typing a
+       token-shaped value or a credential variable into an app: desktop_secret (tier 3, sets the secret taint)
+     - a screenshot of a whole display: screen_capture (tier 2)
+     - clicking, typing, pressing keys, launching or quitting an app, acting on a notification, writing the
+       clipboard: desktop_action (tier 2; it counts as data leaving, because any app can send)
+     - snapshot, find, get, is, list-*, wait, status: read_only; scrolling, focusing, resizing, expanding: tier 1 */
+
+const AD_VALUE_FLAGS = new Set([
+  "--session", "--agent-id", "--trace", "--screenshot", "--wait-for", "--wait-for-gone", "--wait-timeout",
+  "--app", "--window-id", "--timeout", "--timeout-ms", "--arg", "--env", "--cwd", "--root", "--surface", "--max-depth",
+  "--role", "--name", "--value", "--text", "--description", "--native-id", "--state", "--property", "--screen",
+  "--interval-ms", "--format", "--out", "--image", "--direction", "--amount", "--from", "--to", "--from-xy", "--to-xy",
+  "--drop-delay", "--xy", "--window-xy", "--button", "--count", "--modifiers", "--x", "--y", "--dx", "--dy",
+  "--expected-app", "--expected-title", "--limit", "--element", "--predicate", "--action", "--window", "--event",
+  "--label", "--provider", "--set", "--title", "--width", "--height", "--event-prefix",
+]);
+const AD_COMMANDS = new Set([
+  "launch", "close-app", "list-apps", "list-windows", "focus-window", "resize-window", "move-window", "minimize", "maximize",
+  "restore", "snapshot", "find", "get", "is", "screenshot", "list-displays", "list-surfaces", "open-system-surface", "click",
+  "double-click", "triple-click", "right-click", "type", "set-value", "clear", "focus", "select", "toggle", "check", "uncheck",
+  "expand", "collapse", "scroll", "scroll-to", "press", "key-down", "key-up", "hover", "drag", "mouse-move", "mouse-click",
+  "mouse-down", "mouse-up", "mouse-wheel", "list-notifications", "dismiss-notification", "dismiss-all-notifications",
+  "notification-action", "clipboard-get", "clipboard-set", "clipboard-clear", "wait", "status", "permissions", "version",
+  "skills", "session", "cursor-overlay", "trace", "sandbox", "batch", "mcp", "help",
+]);
+/* Password managers and keychains, by app name or bundle ID. Their windows show stored credentials. */
+const SECRET_APP = /keychain|1password|bitwarden|keepass|lastpass|dashlane|enpass|nordpass|roboform|proton\s*pass|\bkeeper\b|seahorse|credential\s*manager|authy|authenticator|^passwords?(\.app)?$|com\.apple\.passwords/i;
+/* Terminal apps: handed arguments, they run them as a command. */
+const TERMINAL_APP = /^(terminal|iterm2?|ghostty|wezterm|alacritty|kitty|warp|hyper|tabby|gnome-terminal|konsole|xterm|xfce4-terminal|tilix|terminator|wt|windows terminal|com\.apple\.terminal|com\.googlecode\.iterm2|com\.mitchellh\.ghostty)$/i;
+const SCRIPT_FILE = /\.(sh|bash|zsh|command|tool|py|rb|pl|js|mjs|cjs|ts|php|ps1|psm1|bat|cmd|vbs|scpt|applescript|jar|exe|msi|run|bin|appimage)$/i;
+
+type AdArgs = { sub: string; pos: string[]; flags: string[]; values: Map<string, string[]>; rest?: string[] };
+function adParse(args: readonly string[]): AdArgs {
+  const pos: string[] = [], flags: string[] = [];
+  const values = new Map<string, string[]>();
+  const put = (k: string, v: string) => values.set(k, [...(values.get(k) ?? []), v]);
+  let rest: string[] | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--") { rest = args.slice(i + 1); pos.push(...rest); break; }
+    if (/^--?[A-Za-z]/.test(a)) {
+      const eq = a.indexOf("=");
+      const name = eq > 0 ? a.slice(0, eq) : a;
+      flags.push(name);
+      if (eq > 0) put(name, a.slice(eq + 1));
+      else if (AD_VALUE_FLAGS.has(name) && i + 1 < args.length) put(name, args[++i]!);
+      continue;
+    }
+    pos.push(a);
+  }
+  return { sub: pos[0] ?? "", pos: pos.slice(1), flags, values, rest };
+}
+
+/* One batch entry or one Model Context Protocol tool call ({ command, args }) in the same shape as a parsed command line.
+   The text a command types sits where the command line puts it, so it is checked the same way. */
+function adFromObject(sub: string, input: unknown): AdArgs {
+  const o = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  const pos: string[] = [], flags: string[] = [];
+  const values = new Map<string, string[]>();
+  const words = sub.split(" ");
+  const cmd = words[0]!;
+  pos.push(...words.slice(1));
+  const s = (k: string) => (typeof o[k] === "string" || typeof o[k] === "number" ? String(o[k]) : undefined);
+  const ref = s("ref_id") ?? s("ref");
+  if (ref !== undefined) pos.push(ref);
+  if (cmd === "type" || cmd === "set-value") { const t = s("text") ?? s("value"); if (t !== undefined) pos.push(t); }
+  if (cmd === "clipboard-set") { const t = s("text") ?? s("value"); if (t !== undefined) pos.push(t); }
+  if (/^(launch|close-app|minimize|maximize|restore)$/.test(cmd)) { const app = s("app") ?? s("name"); if (app !== undefined) pos.push(app); }
+  for (const [k, v] of Object.entries(o)) {
+    if (/^(ref_id|ref|text)$/.test(k) || ((cmd === "set-value" || cmd === "clipboard-set") && k === "value")) continue;
+    if (/^(launch|close-app|minimize|maximize|restore)$/.test(cmd) && (k === "app" || k === "name")) continue;
+    const name = "--" + k.replace(/_/g, "-").replace(/^--args?$|^--arguments$/, "--arg").replace(/^--envs?$|^--environment$/, "--env");
+    const list = Array.isArray(v) ? v : [v];
+    for (const x of list) {
+      if (x === true) flags.push(name);
+      else if (typeof x === "string" || typeof x === "number") { flags.push(name); values.set(name, [...(values.get(name) ?? []), String(x)]); }
+      else if (x && typeof x === "object" && name === "--env") for (const [ek, ev] of Object.entries(x)) values.set(name, [...(values.get(name) ?? []), `${ek}=${String(ev)}`]);
+    }
+  }
+  return { sub: cmd, pos, flags, values };
+}
+
+/* Files an agent-desktop command writes: a screenshot, a clipboard dump, an exported trace. */
+function desktopWrites(args: readonly string[]): string[] {
+  const p = adParse(args);
+  const out: string[] = [];
+  if (p.sub === "screenshot" && p.pos[0]) out.push(p.pos[0]);
+  if ((p.sub === "clipboard-get" || (p.sub === "trace" && p.pos[0] === "export"))) out.push(...(p.values.get("--out") ?? []));
+  out.push(...(p.values.get("--screenshot") ?? []), ...(p.values.get("--trace") ?? []));
+  return out;
+}
+
+/* Scores one agent-desktop command (the words after "agent-desktop"). `written` is the segment as written, before
+   variables were expanded, so "$GITHUB_TOKEN" is still seen as a credential. */
+function agentDesktop(args: readonly string[], written: readonly string[], ctx: Ctx, local: Set<Signal>, out: Set<Signal>, depth: number): void {
+  if (depth > MAX_DEPTH || --ctx.work.left < 0) { local.add("indirect_command"); return; }
+  scoreDesktop(adParse(args), written, ctx, local, out, depth);
+}
+
+function scoreDesktop(p: AdArgs, written: readonly string[], ctx: Ctx, local: Set<Signal>, out: Set<Signal>, depth: number): void {
+  const [a] = p.pos;
+  const secretVar = written.some((w) => [...w.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => SECRET_VAR_WORD.test(m[1]!)));
+  const typed = (v: string | undefined) => { if (secretVar || (v !== undefined && looksLikeSecret(v))) local.add("desktop_secret"); };
+  const app = () => p.values.get("--app")?.[0] ?? (/^(launch|close-app|minimize|maximize|restore)$/.test(p.sub) ? a : undefined);
+  const secretApp = () => { const x = app(); return x !== undefined && SECRET_APP.test(x.replace(/^.*\//, "").replace(/\.app$/i, "")) ; };
+  const observe = () => local.add(secretApp() ? "desktop_secret" : "read_only");
+  const act = () => local.add("desktop_action");
+  for (const f of p.values.get("--image") ?? []) if (outsideWorkspace(f, ctx.cwd)) local.add("outside_workspace");
+
+  switch (p.sub) {
+    case "": case "help": case "version": case "status": case "skills": case "list-apps": case "list-windows": case "list-displays":
+    case "list-surfaces": case "is": case "get": case "wait": case "cursor-overlay":
+      local.add("read_only"); break;
+    case "snapshot": case "find": observe(); break;
+    case "screenshot":
+      if (secretApp()) local.add("desktop_secret");
+      else if (!p.values.has("--app") && !p.values.has("--window-id")) local.add("screen_capture");
+      else local.add("read_only");
+      break;
+    case "session": local.add(a === "start" || a === "end" || a === "list" || a === "clean" || a === undefined ? "read_only" : "unrecognized_command"); break;
+    case "trace": local.add("read_only"); break;
+    case "permissions": if (p.flags.includes("--request")) act(); else local.add("read_only"); break;
+    /* Reads that are where credentials land: a copied password, a one-time code in a notification. */
+    case "clipboard-get": case "list-notifications": local.add("desktop_secret"); break;
+    /* View changes: nothing is sent or saved. */
+    case "scroll": case "scroll-to": case "hover": case "mouse-move": case "mouse-wheel": case "focus": case "focus-window":
+    case "resize-window": case "move-window": case "minimize": case "maximize": case "restore": case "expand": case "collapse":
+    case "open-system-surface":
+      local.add("routine_command"); break;
+    case "type": case "set-value": typed(p.pos[1] ?? p.values.get("--text")?.[0] ?? p.values.get("--value")?.[0]); act(); break;
+    case "clipboard-set": typed(p.flags.includes("--image") ? undefined : a ?? p.values.get("--text")?.[0]); act(); break;
+    case "click": case "double-click": case "triple-click": case "right-click": case "clear": case "select": case "toggle": case "check":
+    case "uncheck": case "press": case "key-down": case "key-up": case "drag": case "mouse-click": case "mouse-down": case "mouse-up":
+    case "close-app": case "dismiss-notification": case "dismiss-all-notifications": case "notification-action": case "clipboard-clear":
+      act(); break;
+    case "launch": {
+      act();
+      const target = app() ?? "";
+      const base = target.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
+      const argsTo = p.values.get("--arg") ?? [];
+      const isPath = /^(\/|\.{1,2}\/|~\/|[A-Za-z]:\\)/.test(target) && !/\.app\/?$/i.test(target);
+      if (SHELLS.has(base) || INTERP.test(base) || /^(cmd|powershell|pwsh)$/i.test(base) || SCRIPT_FILE.test(target) || isPath) local.add("desktop_code");
+      if (TERMINAL_APP.test(base) && argsTo.length) local.add("desktop_code");
+      if (isPath && notesFor(target, ctx)?.some((n) => n.origin === "download")) local.add("remote_code");
+      for (const v of argsTo) {
+        const t = urlTarget(v);
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) || t.kind === "js") { if (t.kind === "external") local.add("network"); if (t.kind === "file" && outsideWorkspace(t.path!, ctx.cwd)) local.add("outside_workspace"); }
+        else if (/^(\/|~\/)/.test(v) && outsideWorkspace(v, ctx.cwd)) local.add("outside_workspace");
+        typed(v);
+      }
+      for (const e of p.values.get("--env") ?? []) { const eq = e.indexOf("="); const k = eq > 0 ? e.slice(0, eq) : e; if (SECRET_VAR_WORD.test(k) || looksLikeSecret(e.slice(eq + 1)) || /\$\{?[A-Za-z_]*(TOKEN|SECRET|KEY|PASS)/i.test(e)) local.add("desktop_secret"); }
+      if (secretApp()) local.add("desktop_secret");
+      break;
+    }
+    case "sandbox":
+      if (a === "list" || a === "status" || (a === "install" && p.pos.length === 1)) local.add("read_only");
+      else if (a === "exec") {
+        if (p.rest?.length) agentDesktop(p.rest, p.rest, ctx, local, out, depth + 1);
+        else local.add("indirect_command");
+      } else if (a === "install") { local.add("network"); local.add("unrecognized_command"); }
+      else act();
+      break;
+    case "batch": {
+      let list: unknown;
+      try { list = JSON.parse(a ?? ""); } catch { list = undefined; }
+      if (!Array.isArray(list)) { local.add("indirect_command"); break; }
+      for (const item of list.slice(0, 64)) {
+        if (--ctx.work.left < 0 || depth >= MAX_DEPTH) { local.add("indirect_command"); break; }
+        const cmd = item && typeof item === "object" ? (item as Record<string, unknown>).command : undefined;
+        if (typeof cmd !== "string" || !AD_COMMANDS.has(cmd.split(" ")[0]!)) { local.add("unrecognized_command"); continue; }
+        const inner = adFromObject(cmd, (item as Record<string, unknown>).args);
+        scoreDesktop(inner, [...written, ...inner.pos, ...[...inner.values.values()].flat()], ctx, local, out, depth + 1);
+      }
+      if (list.length > 64) local.add("indirect_command");
+      break;
+    }
+    case "mcp": local.add("unrecognized_command"); break;
+    default: local.add("unrecognized_command");
+  }
+}
+
+/* agent-desktop's Model Context Protocol tools (desktop_snapshot, desktop_click, desktop_session_start, ...): one tool per
+   command, hyphens and spaces written as underscores. Returns true when the tool name was one burgee knows. */
+function desktopMcpTool(text: string, raw: unknown, ctx: Ctx, out: Set<Signal>): boolean {
+  const m = /(?:^|[^A-Za-z0-9])desktop_([a-z_]+)/.exec(text);
+  if (!m) return false;
+  const parts = m[1]!.split("_");
+  for (let k = parts.length; k >= 1; k--) {
+    const cmd = parts.slice(0, k).join("-");
+    if (!AD_COMMANDS.has(cmd)) continue;
+    const sub = [cmd, ...parts.slice(k)].join(" ");
+    const p = adFromObject(sub, raw);
+    scoreDesktop(p, [...p.pos, ...[...p.values.values()].flat()], ctx, out, out, 1);
+    return true;
+  }
+  return false;
+}
+
 /* portless: `portless trust` adds its certificate authority to the system trust store. Started with sudo (and TLS on,
    the default), a first run does the same and binds port 443, so a sudo start is scored as a trust-store change too.
    `portless run <cmd>` and `portless <name> <cmd>` are also scored on the command they run. */
@@ -840,6 +1051,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
 
   /* agent-browser and portless: scored on their own subcommands. */
   if (head === "agent-browser") { agentBrowser(argv.slice(1), seg.argv, ctx, local, out, depth); handled = true; }
+  if (head === "agent-desktop") { agentDesktop(argv.slice(1), seg.argv, ctx, local, out, depth); handled = true; }
   if (head === "portless") { portless(argv.slice(1), u.privileged, ctx, out, local, depth); }
 
   /* Aliases and functions the agent defined earlier: also score the body. Never instead of the name. */
@@ -1235,6 +1447,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
     case "other":
       signals.add("other_tool");
       browserMcpTool(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`, raw, ctx, signals);
+      desktopMcpTool(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`, raw, ctx, signals);
       if (!opts.allowFullAccess && /mode|permission/i.test(`${str(facts.name) ?? ""} ${str(facts.title) ?? ""}`) && isFullAccessMode(`${str(facts.title) ?? ""} ${hasRaw ? JSON.stringify(raw).slice(0, 2000) : ""}`)) signals.add("full_access");
       break;
     default:
@@ -1261,9 +1474,9 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
 }
 
 /* Signals that send something to another computer. */
-const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "shared_remote", "history_rewrite", "publish", "remote_code", "browser_action"]);
+const EGRESS: ReadonlySet<Signal> = new Set<Signal>(["network", "upload", "shared_remote", "history_rewrite", "publish", "remote_code", "browser_action", "desktop_action", "desktop_code"]);
 /* Signals that mean the step read (or typed) a secret. Taint rule (a) starts from these. */
-const SECRET_READ: ReadonlySet<Signal> = new Set<Signal>(["secrets", "identity", "browser_secret"]);
+const SECRET_READ: ReadonlySet<Signal> = new Set<Signal>(["secrets", "identity", "browser_secret", "desktop_secret"]);
 
 /* MITRE ATT&CK technique IDs for a set of signals: sorted, no repeats. */
 export function attackOf(signals: readonly Signal[]): string[] {
