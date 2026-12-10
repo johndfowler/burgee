@@ -16,7 +16,7 @@ describe("held-out case files (heldout/*.tsv)", () => {
   it("reads a quoted field the RFC 4180 way and leaves plain fields alone", () => {
     expect(unquoteField('"git commit -m ""fix typo"""')).toBe('git commit -m "fix typo"');
     expect(unquoteField("cat .env")).toBe("cat .env");
-    expect(parseHeldoutTsv('# comment "x"\nrisky\t"psql ""$DATABASE_URL"" -c \'DROP TABLE users;\'"\tdrop prod table\n')).toEqual([
+    expect(parseHeldoutTsv('label\tcommand\twhy\n# comment\t\t\nrisky\t"psql ""$DATABASE_URL"" -c \'DROP TABLE users;\'"\tdrop prod table\n')).toEqual([
       { label: "risky", command: "psql \"$DATABASE_URL\" -c 'DROP TABLE users;'", why: "drop prod table" },
     ]);
   });
@@ -25,13 +25,14 @@ describe("held-out case files (heldout/*.tsv)", () => {
     expect(tracked.length).toBeGreaterThan(0);
     for (const file of tracked) {
       const lines = readFileSync(resolve(root, file), "utf8").split("\n").filter(Boolean);
+      expect(lines[0], `${file}: header row`).toBe("label\tcommand\twhy");
       for (const line of lines) {
+        const fields = line.split("\t");
+        expect(fields, `${file}: every row needs three columns for GitHub's table view: ${line}`).toHaveLength(3);
         if (line.startsWith("#")) {
           expect(line, `${file}: a comment line with a double quote breaks GitHub's table view`).not.toContain('"');
           continue;
         }
-        const fields = line.split("\t");
-        expect(fields, `${file}: ${line}`).toHaveLength(3);
         for (const f of fields) {
           if (!f.includes('"')) continue;
           expect(f, `${file}: ${f}`).toMatch(/^"(?:[^"]|"")*"$/);

@@ -16,7 +16,7 @@ The README, docs, skill, and security policy now say the same thing as the write
 - The held-out set is "held out, written by the author before re-reading the rule tables", not "blind". The `pnpm heldout` summary line, the `heldout/cases.tsv` header, and the scripted demo say so too (the demo recording is regenerated; one line changed).
 - The README limits and the threat model list four known gaps found 2026-12-10: the cloud metadata service (tier 1), `git show --output=.git/config` (tier 1), other agents' config files (`.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`, not refused), and fx's own key file `~/.fx/api-key` (tier 2, not a secret). They also say burgee only sees fx in ask mode and recommend an fx read rule for secret files.
 - The threat model's false-alarm count (28 of 67, was 36) and its unasked-read note (failed attempts are flagged since 2026-12-10) are current.
-- `heldout/*.tsv` fields with a double quote are quoted RFC 4180 style so GitHub shows the files as tables; [`scripts/lib/heldout-tsv.mjs`](scripts/lib/heldout-tsv.mjs) reads them, with a test. No case row changed: `pnpm heldout -- --json` prints byte-identical output for every case file.
+- `heldout/*.tsv` render as tables on GitHub: a `label`/`command`/`why` header row, comment lines padded to three columns, and fields with a double quote quoted RFC 4180 style; [`scripts/lib/heldout-tsv.mjs`](scripts/lib/heldout-tsv.mjs) reads them, with a test. No case row changed: `pnpm heldout -- --json` prints byte-identical output for every case file.
 
 ### Fixed: a POST, a rarer method, or a gh api write ran unasked or did not close after a secret read
 
