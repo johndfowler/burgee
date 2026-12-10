@@ -12,7 +12,7 @@ export const SERVER_CARD = {
   name: SERVER_NAME,
   version: SERVER_VERSION,
   title: "Blast-radius scorer",
-  description: "Scores an AI agent action into three tiers: runs freely, needs a human, never runs. Same rules as the burgee gate (github.com/johndfowler/burgee).",
+  description: "Scores an AI agent action into three tiers: runs freely, needs a human, refused when fx asks. Same rules as the burgee gate (github.com/johndfowler/burgee).",
   websiteUrl: "https://johndfowler.com/scorer/",
   icons: [{ src: "https://johndfowler.com/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }],
   remotes: [{ type: "streamable-http", url: MCP_URL, supportedProtocolVersions: ["2026-07-28", "2025-11-25"] }],

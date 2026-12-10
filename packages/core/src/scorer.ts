@@ -20,7 +20,7 @@ export const TIERS = {
        next: "Write it into the agent\u2019s authority with its limits (rate, volume, value), and make sure something independent verifies the result." },
   2: { name: "Needs a human", means: "The action waits for a person. One action at a time, with the target named, the expected result spelled out, and a plan for undoing it. If nobody answers in time, the answer is no.",
        next: "Confirm there\u2019s a real approval step for this action, and that the queue stays small enough that people actually read it." },
-  3: { name: "Never runs", means: "The agent can\u2019t do this. Not because a rule says don\u2019t, but because its identity never holds a credential that could. A key it was never given is a wall.",
+  3: { name: "Refused when fx asks", means: "The agent can\u2019t do this. Not because a rule says don\u2019t, but because its identity never holds a credential that could. A key it was never given is a wall.",
        next: "Find the credential that makes this possible today. Write down where it lives and who can remove it. Then remove it, or put a date on removing it." },
 } as const;
 

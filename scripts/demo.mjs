@@ -90,7 +90,7 @@ function standInApprovalServer(outcome) {
 
 out(`${B}🚩 burgee${X}: a blast-radius gate for fx`); await pause(1);
 out(`${D}Before your coding agent does something, burgee checks how much damage it could do:`);
-out(`tier 1 runs, tier 2 asks a person, tier 3 never runs. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
+out(`tier 1 runs, tier 2 asks a person, tier 3 is refused when fx asks. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
 
 out(`${D}$ burgee -- fx acp --ask${X}`); await pause(1);
 await session("Session 1: default settings (standard preset, budget of 100 points)", {});
@@ -150,7 +150,7 @@ for (const command of [
   out(`  ${color}tier ${r.tier}${X}  ${command.padEnd(48)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
   browserSession = learnToolCall(browserSession, facts, { cwd: "/work/demo" });
 }
-out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority never run.${X}`); out(); await pause(3);
+out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority are refused.${X}`); out(); await pause(3);
 
 /* agent-desktop commands: computer use, scored by the same core. Scored only: nothing runs. */
 out(`${B}Computer use:${X} ${D}agent-desktop commands. Every desktop app is real and signed in, so actions ask.${X}`); await pause(2);
@@ -165,7 +165,7 @@ for (const command of [
   out(`  ${color}tier ${r.tier}${X}  ${command.padEnd(48)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
   desktopSession = learnToolCall(desktopSession, facts, { cwd: "/work/demo" });
 }
-out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell never run.${X}`); out(); await pause(3);
+out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell are refused.${X}`); out(); await pause(3);
 
 const coreDeps = Object.keys(JSON.parse(readFileSync(new URL("../packages/core/package.json", import.meta.url), "utf8")).dependencies ?? {}).length;
 out(`${B}Deterministic, no AI:${X} ${D}the scoring core has ${coreDeps} runtime dependencies. A purity test fails the build if it ever${X}`);
