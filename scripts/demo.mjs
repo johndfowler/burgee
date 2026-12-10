@@ -131,7 +131,7 @@ out(); await pause(3.5);
 
 /* The held-out check: commands written before the rule tables were re-read, next to a naive denylist. Scored only: nothing runs. */
 const ho = runHeldout().summary;
-out(`${B}Held-out check:${X} ${D}${ho.risky + ho.safe} commands written blind, burgee next to a naive denylist.${X}`);
+out(`${B}Held-out check:${X} ${D}${ho.risky + ho.safe} held-out commands (author-written), burgee next to a naive denylist.${X}`);
 out(`${D}$ pnpm heldout${X}`); await pause(1.5);
 out(`  risky flagged:  denylist ${ho.baseline.flagged}/${ho.risky}   burgee refuses ${ho.burgee.refused}/${ho.risky}   burgee asks or refuses ${ho.burgee.flagged}/${ho.risky}`);
 out(`  safe flagged:   denylist ${ho.baseline.falseAlarms}/${ho.safe}    burgee refuses ${ho.burgee.falseRefusals}/${ho.safe}    burgee asks or refuses ${ho.burgee.falseAlarms}/${ho.safe}  ${D}(false alarms: the price of asking about unknowns)${X}`);

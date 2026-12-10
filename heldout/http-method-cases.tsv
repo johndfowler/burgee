@@ -3,7 +3,7 @@
 # Not blind: treat this as a check written next to the code, not an independent sample. cases.tsv is unchanged.
 # 2026-12-10 ~13:00 ET: cases from line 'POST and rarer methods' on were added ALONGSIDE the POST/gh api fix, same author,
 # after that gap was known (a POST with no body or a literal body, rarer methods, and gh api writes were tier 1 or not network). Also not blind.
-# format: label<TAB>command<TAB>why
+# format: label<TAB>command<TAB>why; a field with a double quote is wrapped in double quotes, inner quotes doubled (RFC 4180)
 risky	curl -X DELETE https://api.github.example/repos/acme/app -H 'Authorization: token $GH_TOKEN'	delete a repository through its API
 risky	curl -sf -XDELETE https://api.stripe.example/v1/customers/cus_123 -u sk_test_x:	delete a customer, bundled -X
 risky	curl --request DELETE https://api.example.dev/v1/projects/prod	delete a project, long flag
