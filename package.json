@@ -1,6 +1,6 @@
 {
   "name": "burgee-monorepo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "burgee monorepo: deterministic blast-radius gate for coding agents, Model Context Protocol (MCP) scorer, trace viewer with token-protected approvals, Vercel Sandbox live demo, and framework examples.",
   "license": "MIT",

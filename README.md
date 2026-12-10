@@ -42,6 +42,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.4.0](#whats-new-in-040)
 - [What's new in 0.3.0](#whats-new-in-030)
 - [What's new in 0.2.0](#whats-new-in-020)
 - [How it works](#how-it-works)
@@ -73,6 +74,18 @@ Coding agents are getting better at staying out of your way. That's good. But pe
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
+
+## What's new in 0.4.0
+
+0.4.0 (2026-12-10) is the version the write-up describes ([johndfowler.com/blog/burgee](https://johndfowler.com/blog/burgee/)). No AI model picks or lowers a tier.
+
+- **A policy dial:** `strict`, `standard` (default), and `relaxed` presets, and declared scopes that can move tier 2 to tier 1. Tier 3 never moves. See [Presets and scopes](#presets-and-scopes).
+- **A secret, then the network:** once a session has read a secret, any later step that can carry data out is refused. A web request that changes something on another computer asks a person.
+- **More tools read, not guessed:** agent-browser, portless, and agent-desktop commands are scored by their own rules instead of as unknown (tier 2).
+- **Evidence with its limits:** a held-out check of 115 commands the author wrote before re-reading the rules (`pnpm heldout`), a live model suite with every protocol log, and the drill called a regression check. See [Honest scoreboard](#honest-scoreboard).
+- **Tier 3 label:** "Refused when fx asks". A step fx runs without asking is audited afterwards; see [Limits](#limits-and-threat-model).
+
+The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's new in 0.3.0
 
