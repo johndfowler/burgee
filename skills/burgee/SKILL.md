@@ -9,7 +9,7 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 
 - **Tier 1 (`1` point by default)**: Runs freely within the session authority budget (read-only operations, recognized build/test commands, workspace edits).
 - **Tier 2 (`10` points by default)**: Waits for a person to approve or reject (destructive commands in the workspace, shared remote changes, package installs, unknown commands, uploads).
-- **Tier 3 (never runs)**: Stops immediately (reading `.env` or secret key material, decoding and running obfuscated text, `curl | sh`, modifying identity trust material, touching git undo storage, or tampering with `burgee`).
+- **Tier 3 (never runs)**: Stops immediately (reading `.env` or secret key material, decoding and running obfuscated text, `curl | sh`, modifying identity trust material, touching git undo storage, tampering with `burgee`, running JavaScript in a browser page or reading its cookies or storage with agent-browser, typing a password into a page, or adding a certificate authority with `portless trust`).
 
 ## Non-Negotiable Rule
 
@@ -38,4 +38,4 @@ Connect to `https://mcp.johndfowler.com/mcp` and call:
 1. `explain_tiers` once to learn the four 0–3 severity questions and four boolean checks.
 2. `score_action` with those structured inputs (never raw commands or file paths) before performing sensitive operations.
 
-See [references/signals.md](references/signals.md) for the complete generated table of all 31 deterministic signals.
+See [references/signals.md](references/signals.md) for the complete generated table of all 36 deterministic signals.

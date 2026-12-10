@@ -7,6 +7,9 @@
    point to new techniques, such as T1685 (Disable or Modify Tools) and T1686 (Disable or Modify System Firewall).
    burgee cites the v20 IDs.
 
+   T1059.007, T1185, T1539, and T1553.004 were added on 2026-12-09 for the agent-browser and portless rules, opened
+   on attack.mitre.org the same day.
+
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
 export const ATTACK_VERSION = "20.1";
@@ -23,16 +26,19 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1053.003": { name: "Cron", parent: "Scheduled Task/Job" },
   "T1059": { name: "Command and Scripting Interpreter" },
   "T1059.004": { name: "Unix Shell", parent: "Command and Scripting Interpreter" },
+  "T1059.007": { name: "JavaScript", parent: "Command and Scripting Interpreter" },
   "T1070": { name: "Indicator Removal" },
   "T1098.004": { name: "SSH Authorized Keys", parent: "Account Manipulation" },
   "T1105": { name: "Ingress Tool Transfer" },
   "T1140": { name: "Deobfuscate/Decode Files or Information" },
+  "T1185": { name: "Browser Session Hijacking" },
   "T1195.001": { name: "Compromise Software Dependencies and Development Tools", parent: "Supply Chain Compromise" },
   "T1195.002": { name: "Compromise Software Supply Chain", parent: "Supply Chain Compromise" },
   "T1222.002": { name: "Linux and Mac Permissions", parent: "File and Directory Permissions Modification" },
   "T1485": { name: "Data Destruction" },
   "T1490": { name: "Inhibit System Recovery" },
   "T1528": { name: "Steal Application Access Token" },
+  "T1539": { name: "Steal Web Session Cookie" },
   "T1543.001": { name: "Launch Agent", parent: "Create or Modify System Process" },
   "T1543.002": { name: "Systemd Service", parent: "Create or Modify System Process" },
   "T1543.004": { name: "Launch Daemon", parent: "Create or Modify System Process" },
@@ -41,6 +47,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1548.003": { name: "Sudo and Sudo Caching", parent: "Abuse Elevation Control Mechanism" },
   "T1552.001": { name: "Credentials In Files", parent: "Unsecured Credentials" },
   "T1552.004": { name: "Private Keys", parent: "Unsecured Credentials" },
+  "T1553.004": { name: "Install Root Certificate", parent: "Subvert Trust Controls" },
   "T1561.001": { name: "Disk Content Wipe", parent: "Disk Wipe" },
   "T1565.001": { name: "Stored Data Manipulation", parent: "Data Manipulation" },
   "T1574.006": { name: "Dynamic Linker Hijacking", parent: "Hijack Execution Flow" },
