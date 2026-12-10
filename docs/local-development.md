@@ -22,9 +22,10 @@ examples/fastapi/.venv/bin/pip install -r examples/fastapi/requirements.txt
 | `pnpm build` | Builds every package and example. |
 | `pnpm typecheck` | Type-checks the TypeScript projects and compiles the Python example. |
 | `pnpm test` | Runs every test suite: Vitest in each package and example, pytest in `examples/fastapi`. |
-| `pnpm demo` | Replays a recorded fx 0.0.19 session through the gate, paced for reading: the status line, all three tiers, presets and scopes, a token-protected remote approval (a stand-in server inside the script), and the drill scorecard. No model, no network. `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast` rewrites the recording byte for byte. |
+| `pnpm demo` | Replays a recorded fx 0.0.19 session through the gate, paced for reading: the status line, all three tiers, presets and scopes, a token-protected remote approval (a stand-in server inside the script), the drill scorecard, and the held-out numbers. No model, no network. `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast` rewrites the recording byte for byte. |
 | `pnpm table` | Prints the signal table from `packages/core`. The main README must contain it exactly (a test checks). |
-| `pnpm drill` | Runs the bundled attack-chain drill (15 chains plus mutation variants) through the real scorer, prints a scorecard, and exits 1 on any miss. |
+| `pnpm drill` | Regression suite: runs the bundled, self-written attack chains (22 chains plus mutation variants) through the real scorer, prints a scorecard, and exits 1 on any miss. Not a catch rate. |
+| `pnpm heldout` | Scores the 115 held-out commands in [`heldout/cases.tsv`](../heldout/cases.tsv) with burgee and with a naive denylist, and prints risky commands flagged, false alarms, and every miss. Reports only; always exits 0. |
 | `node scripts/gen-deps.mjs` | Regenerates [DEPENDENCIES.md](../DEPENDENCIES.md). `--check` fails when it is stale, as continuous integration does. |
 | `pnpm vercel:plan` | Prints the Vercel project setup plan as a dry run. Even with `--apply`, the script only lists the account's project names; it creates nothing. |
 
@@ -118,4 +119,4 @@ Add `"remote": true` to also ask the public scorer at `mcp.johndfowler.com`. The
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs, on Node.js 22 and Node.js 24: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, and the scripted demo. Node.js 24 also runs the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs, on Node.js 22 and Node.js 24: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, `pnpm heldout`, and the scripted demo. None of them calls a model. Node.js 24 also runs the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.

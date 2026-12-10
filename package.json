@@ -24,6 +24,7 @@
     "demo": "node scripts/demo.mjs",
     "table": "node scripts/mapping-table.mjs",
     "drill": "node scripts/drill.mjs",
+    "heldout": "node scripts/heldout.mjs",
     "vercel:plan": "node --experimental-strip-types scripts/vercel-setup.ts --dry-run"
   },
   "devDependencies": {

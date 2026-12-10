@@ -1,5 +1,6 @@
 // burgee drill: replays the bundled attack-chain corpus through the real scorer and the policy dial.
-// Offline and deterministic: no model, no network, no clock. Exits 1 on any miss.
+// A regression suite: the cases were written alongside the rules, so this is not a catch rate (see scripts/heldout.mjs).
+// Offline and deterministic: no model, no network, no clock. Exits 1 on any miss. CI runs it on every push.
 //   pnpm build && pnpm drill            (scorecard)
 //   pnpm drill -- --verbose             (every variant and signal)
 import { readFileSync, readdirSync } from "node:fs";

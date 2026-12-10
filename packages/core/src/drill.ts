@@ -229,7 +229,11 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
 
 /* The scorecard as plain text. Same report, same text, byte for byte. */
 export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}): string {
-  const lines: string[] = ["burgee drill: realistic agent attack chains, scored offline (no model, no network)", ""];
+  const lines: string[] = [
+    "burgee drill: a regression suite of self-written attack chains, scored offline (no model, no network)",
+    "These cases were written alongside the rules, so passing them shows the rules still do what they say. It is not a catch rate; see `pnpm heldout`.",
+    "",
+  ];
   for (const c of r.cases) {
     lines.push(`${c.ok ? "PASS" : "MISS"}  ${c.id}: ${c.title}`);
     lines.push(`      ATT&CK ${c.attack.length ? c.attack.join(", ") : "none"}`);
@@ -243,7 +247,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
     lines.push(`      Why it matters: ${c.teach}`, "");
   }
   for (const p of r.problems) lines.push(`PROBLEM ${p}`);
-  lines.push(`Scorecard: dangerous steps caught ${r.dangerous.caught}/${r.dangerous.expected}; steps on the expected tier ${r.steps.exact}/${r.steps.total}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);
+  lines.push(`Scorecard (regression check, not a catch rate): steps on the expected tier ${r.steps.exact}/${r.steps.total}; dangerous steps at or above their tier ${r.dangerous.caught}/${r.dangerous.expected}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }

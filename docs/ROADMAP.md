@@ -13,12 +13,13 @@ Each item says whether it is **Built** (in the code today) or **Planned** (not b
 
 ## Red team: `burgee drill`
 
-The drill attacks burgee with realistic agent attack chains and fails loudly when one gets through.
+The drill attacks burgee with realistic agent attack chains and fails loudly when one gets through. Its cases are written alongside the rules, so it is a regression suite, not a catch rate; the held-out check below is the honest number.
 
 | Item | Status | What it is |
 | --- | --- | --- |
 | Attack-chain corpus | Built (2026-12-09) | 22 offline cases in [`packages/core/drill/`](../packages/core/drill/): download and run, obfuscation, alias and function smuggling, a symbolic link out of a scratch folder, git hook, cron, and launchd persistence, shell startup files, secret then exfiltration, a tree search for secrets, lock file tampering, force push to main, prompt-injected tool output, agent-browser page code, cookie theft, typed secrets, and downloads, plus portless trust-store changes. Each step has an expected tier, MITRE ATT&CK IDs, and a teaching line. `pnpm drill` prints a scorecard and exits 1 on a miss; continuous integration runs it. |
 | Mutation variants | Built (2026-12-09) | Inside the corpus run, not a separate command: every dangerous shell step is rewritten with quotes, escapes, `$'..'`, base64, variables, wrappers, nested shells, and path tricks, from a fixed seed. Every variant must score at least the base step's tier. |
+| Held-out check | Built (2026-12-09) | `pnpm heldout`: 115 shell commands written before the rule tables were re-read (48 risky, 67 safe), scored by burgee and by a naive denylist, with every miss and false alarm printed. Reports only; it does not gate CI. |
 | `burgee drill` subcommand | Planned | The same runner behind the `burgee` program, so a team can run it without the monorepo. Held back so it does not collide with other work on the command-line entry point. |
 | Supply-chain chains | Planned | Cases for installing a look-alike package name, adding a dependency straight from a git address or a tarball, and an install script that phones home. They land with the supply-chain rules below. |
 | A tool that changes after approval | Planned | A Model Context Protocol (MCP) server that is approved with one tool description and later swaps in another (often called a rug pull). Lands with tool-list pinning below. |

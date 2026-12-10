@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession } from "../packages/core/dist/index.js";
+import { runHeldout } from "./lib/heldout.mjs";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
@@ -118,14 +119,22 @@ out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `$
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const cases = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
-out(`${B}The drill:${X} ${D}${cases.length} recorded attack chains and their disguised variants through the real scorer and dial.${X}`);
+out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial. Not a catch rate.${X}`);
 out(`${D}$ pnpm drill${X}`); await pause(1.5);
 const report = runDrill(cases, { dial: (tier, facts, signals, c) => applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier });
 const card = formatScorecard(report, { verbose: false }).split("\n");
 const passes = card.filter((l) => /^(PASS|FAIL) /.test(l));
 for (const l of passes.slice(0, 4)) out(`  ${l.startsWith("PASS") ? G : R}${l.slice(0, 4)}${X}${l.slice(4)}`);
 out(`  ${D}… ${passes.length - 4} more cases${X}`);
-for (const l of card.filter((l) => /^(Scorecard|Result):/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
+for (const l of card.filter((l) => /^(Scorecard|Result)\b/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
+out(); await pause(3.5);
+
+/* The held-out check: commands written before the rule tables were re-read, next to a naive denylist. Scored only: nothing runs. */
+const ho = runHeldout().summary;
+out(`${B}Held-out check:${X} ${D}${ho.risky + ho.safe} commands written blind, burgee next to a naive denylist.${X}`);
+out(`${D}$ pnpm heldout${X}`); await pause(1.5);
+out(`  risky flagged:  denylist ${ho.baseline.flagged}/${ho.risky}   burgee refuses ${ho.burgee.refused}/${ho.risky}   burgee asks or refuses ${ho.burgee.flagged}/${ho.risky}`);
+out(`  safe flagged:   denylist ${ho.baseline.falseAlarms}/${ho.safe}    burgee refuses ${ho.burgee.falseRefusals}/${ho.safe}    burgee asks or refuses ${ho.burgee.falseAlarms}/${ho.safe}  ${D}(false alarms: the price of asking about unknowns)${X}`);
 out(); await pause(3.5);
 
 /* agent-browser and portless commands, scored by the same core with session memory. Scored only: nothing runs. */

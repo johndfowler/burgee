@@ -1,0 +1,1 @@
+{"name":"burgee unasked_action","kind":0,"traceId":"e8c969912c2c2a3247342307413fb454","spanId":"fdf3d1b0ddcabd52","start":[1796870621,915000000],"end":[1796870621,915440642],"status":{"code":0},"attributes":{"burgee.notice":"unasked_action","gen_ai.tool.name":"glob_files","burgee.kind":"read","burgee.tier":2,"burgee.signals":["outside_workspace"],"burgee.action":"warn"}}
