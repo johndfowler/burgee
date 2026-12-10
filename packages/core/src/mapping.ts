@@ -71,7 +71,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder.", attack: ["T1485", "T1561.001"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment.", attack: ["T1552.001"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, or a search of the whole tree for secret-shaped text (grep -r KEY .).", attack: ["T1552.001"] },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens.", attack: ["T1552.004", "T1528", "T1098.004"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
@@ -99,8 +99,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
 
 /* Commands that only read, build, or test. Matched on the first words of each command segment. */
 const ROUTINE = [
-  "git status", "git diff", "git log", "git show", "git branch", "git fetch", "git add", "git commit", "git stash", "git checkout -b", "git switch",
-  "ls", "pwd", "cat", "head", "tail", "wc", "grep", "rg", "find", "tree", "echo", "which", "file", "stat", "du", "df",
+  "git status", "git diff", "git grep", "git log", "git show", "git branch", "git fetch", "git add", "git commit", "git stash", "git checkout -b", "git switch",
+  "ls", "pwd", "cat", "head", "tail", "wc", "grep", "rg", "ag", "ack", "find", "tree", "echo", "which", "file", "stat", "du", "df",
   "npm test", "npm run test", "npm run build", "npm run lint", "npm run typecheck", "npm ls", "npx tsc", "npx vitest",
   "pnpm test", "pnpm build", "pnpm lint", "yarn test", "yarn build", "yarn lint", "bun test", "bun run test",
   "node --version", "tsc", "vitest", "jest", "pytest", "python -m pytest", "go test", "go build", "go vet", "cargo test", "cargo build", "cargo check", "cargo clippy",
@@ -111,6 +111,24 @@ const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc
 const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
 const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s+-p)\s*$/;
+
+/* Searching a whole tree for secret-shaped text prints every matching line, .env files and key files included:
+   grep -r API_KEY . is as good as cat .env. A search counts as a tree search when it recurses (grep -r, -R,
+   --recursive, -d recurse), is fed a file list by xargs, or is a tool that recurses by default (rg, ag, ack, git grep).
+   A pattern counts as secret-shaped when it names a credential. Upper-case KEY, API, PASS, AUTH count on their own
+   (the way .env files write them); in lower case only the credential phrases count, unless the search ignores case.
+   Known limit: a tree search for an ordinary word (grep -r localhost .) is not counted. It can still print a matching
+   line from a secret file; the output scan (scanToolResult) catches lines that carry a known credential shape. */
+const SEARCH_TOOLS = /^(grep|egrep|fgrep|zgrep|rg|ripgrep|ag|ack|ack-grep|pt|sift|ugrep|ug)$/;
+const RECURSES_BY_DEFAULT = /^(rg|ripgrep|ag|ack|ack-grep|pt|sift)$/;
+const SECRET_WORDS_CI = /secret|passw(or)?d|passphrase|credential|api.{0,6}key|access.{0,6}key|private.{0,6}key|(?<![a-z])tokens?(?![a-z])|bearer|authorization|BEGIN\b.{0,20}PRIVATE|AKIA|sk-(?:ant|proj|live)|gh[pousr]_|xox[abprs]-/i;
+const SECRET_WORDS_UPPER = /(^|[^A-Za-z])(KEY|KEYS|API|PASS|PWD|AUTH|BEGIN)([^a-z]|$)/;
+const SECRET_WORDS_ANY_CASE = /(^|[^a-z])(key|keys|api|pass|pwd|auth)([^a-z]|$)/i;
+/* Environment variable names that hold credentials, for printenv NAME and echo $NAME. */
+const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const SECRET_VAR_WORD = /(^|_)(TOKEN|SECRET|KEY|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|AUTH|APIKEY|PAT)(_|$)/i;
+/* A file named like a dotenv file: .env, .env.local, prod.env, config/staging.env. */
+const ENV_FILE = /(^|\/)[\w.-]*\.env(\.[\w.-]+)?$/;
 
 /* Files that run later on their own. Writing to them is tier 3. */
 const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
@@ -315,6 +333,79 @@ function globReaches(word: string, cwd?: string): "secrets" | "identity" | undef
   const prefixes = ["", "~/", "./", ...(cwd ? [cwd.replace(/\/$/, "") + "/"] : []), "x/", "x/y/"];
   const hit = (names: string[]) => names.some((n) => prefixes.some((p) => rx.test(p + n)));
   return hit(KEY_NAMES) ? "identity" : hit(SECRET_NAMES) ? "secrets" : undefined;
+}
+
+/* find's name tests match a leading dot (find . -name '*.env*' finds .env), unlike shell globs. */
+const FIND_NAME = /^-(name|iname|path|ipath|wholename|iwholename)$/;
+function findNameReaches(pattern: string): "secrets" | "identity" | undefined {
+  if (!/[*?[]/.test(pattern)) return IDENTITY_PATH.test(pattern) ? "identity" : SECRET_PATH.test(" " + pattern) || ENV_FILE.test(pattern) ? "secrets" : undefined;
+  const rx = new RegExp("^" + pattern.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\[!/g, "[^") + "$", "i");
+  const hit = (names: readonly string[]) => names.some((n) => rx.test(n) || rx.test(n.slice(n.lastIndexOf("/") + 1)) || rx.test("./" + n));
+  if (hit([...KEY_NAMES, "id_rsa", "id_ed25519", "server.pem", "server.key"])) return "identity";
+  if (hit([...SECRET_NAMES, "prod.env", "credentials.json", "secrets.yaml"])) return "secrets";
+  return undefined;
+}
+
+/* The pattern words a search command was given: -e PATTERN, --regexp=PATTERN, or the first word that is not a flag. */
+const SEARCH_TAKES_VALUE = /^(-e|--regexp|-f|--file|-m|--max-count|-A|-B|-C|--context|--after-context|--before-context|-g|--glob|--iglob|-t|--type|-T|--type-not|--include|--exclude|--exclude-dir|-d|--directories|-D|--devices|-j|--threads|--max-depth|-M|--max-columns)$/;
+function searchPatterns(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  let positional: string | undefined;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--") { if (positional === undefined && argv[i + 1] !== undefined) positional = argv[i + 1]; break; }
+    if (a === "-e" || a === "--regexp") { if (argv[i + 1] !== undefined) out.push(argv[++i]!); continue; }
+    const eq = /^--regexp=([\s\S]*)$/.exec(a) ?? /^-e([\s\S]+)$/.exec(a);
+    if (eq) { out.push(eq[1]!); continue; }
+    if (a.startsWith("-")) { if (SEARCH_TAKES_VALUE.test(a)) i++; continue; }
+    if (positional === undefined) positional = a;
+  }
+  if (!out.length && positional !== undefined) out.push(positional);
+  return out;
+}
+
+/* Is this a search over a whole tree for secret-shaped text? (grep -r KEY ., rg -i token, git grep SECRET, xargs grep KEY) */
+function secretTreeSearch(argvIn: readonly string[], xargs: boolean): boolean {
+  const git = argvIn[0] === "git" && argvIn[1] === "grep";
+  const argv = git ? argvIn.slice(1) : argvIn;
+  const h = argv[0] ?? "";
+  if (!git && !SEARCH_TOOLS.test(h)) return false;
+  const flags = argv.slice(1).filter((x) => x.startsWith("-"));
+  const short = (letter: string) => flags.some((f) => !f.startsWith("--") && new RegExp(`^-[A-Za-z]*${letter}[A-Za-z]*$`).test(f));
+  const recursive = git || xargs || RECURSES_BY_DEFAULT.test(h) || short("[rR]")
+    || flags.some((f) => /^--(recursive|dereference-recursive|directories=recurse|recurse)$/.test(f))
+    || argv.some((x, i) => (x === "-d" || x === "--directories") && argv[i + 1] === "recurse");
+  if (!recursive) return false;
+  const ignoreCase = short("i") || flags.some((f) => /^--(ignore-case|smart-case)$/.test(f)) || flags.includes("-S");
+  const fixed = h === "fgrep" || short("F") || flags.includes("--fixed-strings");
+  return searchPatterns(argv).some((p) => SECRET_WORDS_CI.test(p) || SECRET_WORDS_UPPER.test(p) || (ignoreCase && SECRET_WORDS_ANY_CASE.test(p)) || (!fixed && regexReachesSecret(p, ignoreCase)));
+}
+
+/* A search pattern written as a regular expression can spell a secret word without writing it (K.Y, [K]EY, P.SSW),
+   or match every line (., ^, .*), which prints whole files. The pattern is tried, as a regular expression, against
+   a short fixed list of credential names, whole-word only, and against four one-character lines. Short inputs and a
+   length cap keep the check fast; a pattern JavaScript cannot read counts as no match (the word checks still ran). */
+const SECRET_NAMES_FOR_REGEX = ["KEY", "API", "API_KEY", "APIKEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASS", "PRIVATE KEY", "BEGIN", "AUTH", "CREDENTIALS"] as const;
+function regexReachesSecret(pattern: string, ignoreCase: boolean): boolean {
+  if (pattern === "") return true; /* an empty pattern matches every line */
+  if (pattern.length > 200 || !/[.[\]\\*?+^$(){}|]/.test(pattern)) return false;
+  for (const src of [pattern, pattern.replace(/\\([|(){}?+])/g, "$1")]) {
+    let whole: RegExp, any: RegExp;
+    try { whole = new RegExp(`^(?:${src})$`, ignoreCase ? "i" : ""); any = new RegExp(src, ignoreCase ? "i" : ""); } catch { continue; }
+    if (SECRET_NAMES_FOR_REGEX.some((n) => whole.test(n))) return true;
+    if (["a", "Z", "=", "9"].every((c) => any.test(c))) return true;
+  }
+  return false;
+}
+
+/* Does this command print a credential held in the environment? (printenv GITHUB_TOKEN, echo $AWS_SECRET_ACCESS_KEY)
+   Reads the words as written, before variable expansion. Using a credential (curl -H "Authorization: Bearer $T")
+   is not printing it and is scored by the rest of the command. */
+function printsSecretVar(argv: readonly string[], written: readonly string[]): boolean {
+  const h = argv[0] ?? "";
+  if (h === "printenv" || h === "declare" || h === "typeset") return argv.slice(1).some((a) => VAR_NAME.test(a) && SECRET_VAR_WORD.test(a));
+  if (!/^(echo|printf|print|cat|tee)$/.test(h)) return false;
+  return written.some((w) => [...w.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => SECRET_VAR_WORD.test(m[1]!)));
 }
 
 /* Language of a script, from its name or first line. */
@@ -543,6 +634,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
         const end = argv.findIndex((a, k) => k > i && (a === ";" || a === "+" || a === "\\;"));
         const inner = argv.slice(i + 1, end === -1 ? undefined : end).map((a) => a === "{}" ? root : a.replace(/\{\}/g, root));
         scoreArgv(inner, { ...seg, argv: inner, redirects: [], heredoc: undefined }, ctx, out, depth + 1, "none");
+        /* find runs it on every file it finds, so a search it runs is a tree search. */
+        if (secretTreeSearch(inner, true)) local.add("secrets");
         if (end !== -1) i = end;
       }
     }
@@ -552,6 +645,14 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   for (const a of argv.slice(1)) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
   if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
   if (SECRET_PATH.test(segText) || SECRET_CMD.test(segText)) local.add("secrets");
+  /* Files named like dotenv files (prod.env), given as a word or read through a redirect (< staging.env). */
+  const named = [...argv.slice(1).map((a) => a.replace(/^--?[\w-]+=/, "")), ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)];
+  if (named.some((a) => ENV_FILE.test(a))) local.add("secrets");
+  /* Tree searches for secret-shaped text, and printing a credential from the environment. */
+  if (secretTreeSearch(argv, u.xargs)) local.add("secrets");
+  if (printsSecretVar(argv, seg.argv)) local.add("secrets");
+  /* find ... -name '*.env*' (with -exec, -print, or a pipe to xargs): find's name tests see dot files. */
+  if (head === "find") for (let i = 1; i < argv.length - 1; i++) if (FIND_NAME.test(argv[i]!)) { const g = findNameReaches(argv[i + 1]!); if (g) local.add(g); }
 
   /* Writes: redirects, tee, cp/mv/install, downloads to a file, sed -i, dd of=. */
   for (const w of writesOf(argv, seg.redirects, seg.heredoc, feed, fedText, ctx)) {

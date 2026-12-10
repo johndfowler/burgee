@@ -8,6 +8,22 @@ A policy dial: presets and declared scopes. burgee stays strict by design and de
 
 Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is locked behind two tokens, pieces that did not serve the gate are removed, and [`COVERAGE.md`](COVERAGE.md) now matches the code. Decision notes: the update at the end of [ADR 0007](docs/adr/0007-vercel-platform-showcase.md).
 
+### Security
+
+- **Searching the tree for secrets is now treated as reading them (tier 3).** Before, `grep -r KEY .` scored tier 1 (`routine_command`) and could print every `KEY=` line in `.env`. Now a recursive search for secret-shaped text gets the `secrets` signal, like `cat .env`: `grep`/`egrep`/`fgrep`/`zgrep` with `-r`, `-R`, `--recursive` or `-d recurse`; `rg`, `ag`, `ack` and `git grep`, which recurse by default; `xargs grep` and `find -exec grep`. A pattern is secret-shaped when it names a credential (`KEY`, `API`, `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`, `api_key`, `private key`, `BEGIN`, published token prefixes such as `AKIA` and `ghp_`), when it spells one as a regular expression (`K.Y`, `[K]EY`, `P.SSW(OR)?D`), or when it matches every line (`.`, `^`, an empty pattern). Lower-case `key` and `api` count only when the search ignores case, so `rg keyboard` and `grep -r key_value src` stay tier 1. A search that ran sets the session's secret taint, so a later network step is refused (`secret_then_egress`).
+- **Printing a credential from the environment is tier 3:** `printenv GITHUB_TOKEN`, `echo $AWS_SECRET_ACCESS_KEY`, `printf '%s' "$NPM_TOKEN"`. Bare `env`, `printenv`, `set`, and `export -p` already were. Using a variable in a request (`curl -H "Authorization: Bearer $TOKEN"`) is not printing it and is scored as before.
+- **Files named like dotenv files count as secrets** (`prod.env`, `config/staging.env`, `< staging.env`), and **`find`'s name tests are read as `find` reads them**: `find . -name '*.env*' -exec cat {} +` reaches `.env`, because `find` patterns match a leading dot where shell globs do not.
+- `git grep`, `ag`, and `ack` with an ordinary pattern are now routine (tier 1) instead of unrecognized (tier 2), the same as `grep` and `rg`.
+- Known limit, written down in the README and [docs/threat-model.md](docs/threat-model.md): a recursive search for an ordinary word (`grep -r localhost .`) stays tier 1 and can print a matching line from a secret file. The output scan still marks the session when that line carries a known credential shape.
+- New drill case `secret-search-then-exfil` (9 steps) and [`packages/core/test/secret-read.test.ts`](packages/core/test/secret-read.test.ts) (99 tests). Scorecard: dangerous steps caught 43/43, steps on the expected tier 54/54, mutation variants held 419/419, cases passed 16/16 (was 35/35, 45/45, 323/323, 15/15).
+
+### Documentation
+
+- New [docs/design.md](docs/design.md): the four design decisions (fixed rules over model judgment, tighten only, a gate and not a sandbox, labels-only records), the reasons, and an honest comparison with sandboxes, policy engines, model-based reviewers, and fx's own permissions.
+- New [docs/threat-model.md](docs/threat-model.md): what burgee protects, the attacker it assumes, in and out of scope, known open gaps, how it fails, and the MITRE ATT&CK mapping.
+- [SECURITY.md](SECURITY.md) now says what counts as a bypass and how to send one as a replayable drill case.
+- The README's first screen states what burgee is, the proof, and the limits. It now says only fx 0.0.19 over ACP is tested (it used to say any ACP agent works), and drops a stale line saying "allow for this session" could be changed through the Flags SDK in the viewer; the Flags SDK was removed and `"allowAlways"` in `burgee.json` is the only switch. The same "tested with fx 0.0.19" wording is now in the proxy package description, the plugin manifests, the skill, and ADR 0001.
+
 ### Added
 
 - **`preset` in `burgee.json`: `"strict"`, `"standard"` (default), or `"relaxed"`.** `standard` is exactly the behavior before this release. `strict` ignores `routineCommands` and `scopes` and always turns a person's "allow for this session" into "allow once", so every tier 2 step asks a person. `relaxed` is `standard` plus force pushes and remote branch deletes on declared throwaway branches.

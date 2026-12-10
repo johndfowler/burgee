@@ -20,6 +20,6 @@ We use the ACP TypeScript SDK's `ndJsonStream` for framing and its types for mes
 
 ## Consequences
 
-- Works with any ACP agent, not just fx.
+- Sits on a standard ACP message, so it is not tied to fx by design. Only fx 0.0.19 has been tested (note added 2026-12-09).
 - burgee only sees what the agent asks about. Actions the agent runs without asking are out of view (README, "Limits").
 - fx must run in ask mode (`fx acp --ask`) for burgee to see most actions. Full-access mode bypasses it.

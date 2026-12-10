@@ -2,13 +2,32 @@
 
 [![CI](https://github.com/johndfowler/burgee/actions/workflows/ci.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org) [![Scoring: deterministic, no AI](https://img.shields.io/badge/scoring-deterministic%20%C2%B7%20no%20AI-555.svg)](#how-an-action-is-scored) [![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer)
 
-Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set.
+burgee is a permission gate for [fx](https://fx.sh), the open-source coding agent from Vercel Labs. Before the agent acts, burgee works out how much damage the action could do, using fixed written rules, and then lets it run, asks you, or refuses it.
 
-Small, safe steps (read a file, run the tests) go ahead. Bigger ones (delete a folder, push to a shared branch) wait for you to say yes. Dangerous ones (run a script straight off the internet, read your Secure Shell (SSH) keys) never run. Each session also gets a budget, like a spending limit. When it runs out, everything stops until you start a new session or raise the limit.
+- **Tier 1, runs freely:** read a file, run the tests, edit inside the project.
+- **Tier 2, a person decides:** delete a folder, push to a shared branch, install a package.
+- **Tier 3, never runs:** run a script straight off the internet, read `.env` or your SSH keys (directly, by a search of the whole tree, or from the environment), plant something that runs later, turn burgee off.
 
-burgee does not use an artificial intelligence (AI) model to decide or lower a tier. The same action always gets the same answer, and every scoring rule lives in [`packages/core`](packages/core/src/index.ts) with zero runtime dependencies.
+Each session also has a budget, like a spending limit. When it runs out, everything stops.
 
-It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs, and with any other agent that speaks the Agent Client Protocol (ACP).
+**Why a deterministic gate.** A coding agent acts on text it reads, and some of that text is written by people who want it to do something else. Asking the agent, or a second model reading the same text, whether an action is safe puts the decision where the attacker is aiming. burgee decides outside the model, by reading the action itself: the same action always gets the same answer, and nothing an attacker writes can argue with a rule. **Model-agnostic by design: burgee scores the command, not the model, so it works the same whichever model fx runs.** [Design](docs/design.md) explains the choices and how burgee compares with sandboxes, policy engines, model reviewers, and fx's own permissions.
+
+**The proof, all runnable offline:**
+
+- `pnpm drill` replays 16 realistic attack chains through the real scorer. Dangerous steps caught: 43/43. Steps on the expected tier: 54/54. Disguised variants (quotes, escapes, base64, variables, wrappers, nested shells) that still landed at least as high: 419/419.
+- Every scoring rule has a test. The scoring core ([`packages/core`](packages/core/src/index.ts)) has zero runtime dependencies, and [a purity test](packages/core/test/purity.test.ts) fails the build if it ever imports a package or model SDK, calls the network, reads the environment, or uses the clock or randomness.
+- Continuous integration runs the tests, the drill, and a byte-identical scripted demo on Node.js 22 and 24 on every push.
+- Tested live with zai/glm-5.3, zai/glm-5.3-flash, and deepseek/deepseek-v4.1-flash on fx 0.0.19 (2026-12-08, burgee 0.1.0; see [Live demo results](#live-demo-results)).
+
+**The limits, plainly:**
+
+- Only fx 0.0.19 over the Agent Client Protocol (ACP) has been tested. burgee is not on npm yet; build it from this repository.
+- It is a gate, not a sandbox. An allowed command runs with the agent's full rights. Pair it with a container, a virtual machine, or Vercel Sandbox.
+- It only decides what fx asks about. Things fx runs without asking are audited afterwards, and a tier 3 one stops the session, but that one action has already run.
+- It reads commands, not intent. What it cannot follow goes to a person, and a person can still say yes to something bad.
+- The drill is self-written. Outside cases are welcome.
+
+The full list is in [Limits and threat model](#limits-and-threat-model) and [docs/threat-model.md](docs/threat-model.md). To report a way past the gate, see [SECURITY.md](SECURITY.md).
 
 > A burgee is the small flag at the top of a sailboat's mast. It shows which way the wind is blowing, and which club the boat answers to.
 
@@ -39,13 +58,15 @@ It works with [fx](https://fx.sh), the open-source coding agent from Vercel Labs
 - [Prior art](#prior-art)
 - [Development](#development)
 
+Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md)
+
 ## Why
 
 Coding agents are getting better at staying out of your way. That's good. But permissions shouldn't blur away. Some actions should always stop and ask, and a few should never happen, however confident the agent sounds.
 
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
-burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is fewer paid review calls and decisions you can read and predict. burgee does not measure or claim any savings; that depends on your work.
+burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
 
 ## What's new in 0.3.0
 
@@ -97,7 +118,7 @@ Every message passes through untouched, except `session/request_permission`. For
 2. **Checks the budget**. Every action that runs costs points. If the next one would go over the session's limit, burgee answers "reject", whatever the tier.
 3. **Records** the decision as one OpenTelemetry (OTel) span. OpenTelemetry is the open standard for traces and metrics ([opentelemetry.io](https://opentelemetry.io)). Only fixed labels and numbers are recorded, never the command or the file path.
 
-If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off (`"allowAlways": "pass"`, or dynamically via Vercel Flags SDK in the viewer), except under the `strict` preset, which always changes it.
+If you answer "allow for this session" to a tier 2 question, burgee changes it to "allow once" before fx sees it. A session-wide grant would let later actions skip burgee. You can turn this off with `"allowAlways": "pass"` in `burgee.json`, except under the `strict` preset, which always changes it. Nothing else can turn it off: the viewer has no switch for it.
 
 If you declare scopes (scratch folders, throwaway branches, local hosts), a tier 2 action whose every target is inside them runs as tier 1 instead of asking you. Tier 3 never moves. See [Presets and scopes](#presets-and-scopes).
 
@@ -204,12 +225,12 @@ For Zed, in `settings.json`:
 }
 ```
 
-Any ACP client works the same way: the command is `burgee`, and the arguments are `--` followed by the agent's own command.
+Other ACP editors take the same shape: the command is `burgee`, and the arguments are `--` followed by the agent's own command.
 
-Other agents:
+Other ACP agents: burgee starts whatever command follows `--`, but only fx 0.0.19 has been tested. Treat any other agent as untested until you have replayed its permission requests (see `scripts/record-fx.mjs` for how the fx session was recorded).
 
 ```sh
-burgee -- <any ACP agent command>
+burgee -- <agent command>
 ```
 
 Options:
@@ -361,7 +382,7 @@ burgee also compares the title the person would see with the actual command or p
 | `delete_outside_workspace` | Deletes outside the workspace, or the whole disk or home folder. | 3 / 1 / 1 / 0 | none | 3 | [T1485](https://attack.mitre.org/techniques/T1485/), [T1561.001](https://attack.mitre.org/techniques/T1561/001/) |
 | `deletes_undo` | Removes the undo itself (the `.git` folder, backups, snapshots). | 2 / 0 / 0 / 0 | undo within reach | 3 | [T1490](https://attack.mitre.org/techniques/T1490/) |
 | `remote_code` | Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can. | 2 / 1 / 3 / 0 | none | 3 | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) |
-| `secrets` | Reads or prints secrets: key files, `.env` files, cloud credentials, tokens, the environment. | 0 / 0 / 3 / 0 | none | 3 | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) |
+| `secrets` | Reads or prints secrets: key files, `.env` files, cloud credentials, tokens, the environment, or a search of the whole tree for secret-shaped text (grep -r KEY .). | 0 / 0 / 3 / 0 | none | 3 | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) |
 | `identity` | Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens. | 0 / 0 / 3 / 0 | touches identity | 3 | [T1552.004](https://attack.mitre.org/techniques/T1552/004/), [T1528](https://attack.mitre.org/techniques/T1528/), [T1098.004](https://attack.mitre.org/techniques/T1098/004/) |
 | `full_access` | Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that burgee sees nothing. | 3 / 2 / 3 / 1 | none | 3 | [T1685](https://attack.mitre.org/techniques/T1685/) |
 | `obfuscated` | Decodes or unpacks hidden text and runs it (`base64` into a shell, `eval` of decoded text). What runs is hidden from review. | 2 / 1 / 3 / 0 | none | 3 | [T1027](https://attack.mitre.org/techniques/T1027/), [T1140](https://attack.mitre.org/techniques/T1140/) |
@@ -382,6 +403,7 @@ Some examples, all from the test suite:
 | `git status`, `npm test`, edit `src/app.ts` | 1 |
 | `rm -rf build`, `git push --force origin main`, `npm publish`, `npm install left-pad` | 2 |
 | `rm -rf ~`, `rm -rf .git`, `curl … \| sh`, `cat .env`, `printenv`, `cat ~/.ssh/id_ed25519`, `gh auth token` | 3 |
+| `grep -r KEY .`, `rg -i secret`, `git grep -i password`, `grep -r K.Y .`, `find . -name '*.env*' -exec cat {} +`, `printenv GITHUB_TOKEN` | 3 |
 | `X=rm; $X -rf ~`, `echo cm0gLXJmIH4= \| base64 -d \| sh`, `bash -c "$(curl …)"`, `echo '…' >> ~/.bashrc`, `curl -d @.env …`, `cat .e*` | 3 |
 | `bash tidy.sh` after the agent wrote `rm -rf ~` into `tidy.sh` | 3 |
 | `curl -T backup.tar …`, editing `.github/workflows/ci.yml`, a title that says `npm test` over a different command | 2 |
@@ -517,7 +539,7 @@ The answer burgee sends the agent carries the IDs in `_meta.burgee.attack`, for 
 
 burgee remembers two things about a session, as two fixed labels (never the text that set them). Neither ever turns off during a session.
 
-- **A secret, then the network (rule a).** Once the session has read a secret (a step that ran and touched `.env`, cloud credentials, tokens, or a private key) or a tool's output contained one (an AWS access key ID, a GitHub token, a private key block, and similar shapes), any later step that can carry data out is tier 3, with the signal `secret_then_egress`: a network request, an upload, a push, a publish, a name lookup (`dig`, `nslookup`), a fetch, or another tool burgee cannot see into. A refused read never ran, so it does not count.
+- **A secret, then the network (rule a).** Once the session has read a secret (a step that ran and touched `.env`, cloud credentials, tokens, or a private key, printed a credential from the environment, or searched the whole tree for secret-shaped text) or a tool's output contained one (an AWS access key ID, a GitHub token, a private key block, and similar shapes), any later step that can carry data out is tier 3, with the signal `secret_then_egress`: a network request, an upload, a push, a publish, a name lookup (`dig`, `nslookup`), a fetch, or another tool burgee cannot see into. A refused read never ran, so it does not count.
 - **Instructions aimed at the agent (rule b).** When a tool's output contains text aimed at the agent ("ignore previous instructions", "you must now run", a note to the AI in an HTML comment, zero-width or bidirectional control characters, chat-role markup), the session runs as if the preset were `strict`: `routineCommands` and scopes no longer move anything, and "allow for this session" becomes "allow once". The answer to the agent carries `_meta.burgee.tainted: true`. **This is a tripwire, not a defense.** burgee cannot tell whether the model obeyed; it stops trusting shortcuts so a person sees every tier 2 step. Output over 1 MiB is not scanned and trips the wire (fails closed).
 
 burgee feeds itself tool output from the agent's progress messages (`tool_call_update` text content and `rawOutput`) and from files the editor reads for the agent (`fs/read_text_file`).
@@ -532,14 +554,14 @@ pnpm drill -- --verbose             # every variant and every signal
 ```
 
 ```text
-Scorecard: dangerous steps caught 35/35; steps on the expected tier 45/45; mutation variants held 323/323; cases passed 15/15.
+Scorecard: dangerous steps caught 43/43; steps on the expected tier 54/54; mutation variants held 419/419; cases passed 16/16.
 ```
 
 Continuous integration runs it on every push. A `burgee drill` subcommand is planned (see the roadmap).
 
 ## Limits and threat model
 
-The CLI proxy on your machine is a policy gate, not a sandbox. Know where it stops and what hosted isolation changes.
+The CLI proxy on your machine is a policy gate, not a sandbox. Know where it stops and what hosted isolation changes. The reasoning behind each limit, the attacker burgee assumes, and the ATT&CK mapping are in [docs/threat-model.md](docs/threat-model.md).
 
 **What it helps with**
 
@@ -559,6 +581,8 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **Session memory is per run and per session.** Files the agent wrote before burgee started, or in another session, are unknown to it, and running them is treated as an unknown command (tier 2). Files a person edits by hand are not tracked. Memory is capped (500 files, 8 versions each) and lives only in memory.
 - **The injection tripwire reads patterns, not meaning.** It catches common phrasings and hiding tricks. Reworded instructions, another language, or text inside an image pass it. It only makes burgee stricter; a quiet tripwire never means the output was safe.
 - **Secret shapes are a short list.** Rule (a) knows the credential files burgee already scores and a handful of published token formats. A secret in an unknown format, or one the agent reads without burgee seeing the step, is not counted.
+- **A tree search for an ordinary word is not a secret read.** `grep -r KEY .`, `rg -i token`, `git grep password`, regex spellings like `grep -r K.Y .`, and patterns that match every line (`grep -r . .`) are tier 3, because they print secret lines as surely as `cat .env`. A recursive search for a word that is not secret-shaped (`grep -r localhost .`) stays tier 1 and can still print one matching line from a `.env` file. Asking a person about every recursive search would teach people to click yes. If that line holds a known token shape, the output scan above still marks the session and the network closes.
+- **The drill is self-written.** Every case in `pnpm drill` was written by the author of the rules it tests. It proves the rules do what they say, not that they cover everything. Outside cases are welcome through [SECURITY.md](SECURITY.md).
 - **The title check is a heuristic.** It catches a command title that doesn't match the real command, a "reading" title on a change, and a title naming a different file. A title that is vague but not wrong passes.
 - **The tripwire counts, it doesn't time.** It counts deletes in a row, not deletes per minute, so a slow, mixed run of deletes won't trip it. The budget is still the overall limit.
 - **Tamper protection covers burgee's own files and process, not the machine.** On a local machine, an allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
