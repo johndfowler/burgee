@@ -14,7 +14,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, createWriteStream } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { ndJsonStream } from "@agentclientprotocol/sdk";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+/* The ACP SDK is a dependency of packages/proxy, not of the repository root, so resolve it from there. */
+const sdkPath = createRequire(new URL("../packages/proxy/package.json", import.meta.url)).resolve("@agentclientprotocol/sdk");
+const { ndJsonStream } = await import(pathToFileURL(sdkPath).href);
 
 const FEATURED = ["zai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash", "amazon/ergo-1.0", "zai/glm-5.3", "moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro"];
 const model = process.argv[2] ?? "zai/glm-5.3-flash";

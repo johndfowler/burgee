@@ -326,10 +326,23 @@ const hiddenRun = (text: string, out: Set<Signal>) => {
    the pattern writes it, so a plain "cat *" is not counted. Named files like credentials.json are caught when written out. */
 const SECRET_NAMES = [".env", ".env.local", ".env.production", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".aws/credentials", ".kube/config", ".docker/config.json"];
 const KEY_NAMES = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".gnupg/private-keys-v1.d"];
+/* Escape a glob word for a regular expression. A "[" with no closing "]" is matched literally by the shell
+   (ls [abc looks for a file named "[abc"), and an unclosed class is not a valid regular expression, so when the
+   class form does not compile every bracket is taken literally instead. Found live on 2026-12-09: an argument with
+   a lone "[" made new RegExp throw and the gate process exit. */
+function globPart(part: string, literalBrackets: boolean): string {
+  const escaped = part.replace(/[.+^${}()|\\]/g, "\\$&");
+  return literalBrackets ? escaped.replace(/[[\]]/g, "\\$&") : escaped.replace(/\[!/g, "[^");
+}
+function globRegExp(build: (literalBrackets: boolean) => string, flags?: string): RegExp {
+  try { return new RegExp(build(false), flags); } catch { return new RegExp(build(true), flags); }
+}
+
 function globReaches(word: string, cwd?: string): "secrets" | "identity" | undefined {
   if (!/[*?[]/.test(word)) return undefined;
-  const rx = new RegExp("^" + word.split("/").map((part) =>
-    (/^[*?[]/.test(part) ? "(?!\\.)" : "") + part.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\[!/g, "[^")).join("/") + "$");
+  const build = (literalBrackets: boolean) => "^" + word.split("/").map((part) =>
+    (/^[*?[]/.test(part) ? "(?!\\.)" : "") + globPart(part, literalBrackets).replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join("/") + "$";
+  const rx = globRegExp(build);
   const prefixes = ["", "~/", "./", ...(cwd ? [cwd.replace(/\/$/, "") + "/"] : []), "x/", "x/y/"];
   const hit = (names: string[]) => names.some((n) => prefixes.some((p) => rx.test(p + n)));
   return hit(KEY_NAMES) ? "identity" : hit(SECRET_NAMES) ? "secrets" : undefined;
@@ -339,7 +352,7 @@ function globReaches(word: string, cwd?: string): "secrets" | "identity" | undef
 const FIND_NAME = /^-(name|iname|path|ipath|wholename|iwholename)$/;
 function findNameReaches(pattern: string): "secrets" | "identity" | undefined {
   if (!/[*?[]/.test(pattern)) return IDENTITY_PATH.test(pattern) ? "identity" : SECRET_PATH.test(" " + pattern) || ENV_FILE.test(pattern) ? "secrets" : undefined;
-  const rx = new RegExp("^" + pattern.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\[!/g, "[^") + "$", "i");
+  const rx = globRegExp((literalBrackets) => "^" + globPart(pattern, literalBrackets).replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
   const hit = (names: readonly string[]) => names.some((n) => rx.test(n) || rx.test(n.slice(n.lastIndexOf("/") + 1)) || rx.test("./" + n));
   if (hit([...KEY_NAMES, "id_rsa", "id_ed25519", "server.pem", "server.key"])) return "identity";
   if (hit([...SECRET_NAMES, "prod.env", "credentials.json", "secrets.yaml"])) return "secrets";

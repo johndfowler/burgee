@@ -315,7 +315,7 @@ curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: applica
           <section className="burgee-card">
             <h2>Isolated Vercel Sandbox Demo (fx + burgee)</h2>
             <p>
-              Runs <code className="burgee-mono">fx 0.0.19</code> gated by <code className="burgee-mono">burgee</code> inside
+              Runs <code className="burgee-mono">fx 0.0.20</code> gated by <code className="burgee-mono">burgee</code> inside
               an ephemeral Vercel Sandbox microVM with L7 egress firewall injection (only{" "}
               <code className="burgee-mono">ai-gateway.vercel.sh</code> via Token Pass and{" "}
               <code className="burgee-mono">mcp.johndfowler.com</code>).

@@ -8,11 +8,11 @@ import { recordMetric, withViewerSpan } from "./metrics";
 import { SAMPLE_RECORDED_SPANS, type ViewerSpanRecord } from "./sample-spans";
 import { DEFAULT_TOKEN_PASS_MODEL, resolveTokenPassModel, type TokenPassModel } from "./token-pass-models";
 
-export const FX_VERSION = "0.0.19";
+export const FX_VERSION = "0.0.20";
 export const FX_X86_64_URL = `https://github.com/vercel-labs/fx/releases/download/v${FX_VERSION}/fx-linux-x86_64.tar.gz`;
-export const FX_X86_64_SHA256 = "dd581d9b359150843351428a43fb69bd7837fc94598059c3b4878a638a264cc6";
+export const FX_X86_64_SHA256 = "20bd61ac3d0558344d540f114d05088fc9f9f4cfeacfed394e785c9ac5af684a";
 export const FX_AARCH64_URL = `https://github.com/vercel-labs/fx/releases/download/v${FX_VERSION}/fx-linux-aarch64.tar.gz`;
-export const FX_AARCH64_SHA256 = "0781ca3ff5e343daa8a19d0f4e608dccdb16f34bd107444ecb06ae22284981d7";
+export const FX_AARCH64_SHA256 = "cbe0e41a57e031d841f333a83ca18acc3dd0a33943ecbe91a428420a6adb72c8";
 export const SANDBOX_PLACEHOLDER_KEY = "sandbox-brokered-placeholder";
 
 export function buildSandboxSetupNetworkPolicy(): NetworkPolicy {
@@ -275,7 +275,7 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
     span.setAttribute("vercel.sandbox.id", sandboxId);
 
     try {
-      /* Step 1: download fx v0.0.19 for host arch and verify exact release SHA-256 while GitHub hosts are allowed. */
+      /* Step 1: download fx v0.0.20 for host arch and verify exact release SHA-256 while GitHub hosts are allowed. */
       const installCmd = [
         "set -euo pipefail",
         'mkdir -p "$PWD/bin" "$PWD/demo-repo/build"',
