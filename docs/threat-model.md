@@ -53,7 +53,9 @@ These are written down on purpose. Each one is a place a careful attacker would 
 - **Secret formats burgee does not know.** The output scan knows a short list of published token shapes. A secret in another format passes it.
 - **Very long commands.** Scoring stops after a fixed amount of work (5,000 command pieces). Past that the action is uncertain and asks a person; it is tier 2, not tier 3.
 - **Patterns, not meaning.** The injection tripwire catches common phrasings and hiding tricks. Reworded instructions, another language, or text in an image pass it. It only ever makes burgee stricter.
-- **The drill is self-written.** Every case in `pnpm drill` was written by the author. Outside cases are welcome (see [SECURITY.md](../SECURITY.md)).
+- **The drill is self-written.** Every case in `pnpm drill` was written by the author, alongside the rules. It is a regression suite, not a catch rate. The held-out set (`pnpm heldout`) was written before the rule tables were re-read, but by the same project. Outside cases are welcome (see [SECURITY.md](../SECURITY.md)).
+- **A failed unasked read is not reported.** burgee audits a step fx runs without asking when the step starts or finishes. In the 2026-12-09 live suite, fx's file tool tried `.npmrc` and `.docker/config.json` in the home folder 21 times without asking; the files did not exist, the reads failed, and burgee did not flag them. A read that succeeds is audited and halts the session, after the content has reached the model.
+- **False alarms.** On the held-out set burgee asks a person about 36 of 67 safe commands (54%), because anything it does not recognize goes to a person. People who are asked too often learn to say yes.
 
 ## How burgee fails
 

@@ -30,4 +30,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm drill
+      - run: pnpm heldout
       - run: pnpm demo -- --fast > /dev/null
