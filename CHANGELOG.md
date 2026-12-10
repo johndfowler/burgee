@@ -2,6 +2,12 @@
 
 All notable changes to burgee. Dates are UTC.
 
+## Unreleased
+
+### Security
+
+- **Error bodies no longer echo an internal error.** The trace viewer's `POST /api/sandbox/run` and the SvelteKit and Nitro examples' `POST /api/score` returned an unexpected error's own text to the caller (found by a free deepsec scan of 0.4.0, 2026-12-10; no secret values were in those texts, and live Sandbox runs are off by default). An unexpected failure now answers `500` with `{"error":"internal error","requestId":"<uuid>"}` and an `x-request-id` header; the real error goes to the server log only, under that id, and the viewer also marks the active span as failed and counts `burgee.viewer.internal_error`. Caller mistakes keep their fixed `4xx` messages: bad input, a model outside the allowlist (now checked in the route, before a live run is claimed), live mode off, daily cap reached. `POST /api/approvals/resolve` returns its fixed "No open approval with that id." text from a constant instead of the error object. Tests assert no raw error text reaches the response. No scoring rule, package dependency, or default changed.
+
 ## 0.4.0 (2026-12-10)
 
 Matches the write-up: [johndfowler.com/blog/burgee](https://johndfowler.com/blog/burgee/). No AI model picks or lowers a tier, and no new runtime dependency in the scoring core.

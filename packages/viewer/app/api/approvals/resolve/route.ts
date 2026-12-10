@@ -1,5 +1,5 @@
 import { requireRole } from "@/lib/access";
-import { ApprovalNotFoundError, resolveTier2Approval } from "@/lib/approval-store";
+import { APPROVAL_NOT_FOUND, ApprovalNotFoundError, resolveTier2Approval } from "@/lib/approval-store";
 import { withViewerSpan } from "@/lib/metrics";
 import { resumeApprovalRun } from "@/lib/workflow-runtime";
 
@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ ok: true, ...res }, { headers: NO_STORE });
     } catch (err) {
       if (err instanceof ApprovalNotFoundError) {
-        return Response.json({ error: err.message }, { status: 404, headers: NO_STORE });
+        return Response.json({ error: APPROVAL_NOT_FOUND }, { status: 404, headers: NO_STORE });
       }
       return Response.json({ error: "Invalid answer." }, { status: 400, headers: NO_STORE });
     }

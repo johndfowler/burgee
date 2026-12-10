@@ -68,6 +68,8 @@ These are written down on purpose. Each one is a place a careful attacker would 
 
 Closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".
 
+The trace viewer and the example servers fail quietly toward the caller. A caller mistake gets a fixed `4xx` message. Anything unexpected gets `500` with `{"error":"internal error","requestId":"<uuid>"}`; the real error is logged on the server only, under that id, and never returned (since 2026-12-10).
+
 ## Mapping to MITRE ATT&CK
 
 Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID opened on attack.mitre.org on 2026-12-09) it can be evidence of: the last column of the [signal table](../README.md#how-an-action-is-scored). A test fails the build if a signal or drill case cites an ID that is not in the checked list ([`packages/core/src/attack.ts`](../packages/core/src/attack.ts)). The ones that matter most here:

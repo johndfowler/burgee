@@ -94,6 +94,9 @@ export async function createTier2Approval(
   return { id, runId, record };
 }
 
+/* Fixed public text for an unknown, answered, or timed-out approval id. Safe to return to the caller. */
+export const APPROVAL_NOT_FOUND = "No open approval with that id.";
+
 export class ApprovalNotFoundError extends Error {}
 
 export async function resolveTier2Approval(
@@ -105,7 +108,7 @@ export async function resolveTier2Approval(
     await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder });
   } catch {
     /* Unknown id, already answered, or timed out. Never invent a record. */
-    throw new ApprovalNotFoundError("No open approval with that id.");
+    throw new ApprovalNotFoundError(APPROVAL_NOT_FOUND);
   }
   const policy = resolveTier2Policy(input.outcome);
   const existing = approvals.get(input.id);
