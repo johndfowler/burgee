@@ -7,7 +7,7 @@
   "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": "26.x"
   },
   "scripts": {
     "dev": "node scripts/bundle-cli.mjs && next dev",

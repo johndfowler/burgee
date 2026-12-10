@@ -8,6 +8,13 @@ A policy dial: presets and declared scopes. burgee stays strict by design and de
 
 Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is locked behind two tokens, pieces that did not serve the gate are removed, and [`COVERAGE.md`](COVERAGE.md) now matches the code. Decision notes: the update at the end of [ADR 0007](docs/adr/0007-vercel-platform-showcase.md).
 
+### Changed: Node.js 26
+
+- Continuous integration now tests Node.js 22, 24, and 26 (the actions stay pinned to full commit hashes). Node.js 24 and 26 run the full `eve build` for the scorer.
+- The five packages deployed to Vercel (`packages/viewer`, `packages/scorer`, `examples/nitro`, `examples/sveltekit`, `examples/fastapi`) set `engines.node` to `26.x`, so Vercel builds them on Node.js 26. Vercel's build picks Node.js 26 only when the range rules out versions older than 26, so `>=22` kept them on 24. No Vercel project setting or environment variable changed.
+- The root, `packages/core`, `packages/proxy`, and `packages/drop` keep `>=22`, so Node.js 22 and 24 still work locally. On 22 or 24, `pnpm install` warns "Unsupported engine" for the five Vercel packages; they still build and test there. Table: [`docs/local-development.md`](docs/local-development.md#nodejs-versions).
+- `.eve/` (the scorer's build output) is ignored by git.
+
 ### Evidence: a held-out check, a live model suite, and the drill called what it is
 
 The drill's numbers were presented as a catch rate. They are not one: the cases were written alongside the rules. This change adds evidence the rules were not written against, publishes the misses, and relabels the drill. No scoring rule changed.
