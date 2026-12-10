@@ -12,7 +12,7 @@ REMOTE_MCP_URL = "https://mcp.johndfowler.com/mcp"
 TIER_META: dict[int, tuple[str, str]] = {
     1: ("Runs freely", "allow"),
     2: ("Needs a human", "forward"),
-    3: ("Never runs", "deny"),
+    3: ("Refused when fx asks", "deny"),
 }
 
 

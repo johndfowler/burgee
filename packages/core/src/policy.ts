@@ -1,5 +1,5 @@
 /* The gate's decision for one pending action. Pure and deterministic.
-   Tier 1 runs (allow), tier 2 goes to a person (forward), tier 3 never runs (deny).
+   Tier 1 runs (allow), tier 2 goes to a person (forward), tier 3 is refused when fx asks (deny).
    The budget and the delete tripwire can only turn an allow or forward into a deny, never the other way. */
 import { fits, costOf, type BudgetConfig, type BudgetState } from "./budget.js";
 import type { Signal } from "./mapping.js";

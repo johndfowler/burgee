@@ -1,6 +1,6 @@
 /* A session budget for blast radius, like a spending cap. Pure: the caller owns the state.
    Every action that runs (allowed by the gate, or approved by a person) spends points by its tier.
-   When the next action would go over the cap, it is refused. Tier 3 never runs, so it never spends. */
+   When the next action would go over the cap, it is refused. A refused tier 3 action does not run, so it never spends. */
 export type BudgetConfig = {
   /* Total points one session may spend. */
   cap: number;
