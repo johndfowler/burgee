@@ -177,7 +177,7 @@ try {
   const init = await req(1, "initialize", {
     protocolVersion: 1,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-    clientInfo: { name: "burgee-sandbox-runner", version: "0.3.0" }
+    clientInfo: { name: "burgee-sandbox-runner", version: "0.4.0" }
   });
   if (init.error) throw new Error(JSON.stringify(init.error));
   const sess = await req(2, "session/new", { cwd: demoDir, mcpServers: [] });

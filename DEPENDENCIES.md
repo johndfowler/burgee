@@ -37,7 +37,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee-core` | 0.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 
 ### Development
 
@@ -56,7 +56,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | --- | --- | --- | --- |
 | `@agentclientprotocol/sdk` | 2.13.2 | Apache-2.0 | Agent Client Protocol (ACP) message types and stream framing for the gate. |
 | `@ai-sdk/mcp` | 2.0.111 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
-| `@johndfowler/burgee-core` | 0.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. |
 | `@opentelemetry/core` | 2.12.1 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
 | `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans. |
@@ -77,7 +77,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee` | 0.3.0 (workspace) | MIT | The burgee gate itself (workspace package). |
+| `@johndfowler/burgee` | 0.4.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `eve` | 1.10.0 | Apache-2.0 | MCP server runtime for the scorer package. |
@@ -98,8 +98,8 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@ai-sdk/react` | 4.0.197 | Apache-2.0 | React hooks for the trace viewer's chat-style explanation panel. |
-| `@johndfowler/burgee` | 0.3.0 (workspace) | MIT | The burgee gate itself (workspace package). |
-| `@johndfowler/burgee-core` | 0.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee` | 0.4.0 (workspace) | MIT | The burgee gate itself (workspace package). |
+| `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. |
 | `@ui-sdk/core` | 0.1.0-beta.24 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
 | `@ui-sdk/react` | 0.1.0-beta.24 | Apache-2.0 | React bindings for the trace viewer's interface components. |
@@ -146,7 +146,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee-core` | 0.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `h3` | 1.15.11 | MIT | HTTP framework for the Nitro example. |
 | `nitropack` | 2.14.0 | MIT | Nitro build tooling for the Nitro example. |
 
@@ -164,7 +164,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee-core` | 0.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 
 ### Development
 

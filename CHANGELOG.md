@@ -2,7 +2,11 @@
 
 All notable changes to burgee. Dates are UTC.
 
-## Unreleased
+## 0.4.0 (2026-12-10)
+
+Matches the write-up: [johndfowler.com/blog/burgee](https://johndfowler.com/blog/burgee/). No AI model picks or lowers a tier, and no new runtime dependency in the scoring core.
+
+In short: a policy dial (presets and declared scopes), session memory for a secret then the network, a POST or DELETE off this computer asks a person, agent-browser, portless, and agent-desktop commands are read instead of treated as unknown, Node.js 26 in CI, a held-out check of 115 author-written commands and a live model suite with their misses published, the drill called a regression check, and the tier 3 label "Refused when fx asks". Known gaps are listed in the README under Limits and threat model.
 
 A policy dial: presets and declared scopes. burgee stays strict by design and deterministic: no model, no probability. With no new settings, nothing changes.
 
@@ -208,6 +212,15 @@ burgee now reads [agent-browser](https://github.com/vercel-labs/agent-browser) a
 - **[docs/local-development.md](docs/local-development.md):** build, run, and test each package and example on your own machine, with what works locally and what needs a deployment. **[docs/README.md](docs/README.md)** indexes the guides and every decision record.
 - Decision records 0002, 0003, 0005, and 0006 point at the `packages/core/src/` paths from the 0.3.0 layout; the decisions are unchanged.
 - The Agent Skill (`skills/burgee/SKILL.md`) says to build burgee from a clone, since `@johndfowler/burgee` is not on the npm registry yet. The SvelteKit, Nitro, and FastAPI example READMEs show how to serve each one and score an action with `curl`.
+
+### deepsec scan (before the tag, 2026-12-10)
+
+The deepsec free regex scan ran on the 0.4.0 tree before tagging. Only the free commands ran (`scan`, `status`, `report`, `export`); no Vercel sign-in, no AI model, no `process` step.
+
+- 74 of 198 pattern checks applied (Node.js, GitHub Actions). 99 pattern matches in 43 files. These are leads for a person to read, not confirmed problems.
+- Read and judged by design or false alarms: the viewer's HTTP routes flagged for "missing auth" and "rate limit" check a role token (approvals, posting decisions) or are public read-only by design (the decision timeline holds fixed codes only, the recorded fixture); the two routes that cost money stay off unless switched on and carry a bot check and a daily cap. "Weak cipher" and "secret in log" matches are ordinary words and regex names in the scorer; no secret value is logged. `spawn` in the gate and the sandbox runner starts the command the person gave, as a list of arguments with no shell. The "256-bit hex secret" is the pinned SHA-256 of the fx download. "URL regex" and "redirect" matches in `mapping.ts` are scoring patterns, not network code; the core makes no network calls.
+- Left as a lead: the sandbox run route and the SvelteKit example return an error's message to the caller. The live sandbox is off by default; no secret value is in those messages.
+- `report` and `export` list 0 findings, because the free scan doesn't produce findings; only the paid AI step does, and it wasn't run.
 
 ## 0.3.0 (2026-12-09)
 

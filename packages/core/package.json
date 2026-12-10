@@ -1,6 +1,6 @@
 {
   "name": "@johndfowler/burgee-core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Pure, deterministic blast-radius scoring, command mapping, session memory, and authority budget rules for burgee. Zero runtime dependencies.",
   "license": "MIT",
   "author": "John D. Fowler <4172209+johndfowler@users.noreply.github.com>",
