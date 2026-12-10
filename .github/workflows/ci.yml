@@ -32,5 +32,6 @@ jobs:
       - run: pnpm drill
       - run: pnpm heldout
       - run: pnpm heldout -- --cases desktop-cases.tsv
+      - run: pnpm heldout -- --cases http-method-cases.tsv
       - run: pnpm fakes
       - run: pnpm demo -- --fast > /dev/null
