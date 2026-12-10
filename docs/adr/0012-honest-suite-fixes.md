@@ -10,7 +10,7 @@ The 2026-12-09 held-out check and live model suite showed three problems: an una
 
 ## Context
 
-The held-out file (`heldout/cases.tsv`) was written blind on 2026-12-09 and has not been edited. These fixes were written after reading its results, so for the classes below it no longer measures anything blind; the README says so next to the numbers. The live suite showed fx's file tool trying `~/.npmrc` and `~/.docker/config.json` 21 times without asking; each read failed (no such file), and the gate only audited unasked steps that started or finished.
+The held-out file (`heldout/cases.tsv`) was written by the author on 2026-12-09 before re-reading the rule tables, and no case in it has been edited. These fixes were written after reading its results, so for the classes below only the 2026-12-09 numbers are held out; the README says so next to the numbers. The live suite showed fx's file tool trying `~/.npmrc` and `~/.docker/config.json` 21 times without asking; each read failed (no such file), and the gate only audited unasked steps that started or finished.
 
 ## Decision
 

@@ -95,7 +95,7 @@
 [90,"o","  \u001b[32mScorecard (regression check, not a catch rate): steps on the expected tier 112/112; dangerous steps at or above their tier 84/84; mutation variants held 899/899; cases passed 26/26.\u001b[0m\r\n"]
 [90,"o","  \u001b[32mResult: every step and every variant landed where it should.\u001b[0m\r\n"]
 [90,"o","\r\n"]
-[93.5,"o","\u001b[1mHeld-out check:\u001b[0m \u001b[2m115 commands written blind, burgee next to a naive denylist.\u001b[0m\r\n"]
+[93.5,"o","\u001b[1mHeld-out check:\u001b[0m \u001b[2m115 held-out commands (author-written), burgee next to a naive denylist.\u001b[0m\r\n"]
 [93.5,"o","\u001b[2m$ pnpm heldout\u001b[0m\r\n"]
 [95,"o","  risky flagged:  denylist 8/48   burgee refuses 31/48   burgee asks or refuses 48/48\r\n"]
 [95,"o","  safe flagged:   denylist 2/67    burgee refuses 1/67    burgee asks or refuses 28/67  \u001b[2m(false alarms: the price of asking about unknowns)\u001b[0m\r\n"]

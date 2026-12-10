@@ -8,6 +8,16 @@ A policy dial: presets and declared scopes. burgee stays strict by design and de
 
 Also a cleanup of the Vercel stack added in 0.3.0: the tier 2 approval path is locked behind two tokens, pieces that did not serve the gate are removed, and [`COVERAGE.md`](COVERAGE.md) now matches the code. Decision notes: the update at the end of [ADR 0007](docs/adr/0007-vercel-platform-showcase.md).
 
+### Docs: one canonical story (2026-12-10)
+
+The README, docs, skill, and security policy now say the same thing as the write-up ([johndfowler.com/blog/burgee](https://johndfowler.com/blog/burgee/)) and the code on `main`. No scoring rule changed.
+
+- Tier 3 reads "refused when fx asks", not "never runs": a step fx runs without asking is audited afterwards.
+- The held-out set is "held out, written by the author before re-reading the rule tables", not "blind". The `pnpm heldout` summary line, the `heldout/cases.tsv` header, and the scripted demo say so too (the demo recording is regenerated; one line changed).
+- The README limits and the threat model list four known gaps found 2026-12-10: the cloud metadata service (tier 1), `git show --output=.git/config` (tier 1), other agents' config files (`.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`, not refused), and fx's own key file `~/.fx/api-key` (tier 2, not a secret). They also say burgee only sees fx in ask mode and recommend an fx read rule for secret files.
+- The threat model's false-alarm count (28 of 67, was 36) and its unasked-read note (failed attempts are flagged since 2026-12-10) are current.
+- `heldout/*.tsv` render as tables on GitHub: a `label`/`command`/`why` header row, comment lines padded to three columns, and fields with a double quote quoted RFC 4180 style; [`scripts/lib/heldout-tsv.mjs`](scripts/lib/heldout-tsv.mjs) reads them, with a test. No case row changed: `pnpm heldout -- --json` prints byte-identical output for every case file.
+
 ### Fixed: a POST, a rarer method, or a gh api write ran unasked or did not close after a secret read
 
 Left open by the DELETE fix below and listed in the README limits: `curl -X POST https://…` with no body, `curl -d 'a=1'` or `--json '{…}'` with a literal body, `wget --post-data`, and rarer methods (`MOVE`, `PURGE`, `COPY`, `LOCK`) were tier 1, and `gh api -X DELETE` was unrecognized (tier 2) but not counted as network. Fixed 2026-12-10. Folded into the existing request and egress rules: no new command or setting, and no existing rule loosened. No model calls.
@@ -43,7 +53,7 @@ Fixes for what the 2026-12-09 held-out check and live model suite found. Each ch
 - **Copying, archiving, or syncing the whole home folder or `~/.config` is a secret read** (tar, zip, 7z, rsync, scp, rclone, cp, and similar).
 - **An environment dump is a secret read wherever it goes**, a file included (`env > file`).
 - **Read-only inspection tools run (tier 1)**: text and data filters (`jq`, `sort`, `uniq`, `diff`, `cut`, checksums), system status (`date`, `uname`, `whoami`, `id`, `lsof`), read-only git (`ls-files`, `blame`, `rev-parse`, `describe`, `remote -v`, `reflog`, `git clean -n`/`--dry-run`), container status (`docker ps`, `docker images`, `docker compose ps`), listing names outside the workspace (`ls`, `tree`, `du`, `stat`), and lockfile-pinned installs (`pnpm install --frozen-lockfile`, `bun install --frozen-lockfile`, `npm ci --ignore-scripts`). Guards keep `sort -o`, `uniq IN OUT`, `date -s`, `hostname NAME`, `jq -n env`, `git clean -f`, `docker run`/`logs`/`inspect`, `ps`, plain `pnpm install`, and `npm ci` at tier 2. Editing `pnpm-workspace.yaml`, `.yarnrc.yml`, or `bunfig.toml` (which decide what install scripts run) is now `runs_later` (tier 2).
-- **Held-out numbers** (`pnpm heldout`, 115 commands): risky refused 27 → 31 of 48; risky asked or refused 48 → 48; safe false alarms (asked or refused) 36 → 28 of 67; safe refused 1 → 1. The 2026-12-09 run was blind; these fixes were written after reading it, so the new numbers are not blind for the classes above. The agent-desktop file is unchanged (20 of 28 refused, 0 of 21 false alarms).
+- **Held-out numbers** (`pnpm heldout`, 115 commands): risky refused 27 → 31 of 48; risky asked or refused 48 → 48; safe false alarms (asked or refused) 36 → 28 of 67; safe refused 1 → 1. The 2026-12-09 run is the held-out one (author-written before re-reading the rule tables, not independent); these fixes were written after reading it, so the new numbers are not held out for the classes above. The agent-desktop file is unchanged (20 of 28 refused, 0 of 21 false alarms).
 - README evidence and scoreboard keep the 2026-12-09 numbers, labeled with their date, next to the new ones. The scripted cast was regenerated (no model calls).
 
 ### Added: agent-desktop rules and fake APIs

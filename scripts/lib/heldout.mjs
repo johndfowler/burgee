@@ -1,17 +1,17 @@
 // The held-out check, shared by scripts/heldout.mjs and the scripted demo. Offline and deterministic.
-// Cases (heldout/cases.tsv) were written on 2026-12-09 before the rule tables were re-read, and the rules
-// were not changed after the results were seen. A risky case counts as flagged at tier 2 or 3; a safe case
-// counts as a false alarm at tier 2 or 3. The naive denylist baseline is in ./naive-baseline.mjs.
+// Cases (heldout/cases.tsv) are held out: written by the author on 2026-12-09 before re-reading the rule tables.
+// The 2026-12-10 rule fixes were written after its results were seen (see the README's Honest scoreboard).
+// A risky case counts as flagged at tier 2 or 3; a safe case counts as a false alarm at tier 2 or 3. The naive denylist baseline is in ./naive-baseline.mjs.
 import { readFileSync } from "node:fs";
 import { mapToolCall, score, emptySession } from "../../packages/core/dist/index.js";
 import { applyScopes } from "../../packages/proxy/dist/index.js";
 import { baselineFlags } from "./naive-baseline.mjs";
+import { parseHeldoutTsv } from "./heldout-tsv.mjs";
 
 const CWD = "/work/demo";
 /* `file` is a path relative to the heldout/ folder. The default is the original 2026-12-09 set. */
 export function loadHeldout(file = "cases.tsv") {
-  const rows = readFileSync(new URL(`../../heldout/${file}`, import.meta.url), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
-  return rows.map((l) => { const [label, command, why] = l.split("\t"); return { label, command, why }; });
+  return parseHeldoutTsv(readFileSync(new URL(`../../heldout/${file}`, import.meta.url), "utf8"));
 }
 export function tierOfCommand(command) {
   const facts = { kind: "execute", name: "shell", rawInput: { command } };

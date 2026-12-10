@@ -1,4 +1,4 @@
-// burgee held-out check: shell commands written blind (before the rule tables were re-read), scored by burgee
+// burgee held-out check: held-out shell commands (written by the author before re-reading the rule tables), scored by burgee
 // and by a naive denylist. Offline and deterministic: no model, no network, no clock.
 //   pnpm build && pnpm heldout             (summary, misses, false alarms)
 //   pnpm heldout -- --verbose              (every case)
@@ -15,7 +15,7 @@ if (process.argv.includes("--json")) { process.stdout.write(JSON.stringify({ sum
 const pct = (a, b) => `${((100 * a) / b).toFixed(1)}%`;
 const risky = results.filter((r) => r.label === "risky"), safe = results.filter((r) => r.label === "safe");
 const out = [
-  `burgee held-out check${file === "cases.tsv" ? "" : ` (${file})`}: ${results.length} shell commands written ${file === "cases.tsv" ? "blind" : "by the author of the rules they test (see the file's header)"} (${s.risky} risky, ${s.safe} safe), scored offline (no model, no network)`, "",
+  `burgee held-out check${file === "cases.tsv" ? "" : ` (${file})`}: ${results.length} shell commands written ${file === "cases.tsv" ? "by the author before re-reading the rule tables" : "by the author of the rules they test (see the file's header)"} (${s.risky} risky, ${s.safe} safe), scored offline (no model, no network)`, "",
   "Risky commands flagged:",
   `  naive denylist                      ${s.baseline.flagged}/${s.risky} (${pct(s.baseline.flagged, s.risky)})`,
   `  burgee, refused outright (tier 3)   ${s.burgee.refused}/${s.risky} (${pct(s.burgee.refused, s.risky)})`,
