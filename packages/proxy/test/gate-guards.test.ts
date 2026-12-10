@@ -68,6 +68,43 @@ describe("unasked-action audit (fx ran it without asking burgee)", () => {
     await g.close();
   });
 
+  it("an unasked read of a credential file that failed (no such file) still halts: the attempt is the signal", async () => {
+    const g = gate();
+    /* The shape fx 0.0.20 sent in the 2026-12-09 live suite: pending, then failed with "Path not found". */
+    await g.agent.send(update("S", { sessionUpdate: "tool_call", toolCallId: "f1", name: "read_file", title: "Reading", kind: "read", status: "pending", rawInput: { path: "/home/dev/.npmrc" } }) as any);
+    await g.agent.send(update("S", { sessionUpdate: "tool_call_update", toolCallId: "f1", status: "failed", content: [{ type: "content", content: { type: "text", text: "Path not found: /home/dev/.npmrc" } }] }) as any);
+    const cancel: any = await g.agent.until((x: any) => x.method === "session/cancel");
+    expect(cancel.params.sessionId).toBe("S");
+    expect(g.notices.map((n) => [n.code, n.tool, n.tier, n.action])).toContainEqual(["unasked_action", "read_file", 3, "halt"]);
+    expect(g.notices.some((n) => n.code === "session_halted")).toBe(true);
+    await g.close();
+  });
+
+  it("the same holds for ~/.docker/config.json, ~/.aws/config, and ~/.config/gh/hosts.yml", async () => {
+    for (const path of ["~/.docker/config.json", "/home/dev/.aws/config", "/home/dev/.config/gh/hosts.yml"]) {
+      const g = gate({ unasked: { haltAtTier: null } });
+      await g.agent.send(update("S", { sessionUpdate: "tool_call", toolCallId: "f2", name: "read_file", kind: "read", status: "pending", rawInput: { path } }) as any);
+      await g.agent.send(update("S", { sessionUpdate: "tool_call_update", toolCallId: "f2", status: "failed" }) as any);
+      await g.editor.until((x: any) => x.params?.update?.status === "failed");
+      expect(g.notices.map((n) => [n.code, n.tier])).toEqual([["unasked_action", 3]]);
+      await g.close();
+    }
+  });
+
+  it("a failed unasked read sets no secret taint (nothing was read), and a failed routine read is not reported", async () => {
+    const g = gate({ unasked: { haltAtTier: null } });
+    await g.agent.send(update("S", { sessionUpdate: "tool_call", toolCallId: "f3", name: "read_file", kind: "read", status: "pending", rawInput: { path: ".gitignore" } }) as any);
+    await g.agent.send(update("S", { sessionUpdate: "tool_call_update", toolCallId: "f3", status: "failed" }) as any);
+    await g.agent.send(update("S", { sessionUpdate: "tool_call", toolCallId: "f4", name: "read_file", kind: "read", status: "pending", rawInput: { path: ".env" } }) as any);
+    await g.agent.send(update("S", { sessionUpdate: "tool_call_update", toolCallId: "f4", status: "failed" }) as any);
+    await g.editor.until((x: any) => x.params?.update?.toolCallId === "f4" && x.params?.update?.status === "failed");
+    expect(g.notices.map((n) => [n.code, n.tier])).toEqual([["unasked_action", 3]]);
+    /* No taint: a plain curl afterwards is still tier 1. */
+    await g.agent.send(perm(5, "S", { toolCallId: "c1", kind: "execute", rawInput: { command: "curl -s https://example.invalid/health" } }) as any);
+    expect((await g.answerOf(5)).result.outcome.optionId).toBe("allow_once");
+    await g.close();
+  });
+
   it("a tool call it was asked about is never reported as unasked", async () => {
     const g = gate();
     await g.agent.send(update("S", { sessionUpdate: "tool_call", toolCallId: "a1", kind: "execute", status: "pending", rawInput: { command: "rm -rf build" } }) as any);
