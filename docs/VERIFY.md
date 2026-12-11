@@ -11,11 +11,12 @@ From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.g
 | `johndfowler-burgee-X.Y.Z.tgz` | The gate (`@johndfowler/burgee`), packed with `pnpm pack`. |
 | `johndfowler-burgee-core-X.Y.Z.tgz` | The scoring core (`@johndfowler/burgee-core`), packed the same way. |
 | `johndfowler-burgee-X.Y.Z.cdx.json`, `johndfowler-burgee-core-X.Y.Z.cdx.json` | A CycloneDX software bill of materials (SBOM) per package, from `pnpm sbom`: what each one depends on at run time. |
+| `burgee.rb` | The Homebrew formula for this release: the URLs and SHA-256 of the two tarballs above ([Homebrew](#homebrew)). |
 | `SHA256SUMS` | The SHA-256 of each file above. |
 
-Each tarball and SBOM also has a build provenance attestation: a signed statement, in the [SLSA provenance](https://slsa.dev/spec/v1.0/provenance) format, that names the file's SHA-256, this repository, the workflow, and the commit it ran on. It is signed without any stored key ("keyless"): GitHub gives the release workflow's publish job a short-lived identity token (that job never checks out or installs anything; it signs the files the read-only build job made, after re-checking `SHA256SUMS`), [Sigstore](https://www.sigstore.dev/) issues a certificate for that one job, and the signature is recorded in Sigstore's public transparency log. No signing key, token, or secret is kept in this repository, its Actions settings, or anywhere else.
+Each tarball, SBOM, and `burgee.rb` also has a build provenance attestation: a signed statement, in the [SLSA provenance](https://slsa.dev/spec/v1.0/provenance) format, that names the file's SHA-256, this repository, the workflow, and the commit it ran on. It is signed without any stored key ("keyless"): GitHub gives the release workflow's publish job a short-lived identity token (that job never checks out or installs anything; it signs the files the read-only build job made, after re-checking `SHA256SUMS`), [Sigstore](https://www.sigstore.dev/) issues a certificate for that one job, and the signature is recorded in Sigstore's public transparency log. No signing key, token, or secret is kept in this repository, its Actions settings, or anywhere else.
 
-Releases made before then (0.4.0 and earlier) have none of these files. burgee is not published to npm yet.
+Releases made before then (0.4.0 and earlier) have none of these files. From the next release, the same tag also pushes a container image and, once npm trusted publishing is switched on, publishes to npm; both are checked below. Nothing is published on npm, GHCR, or Homebrew yet. How each channel is fed: [RELEASING.md](RELEASING.md).
 
 ## Check a download
 
@@ -29,7 +30,7 @@ cd burgee-vX.Y.Z
 sha256sum -c SHA256SUMS                # macOS: shasum -a 256 -c SHA256SUMS
 
 # 2. Each file was built by this repository's release workflow, from that tag.
-for f in *.tgz *.cdx.json; do
+for f in *.tgz *.cdx.json burgee.rb; do
   gh attestation verify "$f" --repo johndfowler/burgee \
     --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
     --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
@@ -93,9 +94,43 @@ pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-
 - **That nothing upstream was compromised.** A dependency, a GitHub Action, the runner, GitHub, or Sigstore could in principle be compromised. Every action in the workflow is pinned to a full commit SHA ([DEPENDENCIES.md](../DEPENDENCIES.md)), and the SBOM lists the dependencies, but neither one vouches for them.
 - **Anything about a file that has no attestation**, including anything built locally from a clone. Build from source when you want to read what you run.
 
-## npm, when burgee is published there
+## The container image
 
-burgee is not on npm yet. When it is, it will be published with `npm publish --provenance` from a GitHub Actions workflow (again with no stored token where npm's trusted publishing allows it), and `npm audit signatures` will check the provenance of an installed copy. This page will say so on the day it happens.
+From the next release, the tag pushes `ghcr.io/johndfowler/burgee:X.Y.Z` with a build provenance attestation stored beside it in the registry. The image is distroless (no shell), runs as the unprivileged user 65532, and needs no network to run. Check it before you run it (`gh` 2.49 or newer, signed in to GitHub):
+
+```sh
+gh attestation verify oci://ghcr.io/johndfowler/burgee:X.Y.Z --repo johndfowler/burgee \
+  --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
+
+# Then run it by the digest that check printed, so what runs is what was checked:
+docker run --rm --network none ghcr.io/johndfowler/burgee@sha256:<digest> --version
+```
+
+To check a ledger in the current folder: `docker run --rm --network none -v "$PWD:/work:ro" ghcr.io/johndfowler/burgee@sha256:<digest> --verify-ledger /work/session.ledger.jsonl`. The image holds burgee only, not fx; to gate an agent inside a container, build your own image `FROM` this one with the agent added. Step 3 above (the commit is on `main`) applies to the image too: take `sourceRepositoryDigest` from the same command with `--format json`.
+
+## npm
+
+burgee is not on npm yet. From the first tag after npm trusted publishing is switched on ([RELEASING.md](RELEASING.md#npm)), the release workflow publishes `@johndfowler/burgee-core` and `@johndfowler/burgee` from the same tarballs it attaches to the release, with `npm publish --provenance` and no stored npm token. Only these two scoped names are this project; `npm i burgee` installs an unrelated one.
+
+```sh
+npm install @johndfowler/burgee        # or: npm install -g @johndfowler/burgee
+npm audit signatures                   # in that project: checks registry signatures and provenance attestations
+npm view @johndfowler/burgee@X.Y.Z dist.attestations.provenance
+```
+
+`npm audit signatures` should report verified registry signatures and verified attestations for both packages. The package page on npmjs.com also shows a Provenance section naming this repository, `release.yml`, and the commit. The first version of each package on npm is published by hand once (npm needs a package to exist before trusted publishing can be set up), so that version has no npm provenance; its release tarball still has the attestation above.
+
+## Homebrew
+
+From the next published release: `brew install johndfowler/tap/burgee`. The formula comes from the tap repository `johndfowler/homebrew-tap`; each release attaches the same `burgee.rb`, listed in `SHA256SUMS` and attested, so you can compare the tap's copy with it:
+
+```sh
+gh release download vX.Y.Z --repo johndfowler/burgee --pattern burgee.rb --dir burgee-formula
+diff burgee-formula/burgee.rb "$(brew --repository johndfowler/tap)/Formula/burgee.rb" && echo same
+```
+
+The formula pins the SHA-256 of both release tarballs, so Homebrew refuses a tarball that differs from the one the release built. It installs them with Homebrew's `node` and npm (install scripts off); the gate's other dependencies come from the npm registry at install time.
 
 ## The commits themselves
 

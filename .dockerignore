@@ -1,0 +1,4 @@
+# The Docker build context is only what the Dockerfile copies: the pnpm deploy output and the license.
+*
+!.image/burgee
+!LICENSE

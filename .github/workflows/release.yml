@@ -1,18 +1,25 @@
 # Release files with provenance, on a version tag (vX.Y.Z) only. Nothing here runs on a pull request or a push to main.
 #
 # Builds the two publishable packages, packs each one into a tarball (pnpm pack, which writes the real version of the
-# workspace dependency into the packed package.json), writes a CycloneDX SBOM per package (pnpm sbom) and a SHA256SUMS
-# file, signs a SLSA build provenance attestation for the tarballs and SBOMs, and attaches everything to the GitHub
-# Release for the tag (a draft is created when none exists, so a person writes the notes and publishes it).
+# workspace dependency into the packed package.json), writes a CycloneDX SBOM per package (pnpm sbom), the Homebrew
+# formula for those tarballs, and a SHA256SUMS file, and builds the container image. Then three install channels:
 #
-# Two jobs, so third-party code never runs where signing happens. "build" checks out, installs, builds, tests, packs,
-# and writes the SBOMs and SHA256SUMS with a read-only token and no OIDC; any install script runs there. "publish" has
-# the write and signing permissions, never checks out or installs anything, re-checks SHA256SUMS on the files "build"
-# handed over, attests them, and attaches them to the release.
+# - GitHub Release: a SLSA build provenance attestation for the tarballs, SBOMs, and formula, all attached to the
+#   release for the tag (a draft is created when none exists, so a person writes the notes and publishes it).
+# - Container: the image is pushed to ghcr.io/johndfowler/burgee:X.Y.Z, with a build provenance attestation pushed
+#   beside it in the registry.
+# - npm: the two tarballs are published as @johndfowler/burgee-core and @johndfowler/burgee with npm provenance, through
+#   npm trusted publishing (this job's OIDC token; no npm token). Skipped until the repository variable
+#   BURGEE_NPM_TRUSTED_PUBLISHING is "true", which is set once npm trusted publishing is configured (docs/RELEASING.md).
 #
-# No stored secrets. The signature is keyless: GitHub's OIDC token for the publish job gets a short-lived Sigstore
-# certificate (public-good instance, since the repository is public), and the attestation is stored on this repository.
-# The only token used is the job's own GITHUB_TOKEN, which expires with the job. Check a download with docs/VERIFY.md.
+# Third-party code never runs where signing or pushing happens. "build" checks out, installs, builds, tests, packs,
+# and builds the image with a read-only token and no OIDC; any install script runs there. "publish", "container", and
+# "npm" each hold only the write and signing permissions they need, never check out or install anything, and re-check
+# the files "build" handed over against their checksums before using them.
+#
+# No stored secrets. Signatures are keyless: GitHub's OIDC token for the job gets a short-lived Sigstore certificate
+# (public-good instance, since the repository is public). The only token used is each job's own GITHUB_TOKEN, which
+# expires with the job. Check a download with docs/VERIFY.md.
 name: Release
 
 on:
@@ -69,15 +76,43 @@ jobs:
           mkdir -p release
           pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination "$PWD/release"
           pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee sbom --sbom-format cyclonedx --prod --split --out "$PWD/release/%s-%v.cdx.json"
+          version="$(node -p "require('./packages/proxy/package.json').version")"
+          node packaging/homebrew/gen-formula.mjs --version "$version" --dir release --out release/burgee.rb
           cd release
-          sha256sum -- *.tgz *.cdx.json > SHA256SUMS
+          sha256sum -- *.tgz *.cdx.json burgee.rb > SHA256SUMS
           cat SHA256SUMS
+
+      # The image holds the same build: a pnpm deploy of @johndfowler/burgee from the lockfile (production dependencies
+      # only). docker build runs with no network; both base images are pinned by digest in the Dockerfile.
+      - name: Build the container image
+        env:
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./packages/proxy/package.json').version")"
+          pnpm image:context
+          docker build --network none --pull --build-arg "VERSION=$version" --build-arg "REVISION=$REVISION" -t "burgee:$version" .
+          test "$(docker run --rm --network none "burgee:$version" --version)" = "$version"
+          test "$(docker image inspect -f '{{.Config.User}}' "burgee:$version")" = "65532:65532"
+          mkdir -p image
+          docker save -o image/burgee-image.tar "burgee:$version"
+          cd image
+          sha256sum -- burgee-image.tar > IMAGE.SHA256SUMS
+          cat IMAGE.SHA256SUMS
 
       - name: Hand the files to the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
           path: release/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Hand the image to the container job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-files
+          path: image/
           if-no-files-found: error
           retention-days: 1
 
@@ -111,6 +146,7 @@ jobs:
           subject-path: |
             ${{ runner.temp }}/release/*.tgz
             ${{ runner.temp }}/release/*.cdx.json
+            ${{ runner.temp }}/release/burgee.rb
 
       - name: Attach to the GitHub Release
         working-directory: ${{ runner.temp }}/release
@@ -121,8 +157,107 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" ./*.tgz ./*.cdx.json SHA256SUMS --clobber
+            gh release upload "$TAG" ./*.tgz ./*.cdx.json burgee.rb SHA256SUMS --clobber
           else
-            gh release create "$TAG" ./*.tgz ./*.cdx.json SHA256SUMS --draft --verify-tag --title "$TAG" \
+            gh release create "$TAG" ./*.tgz ./*.cdx.json burgee.rb SHA256SUMS --draft --verify-tag --title "$TAG" \
               --notes "Release notes: see CHANGELOG.md. How to check these files: docs/VERIFY.md."
           fi
+
+  container:
+    name: Push the container image to GHCR and attest it (no checkout, no install)
+    needs: build
+    if: github.repository == 'johndfowler/burgee'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write # Push ghcr.io/johndfowler/burgee and the attestation stored beside it.
+      id-token: write # Keyless signing: a Sigstore certificate issued for this job's OIDC identity.
+      attestations: write # Store the provenance attestation on this repository too.
+    env:
+      IMAGE: ghcr.io/johndfowler/burgee
+    steps:
+      - name: Take the image from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-files
+          path: ${{ runner.temp }}/image
+
+      - name: Check the image file against IMAGE.SHA256SUMS
+        working-directory: ${{ runner.temp }}/image
+        run: |
+          set -euo pipefail
+          sha256sum -c IMAGE.SHA256SUMS
+
+      # skopeo comes with the GitHub-hosted Ubuntu runner. It copies the saved image to the registry as is and writes
+      # the digest it pushed, which is what the attestation names.
+      - name: Push ghcr.io/johndfowler/burgee:X.Y.Z
+        id: push
+        working-directory: ${{ runner.temp }}/image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --digestfile digest "docker-archive:burgee-image.tar" "docker://$IMAGE:$version"
+          skopeo logout ghcr.io
+          digest="$(cat digest)"
+          case "$digest" in sha256:*) ;; *) echo "::error::unexpected digest: $digest"; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE:$version@$digest"
+
+      - name: Attest build provenance for the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/johndfowler/burgee
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  npm:
+    name: Publish to npm with provenance (trusted publishing; no checkout, no install)
+    needs: build
+    # Off until npm trusted publishing is set up for both packages; then the maintainer sets this repository variable
+    # to "true" (docs/RELEASING.md). Until then the job shows as skipped and nothing is published.
+    if: github.repository == 'johndfowler/burgee' && vars.BURGEE_NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm trusted publishing and npm provenance: this job's OIDC token, exchanged by the npm CLI.
+    steps:
+      - name: Take the files from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release
+
+      - name: Check the files against SHA256SUMS
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+
+      # Node.js only, for its bundled npm CLI; nothing is installed. No dependency cache.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # The core first, since the gate depends on it at the same version. A version npm already has is skipped, so a
+      # rerun of this job finishes the half it did not do. npm trusted publishing needs npm 11.5.1 or newer.
+      - name: Publish @johndfowler/burgee-core, then @johndfowler/burgee
+        working-directory: ${{ runner.temp }}/release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          npm_version="$(npm --version)"
+          if [ "$(printf '%s\n' "11.5.1" "$npm_version" | sort -V | head -n1)" != "11.5.1" ]; then
+            echo "::error::npm $npm_version is older than 11.5.1, which npm trusted publishing needs"; exit 1
+          fi
+          version="${TAG#v}"
+          for name in burgee-core burgee; do
+            if npm view "@johndfowler/$name@$version" version > /dev/null 2>&1; then
+              echo "@johndfowler/$name@$version is already on npm; skipped"
+              continue
+            fi
+            npm publish "./johndfowler-$name-$version.tgz" --provenance --access public
+          done

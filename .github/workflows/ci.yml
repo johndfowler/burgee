@@ -39,3 +39,32 @@ jobs:
       - run: pnpm heldout -- --cases http-method-cases.tsv
       - run: pnpm fakes
       - run: pnpm demo -- --fast > /dev/null
+
+  # Builds the container image on every pull request without pushing it, so the Dockerfile stays tested. Same steps
+  # as the release build: pnpm deploy from the lockfile, docker build with no network, then run it with no network.
+  image:
+    name: image (build only, no push)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee build
+      - run: pnpm image:context
+      - name: Build and run the image (no network)
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./packages/proxy/package.json').version")"
+          docker build --network none --pull --build-arg "VERSION=$version" -t burgee:ci .
+          test "$(docker run --rm --network none burgee:ci --version)" = "$version"
+          docker run --rm --network none burgee:ci --help > /dev/null
+          test "$(docker image inspect -f '{{.Config.User}}' burgee:ci)" = "65532:65532"
+          docker image ls burgee:ci

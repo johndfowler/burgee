@@ -9,6 +9,7 @@ Start with the [main README](../README.md): what burgee is, the proof, the limit
 - [Run burgee as a separate user](separate-user.md): so the agent's user cannot write burgee's files; the self-check's limits; keeping the ledger's head hash off the machine.
 - [Post-quantum readiness](post-quantum.md): what a future quantum computer would change for burgee (the ledger's signatures, now hybrid Ed25519 and ML-DSA-65), what is fine (SHA-256), what is upstream (release signing, npm, TLS), and a dated check of the hosts' TLS key exchange.
 - [Check a download](VERIFY.md): checksums and keyless build provenance for release files, and what they do and do not prove.
+- [Releasing](RELEASING.md): the install channels a version tag feeds (GitHub Release, container image on GHCR, npm, Homebrew) and the one-time setup each needs.
 - [Local development](local-development.md): build, run, and test each package and example on your own machine.
 - [COVERAGE.md](../COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
 - [DEPENDENCIES.md](../DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.

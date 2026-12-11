@@ -22,3 +22,6 @@ next-env.d.ts
 
 # Temporary copies of the built gate made by packages/proxy/test/self-check.test.ts (removed after each test)
 packages/proxy/.self-check-*/
+
+# Docker build context made by `pnpm image:context` (pnpm deploy of @johndfowler/burgee)
+.image/
