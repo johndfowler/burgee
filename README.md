@@ -303,7 +303,14 @@ gh attestation verify johndfowler-burgee-X.Y.Z.tgz --repo johndfowler/burgee \
   --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
 ```
 
-Then check that the commit it prints is on `main` ([docs/VERIFY.md](docs/VERIFY.md), step 3). That proves the file was built by this repository's release workflow, from that tag, from a commit on `main`. It does not prove the code is safe, and it does not help if the maintainer's GitHub account itself is taken over: such an attacker can run the same workflow. [docs/VERIFY.md](docs/VERIFY.md) has the full steps and what each check does and does not prove. To keep the agent from changing burgee once installed, see [docs/separate-user.md](docs/separate-user.md).
+Then check that the commit it prints is on `main` ([docs/VERIFY.md](docs/VERIFY.md), step 3). That proves the file was built by this repository's release workflow, from that tag, from a commit on `main`. It does not prove the code is safe, and it does not help if the maintainer's GitHub account itself is taken over: such an attacker can run the same workflow. [docs/VERIFY.md](docs/VERIFY.md) has the full steps and what each check does and does not prove. To keep the agent from changing burgee once installed, see [docs/separate-user.md](docs/separate-user.md). [Installing from the tarballs](docs/VERIFY.md#install-from-release-tarballs), including packing them from a clone today, is in VERIFY.md too.
+
+After both checks pass, install both tarballs in one command, because npm cannot fetch `@johndfowler/burgee-core` from the registry (burgee is not on npm):
+
+```sh
+npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz
+npx burgee --version
+```
 
 For a zero-install offline playground in any browser, build [`packages/drop`](packages/drop) (`pnpm --filter @johndfowler/burgee-drop build`) and deploy its generated static site with Vercel Drop.
 

@@ -1,0 +1,27 @@
+# @johndfowler/burgee
+
+[burgee](https://github.com/johndfowler/burgee#readme) is a blast-radius gate for coding agents over the Agent Client Protocol (ACP). Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set. Scoring is deterministic and offline; no model ever decides a tier. Tested with the fx coding agent (0.0.19 and 0.0.20) only.
+
+This package is the `burgee` command. It depends on [`@johndfowler/burgee-core`](https://github.com/johndfowler/burgee/tree/main/packages/core), the scoring rules.
+
+## Install
+
+burgee is not on npm yet, so npm cannot fetch `@johndfowler/burgee-core` for you. Install both release tarballs (or tarballs you packed from a clone with `pnpm pack`) in one command. Node.js 22 or newer.
+
+```sh
+npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz
+npx burgee --version
+```
+
+Installing the gate's tarball alone fails, because npm then looks for `@johndfowler/burgee-core` on the registry. Full steps: [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
+
+Check a download before you install it: [docs/VERIFY.md](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md) (`sha256sum -c SHA256SUMS`, then `gh attestation verify`). That proves where the file was built, not that the code is safe.
+
+## Use
+
+```sh
+burgee -- fx acp --ask
+burgee --help
+```
+
+Settings, tiers, the decision ledger, the self-check, and limits: the [root README](https://github.com/johndfowler/burgee#readme). License: MIT.

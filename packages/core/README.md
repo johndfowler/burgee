@@ -1,0 +1,21 @@
+# @johndfowler/burgee-core
+
+The scoring core of [burgee](https://github.com/johndfowler/burgee#readme): pure, deterministic blast-radius scoring, shell command reading, command mapping, session memory, and authority budget rules. Zero runtime dependencies. It never calls a model or the network, never reads the environment, and never uses the clock or randomness ([purity test](https://github.com/johndfowler/burgee/blob/main/packages/core/test/purity.test.ts)).
+
+Most people want the gate, [`@johndfowler/burgee`](https://github.com/johndfowler/burgee/tree/main/packages/proxy), which depends on this package. Use the core alone to score actions in your own code.
+
+## Install
+
+burgee is not on npm yet. Install it from the release tarballs (or tarballs you packed from a clone with `pnpm pack`). Node.js 22 or newer.
+
+```sh
+npm install ./johndfowler-burgee-core-X.Y.Z.tgz
+```
+
+To install the gate as well, give npm both tarballs in one command; see [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
+
+Check a download before you install it: [docs/VERIFY.md](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md) (`sha256sum -c SHA256SUMS`, then `gh attestation verify`). That proves where the file was built, not that the code is safe.
+
+## More
+
+Tiers, signals, rules, and limits: the [root README](https://github.com/johndfowler/burgee#readme). License: MIT.

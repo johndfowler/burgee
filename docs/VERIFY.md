@@ -49,6 +49,34 @@ Pin both flags. `--signer-workflow` alone accepts a file built from any ref by a
 
 Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place, so anyone who could replace the files could replace that file too. Step 2 is the check that ties the bytes to this repository.
 
+## Install from release tarballs
+
+burgee is not on npm, so install from the tarballs. The gate (`@johndfowler/burgee`) depends on the core (`@johndfowler/burgee-core`), and npm cannot fetch the core from the registry, so give npm both tarballs in one command. You need Node.js 22 or newer.
+
+```sh
+# In your project (after the checks above pass):
+npm install ./burgee-vX.Y.Z/johndfowler-burgee-core-X.Y.Z.tgz \
+            ./burgee-vX.Y.Z/johndfowler-burgee-X.Y.Z.tgz
+npx burgee --version     # prints X.Y.Z
+npx burgee --help
+
+# Or install the command for your user:
+npm install -g ./burgee-vX.Y.Z/johndfowler-burgee-core-X.Y.Z.tgz \
+               ./burgee-vX.Y.Z/johndfowler-burgee-X.Y.Z.tgz
+burgee --version
+```
+
+npm records both as `file:` dependencies in your `package.json` and fetches the gate's other dependencies from the registry as usual. Installing the gate's tarball alone fails (`ENOTCACHED` offline, or a 404 for `@johndfowler/burgee-core` online), because npm then looks for the core on the registry.
+
+No release has these tarballs yet (see above). To try the same steps today, pack them from a clone:
+
+```sh
+pnpm install && pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee build
+pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination ./burgee-pack
+```
+
+`pnpm pack` writes the core's real version in place of `workspace:*`, so the packed gate asks for `@johndfowler/burgee-core` at the same version. Tested on 2026-12-11 with 0.4.0 tarballs packed this way, Node.js 22 and npm 10.9: both the project install and `npm install -g` (into a temporary prefix) installed, and `burgee --version` printed `0.4.0`. A packed tarball you built yourself has no attestation; the checks above apply to release files only. [`packages/proxy/test/packaging.test.ts`](../packages/proxy/test/packaging.test.ts) packs both packages in CI and fails if either tarball lacks `README.md` or `LICENSE` or still names a `workspace:` dependency.
+
 ## What this proves, and what it does not
 
 **It proves:**
