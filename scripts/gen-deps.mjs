@@ -45,6 +45,7 @@ const WHY = {
   "botid": "Bot protection on the viewer's routes that cost money.",
   "emulate": "Fake GitHub and Stripe APIs on this computer for pnpm fakes (development only, pinned).",
   "esbuild": "Bundles the offline scorer for the static drop site.",
+  "fast-check": "Property-based tests for the scoring core (packages/core/test/fuzz): random inputs with a fixed seed, so CI runs are repeatable. Development only, pinned exact; never in a runtime build.",
   "eve": "MCP server runtime for the scorer package.",
   "h3": "HTTP framework for the Nitro example.",
   "next": "Next.js framework for the trace viewer.",
