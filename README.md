@@ -181,7 +181,7 @@ burgee is built on open standards and Vercel packages. Each piece has an honest 
 | Piece | What it does here | Location or Project |
 | --- | --- | --- |
 | `@johndfowler/burgee-core` | Pure offline deterministic blast-radius scorer, shell reader, budget, and policy rules. Zero dependencies. | [`packages/core`](packages/core) |
-| `@johndfowler/burgee` | ACP proxy gate (`burgee`), static trace replay, tamper protection, and pinned remote client (`@ai-sdk/mcp` + `fingerprintTools`/`detectToolDrift`). | [`packages/proxy`](packages/proxy) |
+| `@johndfowler/burgee` | ACP proxy gate (`burgee`) that refuses commands that change or stop burgee itself (its settings, trace, or process), a local trace file, a signed decision ledger with `--verify-ledger`, and a pinned remote client (`@ai-sdk/mcp` + `fingerprintTools`/`detectToolDrift`). | [`packages/proxy`](packages/proxy) |
 | `eve` MCP Scorer (`mcp.johndfowler.com`) | Hosts `score_action` and `explain_tiers` using `@johndfowler/burgee-core` with model features turned off. | [`packages/scorer`](packages/scorer) |
 | Trace Viewer & Sandbox Runner | Next.js App Router viewer with `@ui-sdk/react`, Streamdown post-hoc explanations via AI Gateway (fixed codes only), Vercel Sandbox `fx` execution, token-protected Workflows approvals, BotID, Web Analytics, and Speed Insights. | [`packages/viewer`](packages/viewer) |
 | Static Drop Bundle & Packaging | Browser bundle for Vercel Drop, Agent Skills, and Plugin manifests. | [`packages/drop`](packages/drop), [`skills/burgee/SKILL.md`](skills/burgee/SKILL.md), [`plugin.json`](plugin.json) |
