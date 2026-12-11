@@ -110,6 +110,12 @@ burgee pins the SHA-256 of its settings file, the plan envelope it names, and it
 
 From the first release after 2026-12-11, a version tag builds release tarballs, a CycloneDX SBOM per package, and `SHA256SUMS`, and signs a build provenance attestation for them with no stored key (GitHub OIDC and Sigstore; [VERIFY.md](VERIFY.md)). It proves a file was built by this repository's release workflow from a given commit on GitHub-hosted runners. It does not prove the code is safe, that every dependency or action upstream is trustworthy, or anything about a file built elsewhere. The repository holds no signing keys, deploy keys, or Actions secrets, so there is nothing there to steal.
 
+## This repository's own supply chain
+
+How the repository protects what it builds, separate from what burgee protects at run time. Each control raises the cost of an attack or makes a step visible; none of them stops a maintainer account that is itself taken over.
+
+- **Known advisories in the lockfile fail CI.** Dependabot security updates cannot cross an exact version pin in a parent package, so a failed update used to stay quiet. [`packages/proxy/test/lockfile-floors.test.ts`](../packages/proxy/test/lockfile-floors.test.ts) fails when `pnpm-lock.yaml` resolves a flagged version of `tar`, `path-to-regexp`, `zod`, or `minimatch`. The fixes are narrow `parent>child` overrides in `pnpm-workspace.yaml`, each with its reason in [DEPENDENCIES.md](../DEPENDENCIES.md). None of the four reached a published package's dependencies except `zod`, which `@johndfowler/burgee` already resolved to 4.6.7, past the fix.
+
 ## How burgee fails
 
 Closed, for decisions. (The optional decision ledger is the one deliberate exception: a write failure stops the ledger, not the gate; see above.) A change to burgee's own settings or program files after start refuses every later action and prompt, and so does a self-check that cannot run. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".

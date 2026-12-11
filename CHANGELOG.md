@@ -4,6 +4,15 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Security: fixes for the Dependabot alerts that could not update on their own, and a lockfile floor test (2026-12-11)
+
+- **What was stuck:** 26 open Dependabot alerts on four transitive packages: `tar` 7.5.24 (22 advisories, fixed in 8.0.0 and 8.0.2), `path-to-regexp` 6.1.0 (GHSA-9wv6-86v2-598j), `zod` 4.1.11 (GHSA-mrhx-c7xc-m3w5), and `minimatch` 10.2.6 (GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249). Each sits behind a parent that pins it exactly or by a range below the fix, and no newer release of those parents has moved yet (`@mapbox/node-pre-gyp` 2.0.3, `@vercel/routing-utils` 6.6.2, `@workflow/cli` 5.4.4, `@vercel/queue` 0.12.0, `archiver` 8.0.0 were checked), so a parent bump fixes none of them.
+- **Fix:** seven narrow `parent>child` overrides in `pnpm-workspace.yaml`. The lockfile now resolves `tar` 8.1.7, `path-to-regexp` 6.3.0, `zod` 4.6.7 only, and `minimatch` 11.0.12 (plus 5.1.9, which is below the affected range). The `tar` and `minimatch` overrides cross a major version; the parents were read to check they do not use what changed (`@vercel/nft` loads only node-pre-gyp's `find` helper, never its `tar` commands; the `minimatch` callers use only `minimatch()` and `Minimatch#match`). The Nitro example build passes locally; CI builds the viewer and both examples.
+- **Where they reached:** the viewer (not published) and the Nitro and SvelteKit example builds. No flagged version was in the dependencies of `@johndfowler/burgee` or `@johndfowler/burgee-core`.
+- **Test** ([`packages/proxy/test/lockfile-floors.test.ts`](packages/proxy/test/lockfile-floors.test.ts)): reads every resolved package in `pnpm-lock.yaml` and fails on a version in an advisory's affected range, so a failed security update shows up as a red check. Checked against the old lockfile: all four floors fail there.
+- **Records:** `DEPENDENCIES.md` gains a "Security overrides" table generated from `pnpm-workspace.yaml`; `scripts/gen-deps.mjs` fails when an override has no reason. [docs/threat-model.md](docs/threat-model.md) gains "This repository's own supply chain". CONTRIBUTING says how to add an override.
+- **Numbers**, measured on this change: `pnpm drill` unchanged. Tests: core 893 (unchanged), proxy 354 → 360 (6 in `lockfile-floors.test.ts`).
+
 ### Added: `pnpm drill -- --framework acsc-agentic`, a gate test record against the ACSC/CISA agentic AI guidance (2026-12-11)
 
 - **What it is:** burgee's own mapping of [Careful adoption of agentic AI services](https://www.cyber.gov.au/publication/careful-adoption-of-agentic-ai-services) (ASD's ACSC, CISA, NSA, the Canadian Centre for Cyber Security, NCSC-NZ, NCSC-UK; published 2026-05-01, last reviewed 2026-12-11) to burgee's features and drill cases. A test record, not a compliance claim, a certification, or an endorsement; the guidance's authors have not reviewed it. Folded into the existing drill (a flag on `pnpm drill`), no new command.
