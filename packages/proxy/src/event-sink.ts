@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Signal } from "./core/index.js";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
+const AgentHash = z.string().regex(/^[0-9a-f]{16}$/);
 
 export const ExportedDecisionSchema = z.strictObject({
   type: z.literal("decision"),
@@ -21,6 +22,8 @@ export const ExportedDecisionSchema = z.strictObject({
   scorer: z.enum(["local", "remote", "remote_fallback", "none"]),
   plan: z.enum(["in_plan", "outside_plan", "plan_expired"]).optional(),
   personAnswer: z.enum(["allow_once", "allow_always", "allow_always_downgraded", "reject", "cancelled", "error"]).optional(),
+  /* With WAG: a salted hash of the agent the grant names (16 hex characters). Never the raw id or a token. */
+  agentHash: AgentHash.optional(),
   timestamp: z.string().datetime(),
 });
 
@@ -54,13 +57,22 @@ export function sanitizeSessionId(raw: string): string {
    token and removes it from the agent's environment, so the agent never sees it. */
 export const AGENT_TOKEN_ENV = "BURGEE_AGENT_TOKEN";
 
-function agentAuthHeaders(token: string | undefined): Record<string, string> {
-  return token ? { authorization: `Bearer ${token}` } : {};
+/* A bearer token, or a function that returns a current one (a WAG-derived access token). A function that returns
+   undefined means "no usable token": the approval handler then answers "reject" and the event sink sends nothing. */
+export type TokenSource = string | undefined | (() => Promise<string | undefined>);
+
+async function authHeaders(source: TokenSource): Promise<Record<string, string> | undefined> {
+  if (typeof source === "function") {
+    const t = await source();
+    return t ? { authorization: `Bearer ${t}` } : undefined;
+  }
+  return source ? { authorization: `Bearer ${source}` } : {};
 }
 
-/* A copy of env without the agent token, for starting the agent. */
-export function agentEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const { [AGENT_TOKEN_ENV]: _omit, ...rest } = env;
+/* A copy of env without the agent token (and without any other named secrets, such as the WAG grant), for starting the agent. */
+export function agentEnv(env: NodeJS.ProcessEnv = process.env, alsoRemove: readonly string[] = []): NodeJS.ProcessEnv {
+  const rest: NodeJS.ProcessEnv = { ...env };
+  for (const name of [AGENT_TOKEN_ENV, ...alsoRemove]) delete rest[name];
   return rest;
 }
 
@@ -68,16 +80,18 @@ export function httpEventSink(
   url: string,
   timeoutMs = 2000,
   fetchImpl: typeof fetch = fetch,
-  token: string | undefined = process.env[AGENT_TOKEN_ENV],
+  token: TokenSource = process.env[AGENT_TOKEN_ENV],
 ): EventSink {
   return async (event) => {
     const safe = ExportedEventSchema.parse(event);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const auth = await authHeaders(token);
+      if (!auth) return;
       await fetchImpl(url, {
         method: "POST",
-        headers: { "content-type": "application/json", ...agentAuthHeaders(token) },
+        headers: { "content-type": "application/json", ...auth },
         body: JSON.stringify(safe),
         signal: controller.signal,
       });
@@ -96,8 +110,9 @@ function asAnswer(value: unknown): ApprovalAnswer | undefined {
 }
 
 export type RemoteApprovalOptions = {
-  /* Bearer token for the approval server. Defaults to the BURGEE_AGENT_TOKEN environment variable. */
-  token?: string;
+  /* Bearer token for the approval server, or a function that returns a current one (WAG mode).
+     Defaults to the BURGEE_AGENT_TOKEN environment variable. */
+  token?: TokenSource;
   /* How often to ask the status URL while a person has not answered yet. */
   pollMs?: number;
   /* Called once when the server says the request is waiting, with the id a reviewer answers. */
@@ -130,8 +145,11 @@ export function remoteApprovalHandler(
     const controller = new AbortController();
     const deadline = Date.now() + timeoutMs;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const headers = { "content-type": "application/json", ...agentAuthHeaders(token) };
     try {
+      /* No usable token in WAG mode: refuse without asking (never fall back to the static token or to no auth). */
+      const auth = await authHeaders(token);
+      if (!auth) return "reject";
+      const headers = { "content-type": "application/json", ...auth };
       const res = await fetchImpl(url, {
         method: "POST",
         headers,
@@ -162,7 +180,10 @@ export function remoteApprovalHandler(
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(0, deadline - Date.now()))));
         if (Date.now() >= deadline) break;
-        const poll = await fetchImpl(statusUrl, { headers: agentAuthHeaders(token), signal: controller.signal });
+        /* Ask for a current token on each poll: a WAG access token is short-lived and may be renewed while a person decides. */
+        const pollAuth = await authHeaders(token);
+        if (!pollAuth) return "reject";
+        const poll = await fetchImpl(statusUrl, { headers: pollAuth, signal: controller.signal });
         if (!poll.ok) return "reject";
         const state = (await poll.json()) as { status?: unknown; outcome?: unknown };
         if (state.status === "pending") continue;

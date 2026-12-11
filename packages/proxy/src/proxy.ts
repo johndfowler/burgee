@@ -26,6 +26,7 @@ import { recordDecision, recordDrift, recordNotice, recordPersonAnswer, startDec
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, type PersonAnswerCode } from "./status.js";
+import type { AgentIdentity } from "./wag.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
 const PermissionParams = z.looseObject({
@@ -116,11 +117,14 @@ export type GateOptions = {
   now?: () => number;
   /* Called once per session that had a declared plan, when the gate closes: planned versus actual, counts only. */
   onDrift?: (d: DriftSummary & { sessionId: string }) => void;
+  /* With a Workload Authorization Grant: which agent the grant names. When it returns one, the budget is kept per agent
+     (across every session of that agent in this burgee process, so a new session does not reset it), the local
+     approval prompt names the agent, and telemetry carries the agent's salted hash. */
+  agent?: () => AgentIdentity | undefined;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
 type SessionState = {
-  budget: BudgetState;
   memory: SessionView;
   /* Tool calls the agent asked about, and the latest facts seen for each tool call. */
   asked: Set<string>;
@@ -147,6 +151,7 @@ type DecisionMeta = {
   cost: number;
   scorer: "local" | "remote" | "remote_fallback" | "none";
   plan?: PlanCode;
+  agentHash?: string;
 };
 type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
 const key = (id: unknown) => JSON.stringify(id);
@@ -191,6 +196,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const toClient = client.writable.getWriter();
   const toAgent = agent.writable.getWriter();
   const sessions = new Map<string, SessionState>();
+  /* Budgets: per session, or per agent when a WAG names one. */
+  const budgets = new Map<string, BudgetState>();
+  const budgetKeys = new Map<string, string>();
   const cwds = new Map<string, string>();
   const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string }>(); /* client request id -> session/new, load, resume */
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
@@ -208,11 +216,17 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
 
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
-    if (!s) { s = { budget: newBudget(), memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift() }; sessions.set(id, s); }
+    if (!s) { s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift() }; sessions.set(id, s); }
     return s;
   };
-  const stateOf = (s: string) => sessionOf(s).budget;
-  const setBudget = (s: string, b: BudgetState) => { sessionOf(s).budget = b; };
+  /* The budget key is fixed when a session first spends, so a refund lands where the reservation was made. */
+  const budgetKey = (s: string): string => {
+    let k = budgetKeys.get(s);
+    if (!k) { const a = opts.agent?.(); k = a ? `agent:${a.key}` : `session:${s}`; budgetKeys.set(s, k); }
+    return k;
+  };
+  const stateOf = (s: string) => budgets.get(budgetKey(s)) ?? newBudget();
+  const setBudget = (s: string, b: BudgetState) => { budgets.set(budgetKey(s), b); };
   const emitSink = (evt: ExportedEvent) => {
     if (!opts.eventSink) return;
     Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
@@ -233,6 +247,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       scorer: meta.scorer,
       ...(meta.plan ? { plan: meta.plan } : {}),
       ...(personAnswer ? { personAnswer } : {}),
+      ...(meta.agentHash ? { agentHash: meta.agentHash } : {}),
       timestamp: new Date().toISOString(),
     });
     if (personAnswer && meta.decision === "forward" && meta.tier !== undefined)
@@ -346,6 +361,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       return;
     }
     const p = parsed.data as unknown as RequestPermissionRequest & { toolCall: { name?: string | null; rawInput?: unknown } };
+    const who = opts.agent?.();
     const tc = p.toolCall;
     const tool = toolLabel({ kind: tc.kind, name: tc.name });
     const span = startDecisionSpan(tool, tc.toolCallId);
@@ -393,8 +409,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     }
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
     const planCode = planned.code;
-    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, ...(planCode ? { plan: planCode } : {}) };
-    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}) });
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) };
+    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}) });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
@@ -418,7 +434,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cost,
             spent,
             cap: budget.cap,
-            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}) }),
+            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}) }),
           });
         } catch {
           outcome = "reject";
@@ -466,7 +482,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
-        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}) }), tier, reason) : msg as AnyMessage);
+        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}) }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();
@@ -615,6 +631,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     opts.onDrift?.({ ...d, sessionId });
   }
   sessions.clear();
+  budgets.clear();
+  budgetKeys.clear();
   forwarded.clear();
   reads.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);

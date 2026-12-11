@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { loadConfig, parseConfig, planEnvelopePath, skipsPermissions } from "./config.js";
+import { loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
+import { wagClient } from "./wag.js";
 import { runGate } from "./proxy.js";
 import { formatDrift } from "./core/index.js";
 import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
@@ -83,29 +84,39 @@ const quiet = Boolean(values.quiet) || config.quiet || quietFromEnv(process.env)
 if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)
   process.stderr.write("burgee: note: fx without --ask runs in its default mode and may not ask burgee about every action. Use fx acp --ask.\n");
 const { resolve } = await import("node:path");
-/* burgee's own files: its settings, its trace file, and the plan envelope the settings name. Any change to them is tier 3. */
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath)].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+/* burgee's own files: its settings, its trace file, and the plan envelope the settings name, and a WAG grant file. Any change to them is tier 3. */
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
 const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset });
+/* Optional WAG: a short-lived access token replaces BURGEE_AGENT_TOKEN for the approval and event URLs. */
+const wag = config.wag
+  ? wagClient({ tokenEndpoint: config.wag.tokenEndpoint, resource: wagResourceOf(config)!, assertionEnv: config.wag.assertionEnv,
+      ...(config.wag.assertionFile ? { assertionFile: config.wag.assertionFile } : {}), ...(config.wag.scope ? { scope: config.wag.scope } : {}), timeoutMs: config.wag.timeoutMs })
+  : undefined;
+if (wag && !wag.agent() && !quiet)
+  process.stderr.write("burgee: note: wag is set but no usable Workload Authorization Grant was found; remote approvals will be refused until one is.\n");
+const token = wag ? () => wag.accessToken() : undefined;
 /* The approval id goes above the status line, so a redrawn line never swallows it. */
 const approvalHandler = config.approvals
-  ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs, fetch,
-      status ? { onPending: (id) => status.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) } : {})
+  ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs, fetch, {
+      ...(token ? { token } : {}),
+      ...(status ? { onPending: (id: string) => status.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) } : {}),
+    })
   : undefined;
 const pendingSinks: Array<Promise<void>> = [];
 const eventSink = config.events
   ? (evt: Parameters<ReturnType<typeof httpEventSink>>[0]) => {
-      const p = Promise.resolve(httpEventSink(config.events!.url, config.events!.timeoutMs)(evt));
+      const p = Promise.resolve((token ? httpEventSink(config.events!.url, config.events!.timeoutMs, fetch, token) : httpEventSink(config.events!.url, config.events!.timeoutMs))(evt));
       pendingSinks.push(p);
       return p;
     }
   : undefined;
 
-const child = spawn(agentCmd[0]!, agentCmd.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: agentEnv() });
+const child = spawn(agentCmd[0]!, agentCmd.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: agentEnv(process.env, config.wag ? [config.wag.assertionEnv] : []) });
 child.on("error", (e) => { process.stderr.write(`burgee: could not start agent: ${e.message}\n`); process.exit(127); });
 
 const client = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>);
@@ -121,6 +132,7 @@ await runGate(client, agent, {
   eventSink,
   cwd: process.cwd(),
   protectedPaths,
+  ...(wag ? { agent: () => wag.agent() } : {}),
   onNotice: status ? (n) =>
     status.note(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
   onDecision: status ? (e) => {

@@ -1,7 +1,8 @@
 export * from "./core/index.js";
 export { runGate, type GateOptions, type GateEvent, type GateNotice, type ApprovalPrompt, type ApprovalOutcome, type GateAnswer } from "./proxy.js";
 export { approvalText, createStatusLine, statusLineFor, formatStatus, noColor, quietFromEnv, BRAND, type StatusLine, type StatusCounts, type StatusLineOptions, type ApprovalTextInput, type PersonAnswerCode } from "./status.js";
-export { loadConfig, loadPlanEnvelope, planEnvelopePath, parseConfig, planOf, skipsPermissions, effectiveOf, ConfigSchema, PlanActionSchema, PlanEnvelopeSchema, DEFAULT_REMOTE_URL, PRESETS, type GateConfig, type PlanEnvelope } from "./config.js";
+export { wagClient, readGrant, hashAgent, agentLabel, WAG_TYP, JWT_BEARER, WAG_ASSERTION_ENV, TELEMETRY_SALT_ENV, type WagClient, type WagSettings, type AgentIdentity } from "./wag.js";
+export { loadConfig, loadPlanEnvelope, planEnvelopePath, parseConfig, planOf, skipsPermissions, effectiveOf, wagResourceOf, ConfigSchema, PlanActionSchema, PlanEnvelopeSchema, DEFAULT_REMOTE_URL, PRESETS, type GateConfig, type PlanEnvelope } from "./config.js";
 export { planStep, planCallOf, planMatchers } from "./plan.js";
 export { applyScopes, targetsOf, pathInScope, branchInScope, hostInScope, fsRealpath, NO_SCOPES, type Preset, type Scopes, type Targets, type Realpath } from "./scopes.js";
 export { remoteScorer, PINNED_SCORE_ACTION, type RemoteScorer } from "./remote.js";
@@ -16,6 +17,7 @@ export {
   httpEventSink,
   remoteApprovalHandler,
   type RemoteApprovalOptions,
+  type TokenSource,
   sanitizeSessionId,
   type EventSink,
   type ExportedDecisionEvent,

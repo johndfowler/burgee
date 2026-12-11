@@ -40,6 +40,7 @@ const WHY = {
   "@vercel/sdk": "Scripted project setup (scripts/vercel-setup.ts, dry run by default).",
   "@vercel/speed-insights": "Page speed measurements for the viewer (URLs redacted).",
   "ai": "AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier.",
+  "jose": "JSON Web Token and JWK Set primitives for optional Workload Authorization Grant (WAG) mode: the viewer verifies access tokens with it (signature, issuer, audience, expiry, an explicit algorithm allowlist); the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls crypto.",
   "botid": "Bot protection on the viewer's routes that cost money.",
   "emulate": "Fake GitHub and Stripe APIs on this computer for pnpm fakes (development only, pinned).",
   "esbuild": "Bundles the offline scorer for the static drop site.",

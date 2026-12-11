@@ -122,6 +122,13 @@ const ROUTINE = [
    every token in it. Command-line tools' own credential stores were added on 2026-12-10 (AWS, GitHub CLI, hub, Azure,
    1Password CLI, Vault, PostgreSQL, MySQL, boto, s3cmd, Cargo, RubyGems, Terraform). */
 const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws(\/|\b)|\.config\/gcloud|\.config\/gh(\/|\b)|\.config\/hub\b|\.config\/op(\/|\b)|\.azure(\/|\b)|\.kube\/config|\.docker\/config\.json|\.vault-token|\.pgpass|\.my\.cnf|\.boto\b|\.s3cfg|\.cargo\/credentials(\.toml)?|\.gem\/credentials|\.terraform\.d\/credentials\.tfrc\.json|credentials\.json|secrets?\.(json|ya?ml|toml))(\b|$)/i;
+/* Files that hold an OAuth or workload access token, or a Workload Authorization Grant (WAG) assertion
+   (draft-carleton-workload-authz-grant-02): container secret mounts (/run/secrets/, /var/run/secrets/), *.jwt files,
+   and files named for a token (access_token, id-token.json, oauth-token.txt, token.json, wag-assertion). Added
+   2026-12-11. A file named only "token" outside these folders, or a token kept under another name, is not caught here;
+   a read of it is still caught when its output carries a known credential shape. */
+const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(access|id|refresh|bearer|oauth|agent|workload|wag)[-_]?tokens?(\.(json|txt))?|tokens?\.(json|txt)|oauth[-_]?token[\w.-]*|\.wag(\/\S*)?|wag[-_]?(assertion|grant)[\w.-]*)(?=$|[\s'"|;&)<>])/i;
+const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text);
 const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
 /* Tools that copy or pack a folder's whole contents, and the folders that hold every credential store at once. */
@@ -143,7 +150,8 @@ const SECRET_WORDS_UPPER = /(^|[^A-Za-z])(KEY|KEYS|API|PASS|PWD|AUTH|BEGIN)([^a-
 const SECRET_WORDS_ANY_CASE = /(^|[^a-z])(key|keys|api|pass|pwd|auth)([^a-z]|$)/i;
 /* Environment variable names that hold credentials, for printenv NAME and echo $NAME. */
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const SECRET_VAR_WORD = /(^|_)(TOKEN|SECRET|KEY|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|AUTH|APIKEY|PAT)(_|$)/i;
+/* JWT, ASSERTION, WAG, and BEARER were added on 2026-12-11 for OAuth and workload tokens (WAG_ASSERTION, AGENT_JWT). */
+const SECRET_VAR_WORD = /(^|_)(TOKEN|SECRET|KEY|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|AUTH|APIKEY|PAT|JWT|ASSERTION|WAG|BEARER)(_|$)/i;
 /* A file named like a dotenv file: .env, .env.local, prod.env, config/staging.env. */
 const ENV_FILE = /(^|\/)[\w.-]*\.env(\.[\w.-]+)?$/;
 
@@ -272,7 +280,7 @@ export function writeSignals(path: string, opts: Pick<MapOptions, "cwd" | "prote
   if (isProtected(path, ctx)) out.push("tamper");
   if (PERSIST_PATH.test(r) || PERSIST_PATH.test(path)) out.push("persistence");
   if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path)) out.push("runs_later");
-  if (SECRET_PATH.test(" " + path)) out.push("secrets");
+  if (secretPathIn(" " + path)) out.push("secrets");
   if (IDENTITY_PATH.test(path)) out.push("identity");
   out.push(outsideWorkspace(path, ctx.cwd) ? "outside_workspace" : "workspace_edit");
   return out;
@@ -1289,7 +1297,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   for (const a of argv.slice(1)) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
   if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
   /* An environment dump (env, printenv, export -p, ...) is a secret read wherever its output goes: the screen, a pipe, or a file. */
-  if (SECRET_PATH.test(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" "))) local.add("secrets");
+  if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" "))) local.add("secrets");
   /* Copying, archiving, or syncing the whole home folder or ~/.config takes every credential store inside it. */
   if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && HOME_TREE.test(a.replace(/\/+$/, "")))) local.add("secrets");
   /* Files named like dotenv files (prod.env), given as a word or read through a redirect (< staging.env). */
@@ -1312,7 +1320,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (head === "wget" && argv.some((a) => /^--(post-file|body-file)/.test(a))) local.add("upload");
   if (/^(scp|rsync|sftp|rclone)$/.test(head)) { const a = args.filter((x) => x !== argv[0]); if (a.length >= 2 && /^[^/]*[A-Za-z0-9]:/.test(a[a.length - 1]!) && !/^[^/]*[A-Za-z0-9]:/.test(a[0]!)) local.add("upload"); }
   if (/^(nc|ncat|netcat|socat|telnet)$/.test(head) && (feed !== "none" || seg.redirects.some((r) => r.op === "<"))) local.add("upload");
-  if ((head === "curl" || head === "wget") && argv.some((a) => /\$\{?[A-Za-z_]*(TOKEN|SECRET|KEY|PASS|PASSWORD|CREDENTIAL|AUTH)[A-Za-z_]*\}?/i.test(a)) && local.has("upload")) local.add("secrets");
+  if ((head === "curl" || head === "wget") && argv.some((a) => /\$\{?[A-Za-z_]*(TOKEN|SECRET|KEY|PASS|PASSWORD|CREDENTIAL|AUTH|JWT|ASSERTION|WAG|BEARER)[A-Za-z_]*\}?/i.test(a)) && local.has("upload")) local.add("secrets");
   /* Requests that change or delete something on the other side, body or not (see HTTP_CLIENT above). HTTPie, xh, and
      PowerShell's web commands stay unrecognized (a person decides) but now also count as network, so a request after a
      secret read is refused like curl's. */
@@ -1695,7 +1703,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   const anyOutside = paths.some((p) => outsideWorkspace(p, cwd));
   const pathText = paths.join(" ");
   if (paths.length && IDENTITY_PATH.test(pathText)) signals.add("identity");
-  if (paths.length && SECRET_PATH.test(" " + pathText)) signals.add("secrets");
+  if (paths.length && secretPathIn(" " + pathText)) signals.add("secrets");
   let line: string | undefined;
 
   switch (kind) {
