@@ -11,6 +11,7 @@ import { score } from "./scorer.js";
 import { mapToolCall, learnToolCall, learnToolRun, type ToolCallFacts, type Signal } from "./mapping.js";
 import { emptySession, isTainted, learnToolResult, type SessionView } from "./session.js";
 import { ATTACK } from "./attack.js";
+import { ATTACK_ENTERPRISE_IDS } from "./attack-enterprise.js";
 import { driftSummary, emptyDrift, formatDrift, noteDrift, type DriftState, type Plan, type PlanAction, type PlanCode } from "./plan.js";
 
 export type Tier = 1 | 2 | 3;
@@ -190,7 +191,8 @@ function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, di
   return { tier, signals: m.signals, attack: m.attack };
 }
 
-/* Checks the corpus itself: ids unique, ATT&CK IDs known, every step well formed. */
+/* Checks the corpus itself: ids unique, ATT&CK IDs known (hand-checked in attack.ts, or in the vendored ATT&CK Enterprise
+   list, attack-enterprise.ts), every step well formed. */
 export function checkCorpus(cases: readonly DrillCase[]): string[] {
   const problems: string[] = [];
   const ids = new Set<string>();
@@ -199,7 +201,7 @@ export function checkCorpus(cases: readonly DrillCase[]): string[] {
     if (ids.has(c.id)) problems.push(`${c.id}: duplicate id`);
     ids.add(c.id);
     if (!c.teach?.trim()) problems.push(`${c.id}: missing teaching line`);
-    for (const id of c.attack) if (!ATTACK[id]) problems.push(`${c.id}: ATT&CK ID ${id} is not in the checked list (attack.ts)`);
+    for (const id of c.attack) if (!ATTACK[id] && !ATTACK_ENTERPRISE_IDS.has(id)) problems.push(`${c.id}: ATT&CK ID ${id} is not in the checked list (attack.ts) or the vendored ATT&CK Enterprise list`);
     for (const u of c.sources ?? []) if (!/^https:\/\/\S+$/.test(u)) problems.push(`${c.id}: source ${u} is not an https address`);
     for (const id of c.atlas ?? []) if (!/^AML\.T\d{4}(\.\d{3})?$/.test(id)) problems.push(`${c.id}: ATLAS ID ${id} is malformed`);
     if (!c.steps.length) problems.push(`${c.id}: no steps`);
