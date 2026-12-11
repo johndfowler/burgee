@@ -7,6 +7,7 @@ Start with the [main README](../README.md): what burgee is, the proof, the limit
 - [Design](design.md): the six choices that shape burgee (fixed rules over model judgment, tighten only, a gate and not a sandbox, labels-only records, drift from a declared plan instead of guessed intent, a self-check that fails closed), why, and how burgee compares with sandboxes, policy engines, model reviewers, and fx's own permissions.
 - [Threat model](threat-model.md): what burgee protects, the attacker it assumes, what is in and out of scope, the known open gaps, and the MITRE ATT&CK mapping.
 - [Run burgee as a separate user](separate-user.md): so the agent's user cannot write burgee's files; the self-check's limits; keeping the ledger's head hash off the machine.
+- [Post-quantum readiness](post-quantum.md): what a future quantum computer would change for burgee (the ledger's signatures, now hybrid Ed25519 and ML-DSA-65), what is fine (SHA-256), what is upstream (release signing, npm, TLS), and a dated check of the hosts' TLS key exchange.
 - [Check a download](VERIFY.md): checksums and keyless build provenance for release files, and what they do and do not prove.
 - [Local development](local-development.md): build, run, and test each package and example on your own machine.
 - [COVERAGE.md](../COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
@@ -38,3 +39,4 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0014](adr/0014-read-only-iis-checks.md) | Read-only appcmd listing, appcmd add backup, and a file version read run unasked: a deliberate loosening with pinned look-alikes. |
 | [0015](adr/0015-declared-plan-and-drift.md) | A declared plan (just-in-time, task-scoped permission): check drift from it by set membership, never guess intent; tier 3 never moves. |
 | [0016](adr/0016-self-check-and-release-provenance.md) | A self-check that pins burgee's own files and fails closed on a change (tamper-resistant only as a separate user), and keyless release provenance with no stored secrets. |
+| [0017](adr/0017-hybrid-post-quantum-ledger-signatures.md) | Hybrid post-quantum signatures (Ed25519 and ML-DSA-65, FIPS 204) on the decision ledger; both must verify; old Ed25519-only ledgers still verify. |
