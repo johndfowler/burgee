@@ -70,7 +70,7 @@ const WHY_ACTION = {
   "actions/download-artifact": "Release workflow only: the publish job (which signs) takes the built files from the read-only build job instead of checking out and installing.",
   "actions/checkout": "Checks out the repository (credentials not kept).",
   "actions/setup-node": "Installs Node.js for the CI matrix and the release build.",
-  "actions/setup-python": "Installs Python for the FastAPI example's tests.",
+  "actions/setup-python": "Installs Python for the FastAPI example's tests and for zizmor.",
   "actions/upload-artifact": "Keeps the Scorecard SARIF file for five days, and hands the release build's files to the publish job (kept one day).",
   "github/codeql-action/analyze": "CodeQL static analysis: runs the queries and uploads results to code scanning.",
   "github/codeql-action/init": "CodeQL static analysis: sets up the languages and query suite.",
@@ -101,6 +101,11 @@ const WHY_OVERRIDE = {
   "@vercel/queue>minimatch": "Same minimatch advisories. @vercel/queue 0.11.1 and 0.12.0 both pin minimatch 10.x. It calls only minimatch(path, pattern), which 11 keeps. Viewer only.",
   "readdir-glob>minimatch": "Same minimatch advisories. readdir-glob 3.0.0 (via archiver 8.0.0, its newest release) pins minimatch 10.x. It uses new Minimatch(...).match(), which 11 keeps. Example builds only.",
 };
+/* Tools CI installs with pip from a hash-pinned requirements file under .github/ (one folder per tool). */
+const WHY_CI_TOOL = {
+  zizmor: "Static analysis of the workflows and Dependabot settings (zizmor.yml); offline, any finding fails the check.",
+};
+const CI_TOOL_LICENSE = { zizmor: "MIT" };
 /* The Python example has no lockfile or installed copy to read a license from, so its licenses are recorded here. */
 const PY_LICENSE = { fastapi: "MIT", pydantic: "MIT", httpx: "BSD-3-Clause", pytest: "MIT" };
 
@@ -176,6 +181,28 @@ if (actions.size) {
     if (!WHY_ACTION[a.name]) missing.push(`${a.name} (action)`);
     if (!ACTION_LICENSE[repo]) missing.push(`${repo} (action license)`);
     lines.push(`| \`${a.name}\` | \`${a.sha}\` | ${cell(a.tag || "(none)")} | ${ACTION_LICENSE[repo] ?? "UNKNOWN"} | ${[...a.files].map((x) => `\`${x}\``).join(", ")} | ${cell(WHY_ACTION[a.name] ?? "(missing: add a line in scripts/gen-deps.mjs)")} |`);
+  }
+  lines.push("");
+}
+
+// Tools CI installs with pip, each pinned by version and wheel hash in .github/<tool>/requirements.txt.
+const GH = join(ROOT, ".github");
+const ciTools = [];
+for (const d of (existsSync(GH) ? readdirSync(GH, { withFileTypes: true }) : []).filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
+  const req = join(GH, d, "requirements.txt");
+  if (!existsSync(req)) continue;
+  const text = readFileSync(req, "utf8");
+  for (const m of text.matchAll(/^([A-Za-z0-9_.-]+)==([^\s\\]+)/gm)) {
+    if (!/--hash=sha256:[0-9a-f]{64}/.test(text)) throw new Error(`gen-deps: .github/${d}/requirements.txt must pin ${m[1]} with --hash=sha256:...`);
+    ciTools.push({ name: m[1], version: m[2], file: `.github/${d}/requirements.txt` });
+  }
+}
+if (ciTools.length) {
+  lines.push("## CI tools (`.github/*/requirements.txt`)", "", "Installed by a workflow with `pip install --require-hashes`, so the version and the wheel's SHA-256 are both pinned.", "", "| Tool | Version | License | Pinned in | Why |", "| --- | --- | --- | --- | --- |");
+  for (const t of ciTools) {
+    if (!WHY_CI_TOOL[t.name]) missing.push(`${t.name} (CI tool)`);
+    if (!CI_TOOL_LICENSE[t.name]) missing.push(`${t.name} (CI tool license)`);
+    lines.push(`| \`${t.name}\` | ${t.version} | ${CI_TOOL_LICENSE[t.name] ?? "UNKNOWN"} | \`${t.file}\` | ${cell(WHY_CI_TOOL[t.name] ?? "(missing: add a line in scripts/gen-deps.mjs)")} |`);
   }
   lines.push("");
 }

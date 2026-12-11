@@ -1,11 +1,16 @@
 # Dependabot version updates: one grouped pull request per ecosystem per week, so updates stay
 # reviewable. Every update still has to pass CI (including gen-deps --check) before it lands.
+# cooldown: a new version waits 7 days before Dependabot proposes it, so a compromised release has time to be found and
+# pulled first. It applies to version updates only; security updates are not delayed by it (pnpm's own one-day
+# minimumReleaseAge still applies to those in CI).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -14,6 +19,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       npm-minor-and-patch:
@@ -30,6 +37,8 @@ updates:
     directory: /examples/fastapi
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       pip:
         patterns: ["*"]
