@@ -28,6 +28,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.7 | MIT | Type definitions for Node.js, for type checking. |
+| `fast-check` | 4.11.0 | MIT | Property-based tests for the scoring core (packages/core/test/fuzz): random inputs with a fixed seed, so CI runs are repeatable. Development only, pinned exact; never in a runtime build. |
 | `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 

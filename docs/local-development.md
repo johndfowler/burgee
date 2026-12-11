@@ -22,6 +22,7 @@ examples/fastapi/.venv/bin/pip install -r examples/fastapi/requirements.txt
 | `pnpm build` | Builds every package and example. |
 | `pnpm typecheck` | Type-checks the TypeScript projects and compiles the Python example. |
 | `pnpm test` | Runs every test suite: Vitest in each package and example, pytest in `examples/fastapi`. |
+| `BURGEE_FUZZ_RUNS=20000 BURGEE_FUZZ_SEED=7 pnpm --filter @johndfowler/burgee-core test` | A longer run of the property-based tests in `packages/core/test/fuzz` (fast-check). CI uses 200 runs per property and seed 20261211, so every CI run tries the same inputs. A failure prints the seed and path that reproduce it. |
 | `pnpm demo` | Replays a recorded fx 0.0.19 session through the gate, paced for reading: the status line, all three tiers, presets and scopes, a token-protected remote approval (a stand-in server inside the script), the drill scorecard, and the held-out numbers. No model, no network. `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast` rewrites the recording byte for byte. |
 | `pnpm table` | Prints the signal table from `packages/core`. The main README must contain it exactly (a test checks). |
 | `pnpm drill` | Regression suite: runs the bundled, self-written attack chains (26 chains plus mutation variants) through the real scorer, prints a scorecard, and exits 1 on any miss. It measures regressions, not detection. |

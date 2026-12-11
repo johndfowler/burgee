@@ -283,6 +283,12 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
       if (r.pqSig !== undefined) return fail("an Ed25519-only record carries an ML-DSA-65 signature");
       if (typeof r.sig !== "string" || !edOk(r.sig)) return fail("signature does not verify");
     }
+    /* Byte form: the line must be exactly what burgee writes, and each signature canonical base64. Base64 decoding is
+       lenient (padding bits, "=" and stray bytes are ignored), and JSON.parse skips whitespace, so without this a byte of the
+       file could change and the record still verify. A tamper-evident file has one valid spelling per record. */
+    const b64ok = (v: unknown) => v === undefined || (typeof v === "string" && Buffer.from(v, "base64").toString("base64") === v);
+    if (!b64ok(r.sig) || !b64ok(r.pqSig)) return fail("a signature is not in canonical base64 (the record's bytes were changed)");
+    if (lines[i] !== JSON.stringify(r)) return fail("the line is not in the exact form burgee writes (the record's bytes were changed)");
     if (r.type === "decision") decisions++;
     prev = r.hash;
   }
