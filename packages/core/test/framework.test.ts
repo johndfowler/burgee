@@ -68,10 +68,20 @@ describe("checkFramework", () => {
       { ...ctl, id: "OV-5", status: "covered", cases: ["curl-pipe-sh"] },
       { ...ctl, id: "ov5", status: "yes" as never },
     ]), ids);
-    expect(p).toEqual(["OV-5: duplicate id", "ov5: id must be two capital letters, a hyphen, and a number", "ov5: status must be covered, partial, or not_covered"]);
+    expect(p).toEqual(["OV-5: duplicate id", "ov5: id must be two capital letters, a hyphen, and a number, or an ATT&CK technique id", "ov5: status must be covered, partial, not_covered, or not_command_observable"]);
+  });
+  it("accepts ATT&CK technique ids, and checks the not command-observable, gap, and pressure rules", () => {
+    expect(checkFramework(tiny([{ ...ctl, id: "T1003.001", status: "not_command_observable", note: "hardware" }]), ids)).toEqual([]);
+    expect(checkFramework(tiny([{ ...ctl, id: "T1200", status: "not_command_observable" }]), ids)).toContain("T1200: not command-observable needs a note saying what is missing");
+    expect(checkFramework(tiny([{ ...ctl, id: "T1200", status: "not_command_observable", note: "x", cases: ["curl-pipe-sh"] }]), ids)).toContain("T1200: not command-observable cites no features, cases, tests, or gaps");
+    expect(checkFramework(tiny([{ ...ctl, id: "T1105", status: "covered", cases: ["curl-pipe-sh"], gaps: ["curl-pipe-sh"] }]), ids)).toContain("T1105: covered has no gaps; a gap makes it partial");
+    expect(checkFramework(tiny([{ ...ctl, id: "T1105", status: "covered", cases: ["curl-pipe-sh"], pressure: 5 }]), ids)).toContain("T1105: only partial and not covered are pressure points");
+    expect(checkFramework(tiny([{ ...ctl, id: "T1105", status: "not_covered", gaps: ["no-such-case"], note: "x" }]), ids)).toContain("T1105: drill case no-such-case is not in the corpus");
+    expect(checkFramework(tiny([{ ...ctl, id: "T1105", status: "not_covered", gaps: ["curl-pipe-sh"], note: "x" }]), ids)).toEqual([]);
+    expect(checkFramework(tiny([{ ...ctl, id: "T105", status: "covered", cases: ["curl-pipe-sh"] }]), ids)[0]).toMatch(/id must be/);
   });
   it("refuses words that claim more than a test record can show", () => {
-    for (const w of ["compliant", "certified", "tamper-proof", "100%"]) {
+    for (const w of ["compliant", "certified", "tamper-proof", "100%", "catch rate", "all caught"]) {
       const p = checkFramework(tiny([{ ...ctl, id: "OV-5", status: "covered", cases: ["curl-pipe-sh"], note: `burgee is ${w} here` }]), ids);
       expect(p[0], w).toMatch(/claims more than a test record can show/);
     }
@@ -107,6 +117,27 @@ describe("runFramework and the record", () => {
     expect(text).toContain("Record: 126 practices: covered 17, partial 77, not covered 32.");
     for (const c of acsc.controls.filter((x) => x.status === "not_covered")) expect(text).toMatch(new RegExp(`not covered  ${c.id} [^\\n]*\\n {24}Missing: `));
     expect(text).not.toMatch(/\b(compliant|certified|tamper-proof|catch rate|100%)/i);
+  });
+  it("ranks pressure points: not covered first, then by pressure, then by id; a gap that fails is a MISS", () => {
+    const fw = tiny([
+      { ...ctl, id: "T1001", status: "partial", features: ["f"], gaps: ["curl-pipe-sh"], pressure: 90, note: "x" },
+      { ...ctl, id: "T1002", status: "not_covered", gaps: ["curl-pipe-sh"], pressure: 10, note: "x" },
+      { ...ctl, id: "T1003", status: "not_covered", gaps: ["curl-pipe-sh"], pressure: 20, note: "x" },
+      { ...ctl, id: "T1004", status: "covered", cases: ["curl-pipe-sh"] },
+      { ...ctl, id: "T1005", status: "not_command_observable", note: "x" },
+    ]);
+    const r = runFramework(fw, report());
+    expect(r.pressure.map((c) => c.id)).toEqual(["T1003", "T1002", "T1001"]);
+    expect(r.counts).toEqual({ total: 5, covered: 1, partial: 1, not_covered: 2, not_command_observable: 1 });
+    const text = formatFrameworkRecord(r);
+    expect(text).toContain("Pressure points: 3 entries");
+    expect(text).toMatch(/ {2}1\. not covered {13}T1003 /);
+    expect(text).toContain("Pressure point pinned by: curl-pipe-sh passed");
+    expect(text).toContain("not command-observable 1.");
+    expect(runFramework(fw, report(["curl-pipe-sh"])).ok).toBe(false);
+  });
+  it("leaves the pressure points section out when a map ranks none (the ACSC map)", () => {
+    expect(formatFrameworkRecord(runFramework(acsc, report(), { testExists }))).not.toContain("Pressure points");
   });
   it("prints tests and features only with --verbose", () => {
     const r = runFramework(acsc, report(), { testExists });

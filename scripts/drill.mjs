@@ -7,6 +7,7 @@
 //   pnpm drill -- --framework acsc-agentic   (a gate test record: burgee's own mapping of a published guidance to
 //                                             its features and drill cases; not a compliance claim. Maps live in
 //                                             packages/core/drill/frameworks/. Runs every case; exits 1 on a miss.)
+// Everything here reads files in this repository. No model, no network.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
 import { applyScopes, planStep } from "../packages/proxy/dist/index.js";
@@ -23,6 +24,11 @@ const frameworks = new URL("frameworks/", dir);
 const known = readdirSync(frameworks).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
 if (fi > 0 && (!framework || !known.includes(framework))) { process.stderr.write(`burgee drill: unknown framework "${framework ?? ""}". Known: ${known.join(", ")}\n`); process.exit(2); }
 if (framework && only) { process.stderr.write("burgee drill: --framework runs every case; leave out --case\n"); process.exit(2); }
+const map = framework ? JSON.parse(readFileSync(new URL(`${framework}.json`, frameworks), "utf8")) : undefined;
+/* A map may add a drill folder of its own (the ATT&CK drills); plain `pnpm drill` stays the core corpus. */
+if (map?.corpus) all.push(...load(new URL(`${map.corpus}/`, dir)));
+/* The vendored ATT&CK Enterprise list (scripts/attack-update.mjs writes it; nothing here fetches it). */
+const attackIds = JSON.parse(readFileSync(new URL("attack/enterprise-attack.json", dir), "utf8")).techniques.map((t) => t.id);
 const cases = only ? all.filter((c) => c.id.startsWith(only)) : all;
 if (only && !cases.length) { process.stderr.write(`burgee drill: no case id starts with "${only}"\n`); process.exit(2); }
 /* Scopes first, then the declared plan when a case has one: the same order as the gate. */
@@ -32,14 +38,15 @@ const dial = (tier, facts, signals, cfg) => {
   const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
   return { tier: p.tier, plan: p.code, action: p.action };
 };
-const report = runDrill(cases, { dial });
+const report = runDrill(cases, { dial, attackIds });
 const verbose = process.argv.includes("--verbose");
+const root = new URL("../", import.meta.url);
+const record = framework ? runFramework(map, report, { testExists: (p) => existsSync(new URL(p, root)) }) : undefined;
+/* exitCode, not exit(): a long record piped to another program (| less, | tail) must be written out in full first. */
 if (framework) {
-  const map = JSON.parse(readFileSync(new URL(`${framework}.json`, frameworks), "utf8"));
-  const root = new URL("../", import.meta.url);
-  const record = runFramework(map, report, { testExists: (p) => existsSync(new URL(p, root)) });
   process.stdout.write(formatFrameworkRecord(record, { verbose }));
-  process.exit(record.ok ? 0 : 1);
+  process.exitCode = record.ok ? 0 : 1;
+} else {
+  process.stdout.write(formatScorecard(report, { verbose }));
+  process.exitCode = report.ok ? 0 : 1;
 }
-process.stdout.write(formatScorecard(report, { verbose }));
-process.exit(report.ok ? 0 : 1);

@@ -144,6 +144,8 @@ const lines = [
   "",
   "Tools burgee knows how to score but does not depend on or install: [agent-browser](https://github.com/vercel-labs/agent-browser) and [portless](https://github.com/vercel-labs/portless) (rules added 2026-12-09, see `docs/adr/0010-browser-agents-and-local-trust-store.md`). Their command names are matched as text; neither package is in any `package.json`.",
   "",
+  "Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.json`](packages/core/drill/attack/enterprise-attack.json), the technique and sub-technique names and IDs of MITRE ATT&CK Enterprise, one pinned release taken from MITRE's [attack-stix-data](https://github.com/mitre-attack/attack-stix-data) repository (version, commit, and SHA-256 are in the file). © The MITRE Corporation, reproduced and distributed with the permission of The MITRE Corporation under the [ATT&CK terms of use](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/). Nothing reads it from the network: a maintainer downloads a new release by hand and vendors it with `node scripts/attack-update.mjs --file`, which checks the pinned SHA-256.",
+  "",
 ];
 for (const d of dirs) {
   const pkg = readJson(join(ROOT, d, "package.json"));
