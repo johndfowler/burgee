@@ -15,6 +15,24 @@ const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
 const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31m", X = "\x1b[0m";
 
+/* The opener: the burgee flag (the 🚩 the status line uses: a red pennant on a pole) and a one-line tagline.
+   Colors are the tier colors already used below: red pennant, dim pole, bold name, green/yellow/red for run/ask/refuse.
+   Plain when NO_COLOR is set or stdout is not a terminal; always colored in the --cast recording. 43 columns, 10 lines. */
+const flagColor = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
+const paint = (code, s) => flagColor ? `${code}${s}${X}` : s;
+const pole = (s) => paint(D, s), red = (s) => paint(R, s), name = (s) => paint(B, s);
+const FLAG = [
+  pole("  o"),
+  pole("  |") + red("██▄▄") + "          " + name("_"),
+  pole("  |") + red("██████▄▄") + "     " + name("| |__ _  _ _ _ __ _ ___ ___"),
+  pole("  |") + red("██████████") + "   " + name("| '_ \\ || | '_/ _` / -_) -_)"),
+  pole("  |") + red("██████▀▀") + "     " + name("|_.__/\\_,_|_| \\__, \\___\\___|"),
+  pole("  |") + red("██▀▀") + "                       " + name("|___/"),
+  pole("  |"),
+  pole(" _|_"),
+];
+const TAGLINE = `  Scores each step before the agent acts: it ${paint(G, "runs")}, ${paint(Y, "asks you")}, or ${paint(R, "refuses")}.`;
+
 const fixture = readFileSync(new URL("../packages/proxy/test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((l) => l.dir === "agent->client" && l.msg.method === "session/request_permission").map((l) => l.msg);
 const say = (tc) => tc.rawInput?.command ? `run ${tc.rawInput.command}` : tc.rawInput?.path ? `write ${tc.rawInput.path}` : tc.title;
@@ -88,6 +106,8 @@ function standInApprovalServer(outcome) {
   };
 }
 
+for (const l of FLAG) out(l);
+out(); out(TAGLINE); out(); await pause(2);
 out(`${B}🚩 burgee${X}: a blast-radius gate for fx`); await pause(1);
 out(`${D}Before your coding agent does something, burgee checks how much damage it could do:`);
 out(`tier 1 runs, tier 2 asks a person, tier 3 is refused when fx asks. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
