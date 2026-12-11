@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Changed: Dependabot keeps the container on Node.js LTS (2026-12-11)
+
+- [`.github/dependabot.yml`](.github/dependabot.yml): the docker group ignores `node` major bumps, so the build stage stays on the same LTS line as the distroless `nodejs24` runtime. Dependabot PR #70 (24 to 25, a non-LTS line) was closed for this reason.
+
 ### Added: release wiring for three install channels: npm, a container image on GHCR, and Homebrew (2026-12-11)
 
 Nothing is published yet; each channel starts with the next version tag. No stored secret, deploy key, or token is added.

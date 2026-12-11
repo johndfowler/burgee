@@ -53,3 +53,8 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    ignore:
+      # Stay on the Node.js LTS line the distroless runtime (nodejs24) matches. Odd majors (25) are short-lived
+      # Current releases, never LTS; move both images to the next LTS together, by hand.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
