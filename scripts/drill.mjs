@@ -27,8 +27,6 @@ if (framework && only) { process.stderr.write("burgee drill: --framework runs ev
 const map = framework ? JSON.parse(readFileSync(new URL(`${framework}.json`, frameworks), "utf8")) : undefined;
 /* A map may add a drill folder of its own (the ATT&CK drills); plain `pnpm drill` stays the core corpus. */
 if (map?.corpus) all.push(...load(new URL(`${map.corpus}/`, dir)));
-/* The vendored ATT&CK Enterprise list (scripts/attack-update.mjs writes it; nothing here fetches it). */
-const attackIds = JSON.parse(readFileSync(new URL("attack/enterprise-attack.json", dir), "utf8")).techniques.map((t) => t.id);
 const cases = only ? all.filter((c) => c.id.startsWith(only)) : all;
 if (only && !cases.length) { process.stderr.write(`burgee drill: no case id starts with "${only}"\n`); process.exit(2); }
 /* Scopes first, then the declared plan when a case has one: the same order as the gate. */
@@ -38,7 +36,7 @@ const dial = (tier, facts, signals, cfg) => {
   const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
   return { tier: p.tier, plan: p.code, action: p.action };
 };
-const report = runDrill(cases, { dial, attackIds });
+const report = runDrill(cases, { dial });
 const verbose = process.argv.includes("--verbose");
 const root = new URL("../", import.meta.url);
 const record = framework ? runFramework(map, report, { testExists: (p) => existsSync(new URL(p, root)) }) : undefined;

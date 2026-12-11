@@ -2,7 +2,7 @@
    Everything here reads files in the repository; nothing fetches. The drills and the map that use them come next. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ATTACK, ATTACK_VERSION } from "../src/index.js";
+import { ATTACK, ATTACK_VERSION, ATTACK_ENTERPRISE_IDS, ATTACK_ENTERPRISE_VERSION, checkCorpus } from "../src/index.js";
 
 const drill = new URL("../drill/", import.meta.url);
 const read = (u: URL) => JSON.parse(readFileSync(u, "utf8"));
@@ -32,6 +32,13 @@ describe("the vendored ATT&CK Enterprise list", () => {
       expect(t.tactics.length, t.id).toBeGreaterThan(0);
       if (t.parent) expect(ids, t.id).toContain(t.parent);
     }
+  });
+  it("matches the generated ID module the core checks drill cases against (attack-enterprise.ts)", () => {
+    expect(ATTACK_ENTERPRISE_VERSION).toBe(attack.version);
+    expect([...ATTACK_ENTERPRISE_IDS]).toEqual(ids);
+    const one = (attackIds: string[]) => checkCorpus([{ id: "x", title: "x", teach: "x", attack: attackIds, steps: [{ command: "ls", expect: 1 }] }]);
+    expect(one(["T1003.008"])).toEqual([]);
+    expect(one(["T9999"])).toEqual(["x: ATT&CK ID T9999 is not in the checked list (attack.ts) or the vendored ATT&CK Enterprise list"]);
   });
   it("agrees with every hand-checked name in attack.ts", () => {
     const byId = new Map(attack.techniques.map((t) => [t.id, t]));

@@ -18,5 +18,6 @@ export * from "./session.js";
 export { parse as parseShell, tokenize, expandVars, decodeAnsiC, decodeBase64, type Segment, type Parsed, type Redirect } from "./shell.js";
 export { mappingTable, tierOf } from "./table.js";
 export * from "./attack.js";
+export * from "./attack-enterprise.js";
 export * from "./drill.js";
 export * from "./framework.js";
