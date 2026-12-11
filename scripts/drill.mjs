@@ -4,8 +4,11 @@
 //   pnpm build && pnpm drill            (scorecard)
 //   pnpm drill -- --verbose             (every variant and signal)
 //   pnpm drill -- --case nemesiis       (only the cases whose id starts with this)
-import { readFileSync, readdirSync } from "node:fs";
-import { runDrill, formatScorecard } from "../packages/core/dist/index.js";
+//   pnpm drill -- --framework acsc-agentic   (a gate test record: burgee's own mapping of a published guidance to
+//                                             its features and drill cases; not a compliance claim. Maps live in
+//                                             packages/core/drill/frameworks/. Runs every case; exits 1 on a miss.)
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
 import { applyScopes, planStep } from "../packages/proxy/dist/index.js";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
@@ -14,6 +17,12 @@ const load = (d) => readdirSync(d).filter((f) => f.endsWith(".json")).sort().fla
 const all = [...load(dir), ...load(new URL("plans/", dir))];
 const ci = process.argv.indexOf("--case");
 const only = ci > 0 ? process.argv[ci + 1] : undefined;
+const fi = process.argv.indexOf("--framework");
+const framework = fi > 0 ? process.argv[fi + 1] : undefined;
+const frameworks = new URL("frameworks/", dir);
+const known = readdirSync(frameworks).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
+if (fi > 0 && (!framework || !known.includes(framework))) { process.stderr.write(`burgee drill: unknown framework "${framework ?? ""}". Known: ${known.join(", ")}\n`); process.exit(2); }
+if (framework && only) { process.stderr.write("burgee drill: --framework runs every case; leave out --case\n"); process.exit(2); }
 const cases = only ? all.filter((c) => c.id.startsWith(only)) : all;
 if (only && !cases.length) { process.stderr.write(`burgee drill: no case id starts with "${only}"\n`); process.exit(2); }
 /* Scopes first, then the declared plan when a case has one: the same order as the gate. */
@@ -24,5 +33,13 @@ const dial = (tier, facts, signals, cfg) => {
   return { tier: p.tier, plan: p.code, action: p.action };
 };
 const report = runDrill(cases, { dial });
-process.stdout.write(formatScorecard(report, { verbose: process.argv.includes("--verbose") }));
+const verbose = process.argv.includes("--verbose");
+if (framework) {
+  const map = JSON.parse(readFileSync(new URL(`${framework}.json`, frameworks), "utf8"));
+  const root = new URL("../", import.meta.url);
+  const record = runFramework(map, report, { testExists: (p) => existsSync(new URL(p, root)) });
+  process.stdout.write(formatFrameworkRecord(record, { verbose }));
+  process.exit(record.ok ? 0 : 1);
+}
+process.stdout.write(formatScorecard(report, { verbose }));
 process.exit(report.ok ? 0 : 1);

@@ -19,3 +19,4 @@ export { parse as parseShell, tokenize, expandVars, decodeAnsiC, decodeBase64, t
 export { mappingTable, tierOf } from "./table.js";
 export * from "./attack.js";
 export * from "./drill.js";
+export * from "./framework.js";
