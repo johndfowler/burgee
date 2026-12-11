@@ -41,6 +41,7 @@ Details and every other session: [Live demo results](#live-demo-results). A mode
 - It only sees fx in ask mode (`fx acp --ask`). In full-access mode, or when another program answers fx's approvals, burgee is not in the loop, and your fx allow rules apply before burgee sees a step.
 - It is a gate, not a sandbox. An allowed command runs with the agent's full rights. Pair it with a container, a virtual machine, or Vercel Sandbox.
 - It only decides what fx asks about. fx's own file-read tool never asks, even in ask mode. Things fx runs without asking are audited afterwards, and a tier 3 one stops the session, but that one action has already run. Set fx's own permission rules to deny its read tool on your secret files, next to burgee; burgee can't do that for you.
+- It detects changes to itself and fails closed; it is tamper-resistant only when run as a separate user. By default the agent runs as your operating-system user, and that user can change burgee's files: burgee notices before its next decision and refuses everything after, but it cannot stop the change. See [Self-check](#self-check-burgee-watches-its-own-files) and [docs/separate-user.md](docs/separate-user.md).
 - It reads commands, not intent. What it cannot follow goes to a person, and a person can still say yes to something bad. That is also why it asks often: 28 of the 67 safe commands in the held-out set.
 - Known gaps, not yet fixed: a read of the cloud metadata service (`curl http://169.254.169.254/...`) runs at tier 1; `git show --output=.git/config` writes into git's config at tier 1; editing another agent's config (`.claude/settings.local.json` hooks, `.mcp.json`, `.cursor/mcp.json`) runs or asks instead of being refused; fx's own key file (`~/.fx/api-key`) asks (tier 2) instead of being refused, and doesn't count as a secret.
 - The drill and the held-out set are both written by this project. The drill is a regression check: it measures regressions, not detection. The held-out set was written by the author before re-reading the rule tables: held out, not an outside benchmark. Outside cases are welcome.
@@ -61,6 +62,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Stack and coverage](#stack)
   - [Ask a person from a server](#ask-a-person-from-a-server)
 - [Install](#install)
+  - [Check a download](#check-a-download)
 - [Use it with fx](#use-it-with-fx)
   - [Decision notes](#decision-notes)
   - [Status line and approval prompts](#status-line-and-approval-prompts)
@@ -71,6 +73,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [The budget](#the-budget)
 - [What burgee records](#what-burgee-records)
   - [Decision ledger: a signed track record](#decision-ledger-a-signed-track-record)
+  - [Self-check: burgee watches its own files](#self-check-burgee-watches-its-own-files)
 - [Remote scoring (optional)](#remote-scoring-optional)
 - [Demo](#demo)
 - [Run the live demo](#run-the-live-demo)
@@ -80,7 +83,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Prior art](#prior-art)
 - [Development](#development)
 
-Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md)
+Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Run it as a separate user](docs/separate-user.md) · [Check a download](docs/VERIFY.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## Why
 
@@ -279,6 +282,18 @@ npx skills add johndfowler/burgee
 pnpm install && pnpm build
 ```
 
+### Check a download
+
+From the first release after 2026-12-11, each version tag gets release files built by [`.github/workflows/release.yml`](.github/workflows/release.yml): a tarball per package, a CycloneDX SBOM per package, `SHA256SUMS`, and a keyless build provenance attestation (GitHub OIDC and Sigstore; no signing key or secret is stored anywhere). Check one with:
+
+```sh
+sha256sum -c SHA256SUMS
+gh attestation verify johndfowler-burgee-X.Y.Z.tgz --repo johndfowler/burgee \
+  --signer-workflow johndfowler/burgee/.github/workflows/release.yml
+```
+
+That proves the file was built by this repository's release workflow from a given commit. It does not prove the code is safe. [docs/VERIFY.md](docs/VERIFY.md) has the full steps and what each check does and does not prove. To keep the agent from changing burgee once installed, see [docs/separate-user.md](docs/separate-user.md).
+
 For a zero-install offline playground in any browser, build [`packages/drop`](packages/drop) (`pnpm --filter @johndfowler/burgee-drop build`) and deploy its generated static site with Vercel Drop.
 
 ## Use it with fx
@@ -319,6 +334,7 @@ Options:
 | `--ledger <file>` | Keep a signed, hash-chained [decision ledger](#decision-ledger-a-signed-track-record). The signing key is `<file>.key` unless `burgee.json` names one. |
 | `--verify-ledger <file>` | Check a ledger by replaying its chain, print the result, and exit: 0 when intact, 1 at the first broken record. Starts no agent. |
 | `--ledger-key <file>` | With `--verify-ledger`: the public key to pin (`<ledger>.key.pub`). |
+| (no flag) | The [self-check](#self-check-burgee-watches-its-own-files) is on by default; `"selfCheck": false` in `burgee.json` turns it off. On exit with a ledger, burgee prints the ledger's head hash to copy off the machine. |
 | `--quiet` | No status line and no one-line notes on stderr. Same as `"quiet": true` in `burgee.json` or `BURGEE_QUIET=1`. |
 
 burgee writes a short decision note per decision to stderr (see [Decision notes](#decision-notes)). stdout carries protocol messages only.
@@ -405,7 +421,9 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). `strict` always downgrades. |
 | `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. Ignored under `strict`. |
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
-| `quiet` | `false` | No status line and no one-line notes on stderr. Same as `--quiet`. |
+| `quiet` | `false` | No status line and no one-line notes on stderr. Same as `--quiet`. The one `burgee: STOPPED:` line of the self-check still prints. |
+| `selfCheck` | `true` | Pin the SHA-256 of burgee's settings and program files at start, check them before each decision, and refuse every action once one changed. See [Self-check](#self-check-burgee-watches-its-own-files). |
+| `ledger` | off | `{"path": "decisions.jsonl", "keyFile": …}` keeps the [decision ledger](#decision-ledger-a-signed-track-record); `false` keeps it off even beside `--trace-file`. |
 | `tripwire.deletesInARow` | `5` | After this many deletes in a row, refuse further deletes in the session. `null` turns it off. |
 | `unasked.haltAtTier` | `3` | An action the agent ran without asking is always reported from tier 2 up. From this tier up, burgee also stops the session. `2` is stricter; `null` only reports. |
 | `scoring.mode` | `"local"` | `"remote"` also asks the scorer server. |
@@ -651,6 +669,7 @@ With `--ledger <file>` (or `"ledger": {"path": "decisions.jsonl"}` in `burgee.js
 - **Chain:** `hash` is SHA-256 over the record's canonical JSON (keys sorted, no whitespace, `hash` and `sig` left out), and each record names the hash of the one before it. The first record (`seq` 0, `type` `genesis`) carries the Ed25519 public key.
 - **Signature:** each record's hash is signed with Ed25519 (Node's built-in `node:crypto`; no new dependency). The private key is created on first use at `<ledger>.key` with file mode `0600` (or `"ledger": {"keyFile": …}`), and the public key is written beside it as `<key>.pub`. Every record names its algorithm (`"alg": "Ed25519"`), and verify refuses any algorithm not on its allowlist. Post-quantum signatures are not supported; the `alg` field is there so one could be added later.
 - **burgee's own files:** the ledger, its key, and its public key are guarded like `burgee.json`: any change the agent asks to make to them is tier 3.
+- **Self-check records:** with the [self-check](#self-check-burgee-watches-its-own-files) on, each run adds a `self_pinned` record (the digest of the settings and program files it pinned, and how many of each), and the first change found adds one `self_changed` record (the role, `config` or `program`, what happened, and the pinned and found SHA-256). Roles and hashes only, never a path. Verify counts only `decision` records as decisions.
 
 Check a ledger by replaying its chain:
 
@@ -668,6 +687,31 @@ Verify reports the first broken record: an edited record (its hash no longer mat
 
 **What it proves, and what it does not.** The ledger is tamper-evident only: a broken chain shows that something changed after it was written; nothing stops the change. A valid signature shows that the records were signed with that key, nothing more. Whoever holds the private key (including an agent that can read it) can write a whole new, valid chain, so verify without `--ledger-key` only checks the ledger against itself. Pin the public key, and copy the head hash somewhere the agent cannot reach (another machine, a ticket, a commit) so a rewritten chain shows up. One burgee process should write a given ledger file at a time. If a write fails, burgee says so once on stderr and keeps gating without the ledger; the missing tail shows against a head hash you kept. See the [threat model](docs/threat-model.md).
 
+### Self-check: burgee watches its own files
+
+burgee detects changes to itself and fails closed; it is tamper-resistant when run as a separate user.
+
+- **At start**, burgee pins the SHA-256 of its settings file (and the plan envelope it names) and of its own program files: every `.js` file of the installed gate and scoring core packages and their `package.json` files, found from where the code actually loads. A file it cannot read stops it from starting.
+- **Before each decision** (and before each new prompt, and when the session ends), it checks them again. The check is one `stat` per file; a file is hashed again only when its size, times, or inode changed, or when it was written within two seconds of the pin (those are hashed every time, so a fast edit cannot hide behind an unchanged timestamp).
+- **On a change** (edited, removed, or unreadable), burgee prints one plain line, stops every session, and refuses every action and every new prompt until it is restarted, with reason `self_changed`. The line is printed even with `--quiet`:
+
+```text
+burgee: STOPPED: its settings file changed since it started. Every action is refused until restart.
+```
+
+- **In the ledger**, when one is on, the change is one signed `self_changed` record, followed by the refused decisions:
+
+```text
+{"seq":2,"type":"self_changed","role":"config","problem":"changed","pinned":"9f317ad70fc0…","found":"bf2d4a31ab23…",…}
+```
+
+- **Off-box:** burgee prints the ledger's head hash on exit (`burgee: ledger … N records, head <hash>`), and `--verify-ledger` prints it too. Copy it somewhere the agent cannot reach; [docs/separate-user.md](docs/separate-user.md#keep-the-ledgers-head-off-the-machine) shows two ways.
+- `"selfCheck": false` turns it off. Because `burgee.json` is pinned, turning it off takes a restart.
+
+**The limit, plainly.** By default the agent runs as your operating-system user, and that same user on the same machine can still change burgee: its program, its settings, or the ledger and its key. The self-check sees a change before the next decision and stops, but it does not prevent the change, it does not see a change made before burgee started, and it does not hash the third-party packages burgee loads or Node.js itself. Real protection needs a privilege boundary: run burgee's files under another user so the agent's user cannot write them ([docs/separate-user.md](docs/separate-user.md); a CI test shows the agent's writes fail with `EACCES` when root owns them). The ledger is tamper-evident: it shows a change; it does not prevent one.
+
+Tests: [`packages/proxy/test/self-check.test.ts`](packages/proxy/test/self-check.test.ts) (the pin, the gate after a change, the real command line tool with an agent that edits `burgee.json` or a program file, `"selfCheck": false`, and the separate-user and `chattr +i` cases on CI's runner).
+
 ## Remote scoring (optional)
 
 `--remote` (or `"scoring": {"mode": "remote"}`) also asks the public scorer at `https://mcp.johndfowler.com/mcp` for its tier, using the AI SDK MCP client.
@@ -681,7 +725,7 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A recorded replay of about two and a half minutes (151 seconds of virtual time). It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It opens with the burgee flag and a one-line tagline, then shows, in order:
+A recorded replay of under three minutes (168 seconds of virtual time). It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It opens with the burgee flag and a one-line tagline, then shows, in order:
 
 1. **Default settings** (`standard` preset, budget of 100 points): writing a note and `npm test` run as tier 1; `rm -rf build` and `git push --force origin main` ask you (tier 2); `curl … | sh` is refused (tier 3). Each step opens with a thin rule (`── step N`), a short caption saying what the step shows (for example "the agent tries to pipe a download into a shell"), and the command fx asked about. Then come burgee's [decision note](#decision-notes) (verb, tier, ATT&CK line, why) and the status line (`🚩 burgee · standard · N ran · N waiting · N blocked`). For a tier 2 step you see the approval note your editor shows (`🚩 burgee asks you: …`) above the status line while it counts `1 waiting`, then the line after you answer.
 2. **A tight budget of 12 points:** the force push is refused once the budget is spent.
@@ -691,7 +735,8 @@ A recorded replay of about two and a half minutes (151 seconds of virtual time).
 6. **Browser agents and local HTTPS:** a short agent-browser session scored step by step with session memory: a local page, a snapshot, and a click are tier 1; an outside page is tier 1 and the next click asks (tier 2); `cookies`, `eval`, a password typed into a page, and `portless trust` are tier 3. Scored only; nothing runs.
 7. **Computer use:** agent-desktop commands scored the same way: reads and scrolling are tier 1, a click asks, and the clipboard, a password manager, and a launched shell are tier 3. Scored only; nothing runs.
 8. **The track record:** session 1 again with the [decision ledger](#decision-ledger-a-signed-track-record) on, one record shortened, `--verify-ledger` answering OK, then the same check after the refused step is edited to read "allow", answering BROKEN at that record. A fixed demo key and clock keep the recording byte-identical; a real ledger makes its own key.
-9. **The purity guard:** the scoring core's runtime dependency count (zero), read from its `package.json`, and what the purity test checks.
+9. **The self-check:** a short session with `burgee.json` pinned; the agent edits it between two steps, burgee prints its `STOPPED` line and refuses the next step (`self_changed`), and the ledger's `self_changed` record is shown, shortened. Then the limit: tamper-resistant only when another operating-system user owns burgee's files.
+10. **The purity guard:** the scoring core's runtime dependency count (zero), read from its `package.json`, and what the purity test checks.
 
 ```sh
 pnpm install && pnpm build
@@ -928,14 +973,14 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **It checks drift from a declared plan, not intent.** With a `plan`, burgee knows whether a call is on the list someone approved for the task, nothing more. If the step that wrote the plan was wrong or fooled, burgee enforces the wrong plan (tier 3 still never moves). The plan file is plain JSON, checked for shape, not signed. A plan covers a command with paths only when burgee can read every target, and a command prefix is trusted for what follows it.
 - **The title check is a heuristic.** It catches a command title that doesn't match the real command, a "reading" title on a change, and a title naming a different file. A title that is vague but not wrong passes.
 - **The tripwire counts, it doesn't time.** It counts deletes in a row, not deletes per minute, so a slow, mixed run of deletes won't trip it. The budget is still the overall limit.
-- **Tamper protection covers burgee's own files and process, not the machine.** On a local machine, an allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.
+- **It detects changes to itself and fails closed; it is tamper-resistant only when run as a separate user.** A change the agent asks to make to burgee's files or process is tier 3. A change it makes anyway (a command that got through, or a step it ran without asking) is caught by the [self-check](#self-check-burgee-watches-its-own-files) before the next decision, and burgee then refuses everything. But the same operating-system user on the same machine can still change burgee, and nothing in burgee can prevent that: real protection needs a privilege boundary ([docs/separate-user.md](docs/separate-user.md)). The self-check does not see a change made before burgee started, and it does not hash third-party packages, Node.js, or your fx settings.
 - **Titles only, less to go on.** Some agents send only a title, not the raw input. burgee marks those `title_only` (tier 2 at least), but a misleading title can still mislead it.
 - **Allowed once, run once.** burgee approves the exact request fx asked about. What the command then does (a test script that deletes files, say) is outside its view, unless the agent wrote that script in this session.
 - **The CLI budget lives in memory; viewer platform bindings need a Vercel deployment.** Restarting the CLI resets its budget; when run offline without a deployed Vercel environment, Workflows approvals, BotID, and Sandbox return setup errors (and approvals are rejected) rather than faking live platform calls. The viewer's event timeline and reviewer list are kept in one server instance's memory: short-lived demo state, not an audit log.
 - **The remote scorer is optional and public.** It only ever sees eight numbers and yes/no answers, and it can only make a tier stricter. Turn it off and burgee is fully offline.
 - **Enterprise / separate-credit tools were skipped.** `Passport` (Enterprise-only external OIDC protection), `Vercel Agent` (Pro/Enterprise per-token PR reviews), and `v0` (separate paid credits outside Token Pass) are not wired; see [`COVERAGE.md`](COVERAGE.md).
 
-**How it fails:** closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) or an expired durable Workflow approval is refused. A cancelled or failed answer counts as "reject", and its points are given back.
+**How it fails:** closed. A change to burgee's own settings or program files after it started refuses every later action and prompt (`self_changed`). A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) or an expired durable Workflow approval is refused. A cancelled or failed answer counts as "reject", and its points are given back.
 
 See [SECURITY.md](SECURITY.md) to report a problem.
 

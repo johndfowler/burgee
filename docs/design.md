@@ -1,6 +1,6 @@
 # Design: why burgee is built this way
 
-This page explains the five choices that shape burgee, the reasons behind them, and how burgee compares with the other ways to keep a coding agent in bounds. The detailed records are in [`docs/adr/`](adr/); this page is the overview.
+This page explains the six choices that shape burgee, the reasons behind them, and how burgee compares with the other ways to keep a coding agent in bounds. The detailed records are in [`docs/adr/`](adr/); this page is the overview.
 
 ## The problem in one paragraph
 
@@ -63,6 +63,12 @@ burgee can be given a short list of what the agent may do for one task, with an 
 Why: blast radius says how bad a step could be, not whether it belongs to the task. Asking a model "does this call serve the request?" would bring back everything Decision 1 rules out. A list someone approved before the task started can be checked by set membership, the same way every time, and the gap between the plan and what the agent did becomes something you can audit instead of a black box.
 
 **burgee checks drift from a declared plan, not intent itself.** Turning a request into a plan is a translation step outside burgee. It may be a person, a script, or a model; whether the plan matches what the person meant is settled before burgee runs, by whoever writes or approves it. This version reads a plain JSON plan file and checks its shape, not its author; signed intent tokens, verified outside the core with a maintained library, are the next step. Kindred work, for comparison: the IETF individual draft draft-chen-oauth-agent-intent-token-05 (a signed `intent+jwt` with an upper-bound envelope of allowed actions, an expiry bounded to the task, and step-up actions; a work in progress with no formal standing), Microsoft agent-governance-toolkit's intent-based authorization (declare, check, verify, drift), IndyKite Intent Agent and AuthZEN, AARM's requirement that a call serve the stated request, and just-in-time access in identity and access management. See [ADR 0015](adr/0015-declared-plan-and-drift.md).
+
+## Decision 6: watch itself, and say plainly where that stops
+
+A gate the agent can edit is not a gate. burgee already refuses the changes the agent asks to make to its own files (tier 3). For a change made anyway, it pins the SHA-256 of its settings and program files at start and checks them before each decision; on a change it refuses everything until it is restarted, and the signed ledger records it. Why fail closed rather than warn: a gate that keeps answering after its own rules or code changed is answering with rules nobody approved. Why a stat first and a hash only on change: the check runs on every decision, so it has to cost about nothing, and a file's status-change time is something an ordinary user cannot set. Why no new command: it is part of the gate, on by default, with one setting (`selfCheck`) to turn it off.
+
+What it cannot be is a lock. The agent runs as the same operating-system user as burgee by default, and that user can change anything burgee can. So the claim is exactly this: burgee detects changes to itself and fails closed, and it is tamper-resistant when run as a separate user ([separate-user.md](separate-user.md)). The ledger is tamper-evident. Release files carry keyless build provenance (GitHub OIDC and Sigstore, no stored key, so the repository is not a place to steal one from), which proves where a file was built, not that the code is safe ([VERIFY.md](VERIFY.md)).
 
 ## How burgee compares
 

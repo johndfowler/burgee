@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { ledgerPathsOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
 import { formatVerify, openLedger, verifyLedger } from "./ledger.js";
+import { formatSelfChange, ownProgramFiles, pinSelf, type SelfCheck } from "./integrity.js";
 import { wagClient } from "./wag.js";
 import { runGate } from "./proxy.js";
 import { formatDrift } from "./core/index.js";
@@ -37,12 +38,18 @@ Options:
   --ledger <file>        Keep a signed, hash-chained decision ledger (JSON Lines). Key: <file>.key (mode 0600)
   --verify-ledger <file> Check a ledger by replaying its chain, then exit: 0 when intact, 1 at the first broken record
   --ledger-key <file>    With --verify-ledger: the public key to pin (<ledger>.key.pub)
+                         On exit, burgee prints the ledger's head hash; copy it off the machine.
   --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
   --events-url <url>     Ship closed-set decision and notice events off the hot path
   --quiet                No status line and no decision notes on stderr
                          (same as "quiet": true in burgee.json, or BURGEE_QUIET=1)
   -h, --help             Show this help
   -v, --version          Show the version
+
+Self-check (on by default; "selfCheck": false in burgee.json turns it off): burgee pins the SHA-256 of its settings
+file and its own program files at start and checks them before each decision. If one changed, it refuses every action
+until it is restarted, and records the change in the ledger. It detects changes to itself and fails closed; it is
+tamper-resistant only when its files belong to another operating-system user (docs/separate-user.md).
 
 Declared plan (optional, in burgee.json "plan"): a short list of allowed actions for one task, with an
 optional expiry. A call outside it asks a person; a drift summary is printed when the session ends.
@@ -110,6 +117,19 @@ let ledger;
 try {
   ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION }) : undefined;
 } catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message}\n`); process.exit(2); }
+/* Self-check: pin burgee's own settings, plan envelope, and program files before the agent starts. */
+let self: SelfCheck | undefined;
+if (config.selfCheck) {
+  try {
+    const envelope = planEnvelopePath(configPath);
+    self = pinSelf([
+      ...(configPath ? [{ path: configPath, role: "config" as const }] : []),
+      ...(envelope ? [{ path: envelope, role: "config" as const }] : []),
+      ...ownProgramFiles().map((path) => ({ path, role: "program" as const })),
+    ]);
+  } catch (e) { process.stderr.write(`burgee: could not pin its own files for the self-check: ${(e as Error).message}\n`); process.exit(2); }
+  if (ledger?.event) ledger.event({ type: "self_pinned", self: self.digest, config: self.counts.config, program: self.counts.program });
+}
 const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile, ledgerPaths?.path, ledgerPaths?.keyFile, ledgerPaths ? ledgerPaths.keyFile + ".pub" : undefined].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
@@ -160,6 +180,7 @@ await runGate(client, agent, {
   cwd: process.cwd(),
   protectedPaths,
   ...(wag ? { agent: () => wag.agent() } : {}),
+  ...(self ? { selfCheck: () => self.check(), onSelfChanged: (c: Parameters<typeof formatSelfChange>[0]) => (status ? status.note(formatSelfChange(c)) : process.stderr.write(formatSelfChange(c) + "\n")) } : {}),
   ...(ledger ? { ledger, onLedgerError: (e: Error) => process.stderr.write(`burgee: the decision ledger stopped: ${e.message}\n`) } : {}),
   onNotice: status ? (n) =>
     status.note(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,

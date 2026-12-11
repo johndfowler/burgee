@@ -11,6 +11,10 @@
    tier, signals, decision, reason, cost, budget, scorer, plan code, cleaned session id, salted agent hash, person's
    answer), plus the MITRE ATT&CK technique IDs from burgee's own mapping (not an assessment by MITRE). Never the command, a path, a URL, the title, or tool output.
 
+   Two more record types come from the self-check (integrity.ts): "self_pinned" at the start of a run (the digest of the
+   settings and program files burgee pinned, and how many of each) and "self_changed" for the first change it found (a role,
+   what happened, and the pinned and found SHA-256). Roles and hashes only, never a path.
+
    The scoring core stays pure; this file does the I/O and the cryptography. */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -86,7 +90,12 @@ export function loadOrCreateKey(keyFile: string): { privateKey: KeyObject; publi
   return { privateKey, publicKey };
 }
 
-export type Ledger = { append(d: LedgerDecision): void; head(): { seq: number; hash: string } };
+/* A self-check event (integrity.ts): what burgee pinned at start, or the first change it found. Roles and hashes only. */
+export type LedgerSelfEvent =
+  | { type: "self_pinned"; self: string; config: number; program: number }
+  | { type: "self_changed"; role: "config" | "program"; problem: "changed" | "missing" | "unreadable"; pinned: string; found?: string };
+
+export type Ledger = { append(d: LedgerDecision): void; event?(e: LedgerSelfEvent): void; head(): { seq: number; hash: string } };
 
 export type LedgerOptions = {
   path: string;
@@ -131,12 +140,17 @@ export function openLedger(o: LedgerOptions): Ledger {
         ...(d.personAnswer ? { personAnswer: d.personAnswer } : {}), ...(d.agentHash ? { agentHash: d.agentHash } : {}),
       });
     },
+    event(e) {
+      const hex = (v: string) => { if (!/^[0-9a-f]{64}$/.test(v)) throw new Error("burgee: a self-check hash must be 64 hex characters"); return v; };
+      if (e.type === "self_pinned") write({ type: e.type, self: hex(e.self), config: e.config, program: e.program });
+      else write({ type: e.type, role: e.role, problem: e.problem, pinned: hex(e.pinned), ...(e.found ? { found: hex(e.found) } : {}) });
+    },
     head: () => ({ seq, hash: prev }),
   };
 }
 
 export type VerifyResult =
-  | { ok: true; count: number; head: string; keyId: string }
+  | { ok: true; count: number; decisions: number; head: string; keyId: string }
   | { ok: false; count: number; brokenSeq: number; line: number; problem: string };
 
 /* Replays a ledger: every line parses, seq counts up from 0 with no gaps, each record names the previous hash, each hash
@@ -149,6 +163,7 @@ export function verifyLedger(text: string, opts: { publicKeyPem?: string } = {})
   let key: KeyObject | undefined;
   let keyId = "";
   let prev = GENESIS_PREV;
+  let decisions = 0;
   for (let i = 0; i < lines.length; i++) {
     const fail = (problem: string): VerifyResult => ({ ok: false, count: i, brokenSeq: i, line: i + 1, problem });
     let r: Record<string, unknown>;
@@ -166,14 +181,15 @@ export function verifyLedger(text: string, opts: { publicKeyPem?: string } = {})
       keyId = keyIdOf(key);
     }
     if (typeof r.sig !== "string" || !verify(null, Buffer.from(r.hash, "hex"), key!, Buffer.from(r.sig, "base64"))) return fail("signature does not verify");
+    if (r.type === "decision") decisions++;
     prev = r.hash;
   }
-  return { ok: true, count: lines.length, head: prev, keyId };
+  return { ok: true, count: lines.length, decisions, head: prev, keyId };
 }
 
 /* What --verify-ledger prints: two lines. OK names the head hash to ship off the machine; BROKEN names the first bad record. */
 export function formatVerify(file: string, r: VerifyResult): string {
   return r.ok
-    ? `burgee: ledger OK  ${file}  ${r.count} records (${r.count - 1} decisions)  key ${r.keyId}\n        head ${r.head}`
+    ? `burgee: ledger OK  ${file}  ${r.count} records (${r.decisions} decisions)  key ${r.keyId}\n        head ${r.head}`
     : `burgee: ledger BROKEN  ${file}  at seq ${r.brokenSeq} (line ${r.line}), ${r.count} records before it verified\n        ${r.problem}`;
 }

@@ -1,0 +1,22 @@
+name: Feature or rule change
+description: Something you want burgee to do, or a rule you think is drawn in the wrong place.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you want burgee to do
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The situation it comes from. A rule that would lower a tier needs a strong reason (CONTRIBUTING.md, "Tighten only").
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: An example
+      description: A command or tool call, and the tier you expect it to get.

@@ -29,6 +29,9 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+        env:
+          # Runs the separate-user self-check tests (root owns burgee's files; chattr +i) on the runner's passwordless sudo.
+          BURGEE_SUDO_TESTS: "1"
       - run: pnpm drill
       - run: pnpm heldout
       - run: pnpm heldout -- --cases desktop-cases.tsv

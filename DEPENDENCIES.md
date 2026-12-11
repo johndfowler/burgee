@@ -187,12 +187,13 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 
 | Action | Pinned commit | Tag | License | Used in | Why |
 | --- | --- | --- | --- | --- | --- |
-| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 | MIT | `ci.yml`, `codeql.yml`, `scorecard.yml` | Checks out the repository (credentials not kept). |
-| `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | v7.2.0 | MIT | `ci.yml` | Installs Node.js for the CI matrix. |
+| `actions/attest-build-provenance` | `4d101475d8b20a2381f78447822ac1eab6504dd8` | v4.2.2 | MIT | `release.yml` | Release workflow only: keyless SLSA build provenance for release tarballs and SBOMs (GitHub OIDC and Sigstore; no stored key). |
+| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 | MIT | `ci.yml`, `codeql.yml`, `release.yml`, `scorecard.yml` | Checks out the repository (credentials not kept). |
+| `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | v7.2.0 | MIT | `ci.yml`, `release.yml` | Installs Node.js for the CI matrix and the release build. |
 | `actions/setup-python` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | v7.1.0 | MIT | `ci.yml` | Installs Python for the FastAPI example's tests. |
 | `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | v7.0.2 | MIT | `scorecard.yml` | Keeps the Scorecard SARIF file for five days. |
 | `github/codeql-action/analyze` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: runs the queries and uploads results to code scanning. |
 | `github/codeql-action/init` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: sets up the languages and query suite. |
 | `github/codeql-action/upload-sarif` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `scorecard.yml` | Uploads Scorecard findings to code scanning. |
 | `ossf/scorecard-action` | `23f22cd43608bae7a1f1fa2603d7314dee9538a5` | v2.6.0 | Apache-2.0 | `scorecard.yml` | OpenSSF Scorecard: checks supply-chain practices and publishes the README badge result. |
-| `pnpm/action-setup` | `73e46992e05b19abd31f2f3c20e0e7370d762115` | v6.1.1 | MIT | `ci.yml` | Installs pnpm (version from package.json packageManager). |
+| `pnpm/action-setup` | `73e46992e05b19abd31f2f3c20e0e7370d762115` | v6.1.1 | MIT | `ci.yml`, `release.yml` | Installs pnpm (version from package.json packageManager). |

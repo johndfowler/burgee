@@ -19,3 +19,6 @@ packages/viewer/assets/
 *.tsbuildinfo
 next-env.d.ts
 .eve/
+
+# Temporary copies of the built gate made by packages/proxy/test/self-check.test.ts (removed after each test)
+packages/proxy/.self-check-*/

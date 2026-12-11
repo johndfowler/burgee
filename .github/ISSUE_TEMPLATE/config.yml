@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem (a way past the gate) privately
+    url: https://github.com/johndfowler/burgee/security/advisories/new
+    about: Please don't open a public issue for a bypass. GitHub's private reporting goes to the maintainer only (see SECURITY.md).

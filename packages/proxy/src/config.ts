@@ -88,6 +88,10 @@ export const ConfigSchema = z.strictObject({
     .optional(),
   /* Let the agent run in a mode that skips permission questions (full access, yolo, bypass). Off by default: burgee refuses. */
   allowFullAccess: z.boolean().default(false),
+  /* Self-check (integrity.ts): pin the SHA-256 of burgee's own settings and program files at start, check them before
+     each decision, and refuse every action once one changed. On by default. false turns it off (this file is pinned too,
+     so turning it off takes a restart). */
+  selfCheck: z.boolean().default(true),
   /* No status line and no one-line notes on stderr. Same as --quiet or BURGEE_QUIET=1. */
   quiet: z.boolean().default(false),
   /* After this many deletes in a row, refuse every further delete in the session. null turns the tripwire off. */
