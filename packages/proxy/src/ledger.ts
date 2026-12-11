@@ -13,7 +13,7 @@
 
    The scoring core stays pure; this file does the I/O and the cryptography. */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 /* Signature algorithms a ledger may name. Verify refuses any other ("alg" is crypto agility, not a free-for-all).
    Post-quantum signatures (for example ML-DSA) are a possible future entry; nothing here claims them today. */
@@ -60,15 +60,28 @@ export const recordHash = (r: Record<string, unknown>): string => {
 };
 const keyIdOf = (pub: KeyObject) => sha256(pub.export({ type: "spki", format: "der" }).toString("base64")).slice(0, 16);
 
-/* Reads the private key, or writes a new one (mode 0600) and its public key beside it (<key>.pub) on first use. */
-export function loadOrCreateKey(keyFile: string): { privateKey: KeyObject; publicKey: KeyObject } {
-  if (existsSync(keyFile)) {
-    const privateKey = createPrivateKey(readFileSync(keyFile, "utf8"));
-    return { privateKey, publicKey: createPublicKey(privateKey) };
+/* The file's text, or undefined when it does not exist. One read, no separate existence check (no check-then-use race). */
+function readIfExists(path: string): string | undefined {
+  try { return readFileSync(path, "utf8"); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
   }
+}
+
+/* Reads the private key, or writes a new one (mode 0600) and its public key beside it (<key>.pub) on first use.
+   The new key is created with the exclusive flag, so an existing file is never overwritten: if another process created
+   it in between, that key is read instead. */
+export function loadOrCreateKey(keyFile: string): { privateKey: KeyObject; publicKey: KeyObject } {
+  const fromPem = (pem: string) => { const privateKey = createPrivateKey(pem); return { privateKey, publicKey: createPublicKey(privateKey) }; };
+  const existing = readIfExists(keyFile);
+  if (existing !== undefined) return fromPem(existing);
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
-  chmodSync(keyFile, 0o600);
+  try {
+    writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return fromPem(readFileSync(keyFile, "utf8"));
+    throw e;
+  }
   writeFileSync(keyFile + ".pub", publicKey.export({ type: "spki", format: "pem" }), { mode: 0o644, flag: "w" });
   return { privateKey, publicKey };
 }
@@ -91,8 +104,9 @@ export function openLedger(o: LedgerOptions): Ledger {
   const now = o.now ?? (() => Date.now());
   let seq = -1;
   let prev = GENESIS_PREV;
-  if (existsSync(o.path)) {
-    const lines = readFileSync(o.path, "utf8").split("\n").filter((l) => l.trim().length > 0);
+  const current = readIfExists(o.path);
+  if (current !== undefined) {
+    const lines = current.split("\n").filter((l) => l.trim().length > 0);
     const last = lines.at(-1);
     if (last) {
       const r = JSON.parse(last) as { seq?: unknown; hash?: unknown };
