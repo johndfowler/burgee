@@ -8,6 +8,7 @@ All notable changes to burgee. Dates are UTC.
 
 - Demo opens with a colored burgee flag.
 - Fixed: the "🚩 burgee: a blast-radius gate for fx" title line after the flag now follows the flag's color rule, so it prints no escape codes when output is piped or `NO_COLOR` is set; the opener comment now gives its real size (flag 8 lines, 44 columns; 11 lines with the tagline). `demo/burgee-demo.cast` regenerated and unchanged, since the recording is always colored.
+- Fixed: the rest of the demo (the intro, every session, the drill, held-out, browser, and computer-use sections, and the status line) now follows the same color rule, so piped or `NO_COLOR` output has no escape codes anywhere; a terminal and the `--cast` recording stay colored. The text is unchanged, and `demo/burgee-demo.cast` regenerates byte-identical.
 
 ### Changed: dependency updates (2026-12-11)
 
