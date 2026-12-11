@@ -13,15 +13,17 @@ const fast = process.argv.includes("--fast");
 const frames = []; let clock = 0;
 const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).toFixed(3), "o", s.replace(/\n/g, "\r\n") + "\r\n"]); };
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
-const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31m", X = "\x1b[0m";
+/* One color rule for every line the demo prints: colored on a terminal without NO_COLOR, plain when piped or NO_COLOR
+   is set, and always colored in the --cast recording. Every style code below is empty when color is off. */
+const color = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
+const sgr = (code) => color ? code : "";
+const B = sgr("\x1b[1m"), D = sgr("\x1b[2m"), G = sgr("\x1b[32m"), Y = sgr("\x1b[33m"), R = sgr("\x1b[31m"), X = sgr("\x1b[0m");
 
 /* The opener: the burgee flag (the 🚩 the status line uses: a red pennant on a pole) and a one-line tagline.
    Colors are the tier colors already used below: red pennant, dim pole, bold name, green/yellow/red for run/ask/refuse.
-   Plain when NO_COLOR is set or stdout is not a terminal; always colored in the --cast recording. The flag is 8 lines and
-   44 columns; with a blank line, the 72-column tagline, and another blank line, the opener prints 11 lines, then the
-   "🚩 burgee" title line, which follows the same color rule. */
-const flagColor = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
-const paint = (code, s) => flagColor ? `${code}${s}${X}` : s;
+   Follows the color rule above. The flag is 8 lines and 44 columns; with a blank line, the 72-column tagline, and
+   another blank line, the opener prints 11 lines, then the "🚩 burgee" title line. */
+const paint = (code, s) => `${code}${s}${X}`;
 const pole = (s) => paint(D, s), red = (s) => paint(R, s), name = (s) => paint(B, s);
 const FLAG = [
   pole("  o"),
@@ -57,7 +59,7 @@ async function session(title, config, { only = () => true, answer = "allow_once"
   const cfg = parseConfig(config);
   let err = [];
   const flush = () => { const lines = err; err = []; return lines; };
-  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color: true, preset: cfg.preset });
+  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color, preset: cfg.preset });
   const approvalHandler = approvals?.(line);
   const done = runGate(editor.stream, agent.stream, {
     config: cfg, cwd: "/work/demo", realpath: (p) => p /* no symbolic links in a replay */, personAvailable: !approvalHandler, approvalHandler,
