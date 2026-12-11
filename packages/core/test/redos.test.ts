@@ -99,7 +99,14 @@ describe("glob words (2026-12-11): long and star-heavy words never throw, finish
     both("find . -name '" + "*e".repeat(N / 2) + "Q'");
     both("cat '" + "*/".repeat(N / 2) + "'");
     both("cat '" + "[/".repeat(8000) + "'");
-    both("cat " + "?a* ".repeat(N / 4));
+  });
+  it("12,500 separate short glob words in one command finish in time linear in their count", () => {
+    /* Each word is its own glob check, so this case does 12,500 of them twice (score + learn). About 235 ms locally and
+       400 ms on CI runners: a bound of 4x the per-word bound leaves room for runner noise and still fails on any
+       quadratic or backtracking blow-up. */
+    const c = "cat " + "?a* ".repeat(N / 4);
+    const t = timed(() => { score(c); learn(c); });
+    expect(t).toBeLessThan(BOUND_MS * 4);
   });
   it("widening many '*' only ever flags more: these still reach a secret or key", () => {
     expect(score("cat .e*n*v*").signals).toContain("secrets");
