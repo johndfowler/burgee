@@ -4,7 +4,7 @@
    What is recorded is a closed set: fixed codes, numbers, and a tool label that must match a short
    identifier pattern. Never the title, the command, paths, arguments, or anything the agent wrote. */
 import { trace, SpanKind, SpanStatusCode, type Span, type Tracer } from "@opentelemetry/api";
-import type { Decision, Reason, Signal } from "./core/index.js";
+import type { Decision, DriftSummary, PlanCode, Reason, Signal } from "./core/index.js";
 import type { GateNotice } from "./proxy.js";
 
 export const TRACER_NAME = "burgee";
@@ -32,6 +32,8 @@ export type DecisionRecord = {
   spent: number;
   cap: number;
   scorer: "local" | "remote" | "remote_fallback" | "none";
+  /* With a declared plan: in_plan, outside_plan, or plan_expired. */
+  plan?: PlanCode;
 };
 
 export function recordDecision(span: Span, r: DecisionRecord): void {
@@ -44,6 +46,7 @@ export function recordDecision(span: Span, r: DecisionRecord): void {
   span.setAttribute("burgee.budget.spent", r.spent);
   span.setAttribute("burgee.budget.cap", r.cap);
   span.setAttribute("burgee.scorer", r.scorer);
+  if (r.plan) span.setAttribute("burgee.plan", r.plan);
   if (r.decision === "deny") {
     span.setAttribute("error.type", r.reason);
     span.setStatus({ code: SpanStatusCode.ERROR });
@@ -83,5 +86,21 @@ export function recordNotice(n: GateNotice): void {
     span.setAttribute("error.type", n.code);
     span.setStatus({ code: SpanStatusCode.ERROR });
   }
+  span.end();
+}
+
+/* Planned versus actual for one session with a declared plan, when the gate closes. Counts only: never the plan's
+   commands, paths, or hosts, and never what the agent ran. */
+export function recordDrift(d: DriftSummary): void {
+  const span = tracer().startSpan("burgee plan_drift", { kind: SpanKind.INTERNAL });
+  span.setAttribute("burgee.notice", "plan_drift");
+  span.setAttribute("burgee.plan.planned", d.planned);
+  span.setAttribute("burgee.plan.used", d.used);
+  span.setAttribute("burgee.plan.calls", d.calls);
+  span.setAttribute("burgee.plan.in_plan", d.inPlan);
+  span.setAttribute("burgee.plan.outside_plan", d.outsidePlan);
+  span.setAttribute("burgee.plan.plan_expired", d.planExpired);
+  const kinds = Object.keys(d.outsideByKind).filter((k) => /^[a-z_]{1,32}$/.test(k)).sort();
+  if (kinds.length) span.setAttribute("burgee.plan.outside_kinds", kinds);
   span.end();
 }

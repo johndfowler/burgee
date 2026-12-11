@@ -1,0 +1,10 @@
+{
+  "typ": "burgee-plan+json",
+  "task": "Clean up the build folder",
+  "expires_at": "2026-12-11T18:00:00Z",
+  "actions": [
+    { "commands": ["ls", "rm -rf", "rm -r"], "paths": ["./build/**"] },
+    { "kinds": ["read", "search", "delete"], "paths": ["./build/**"] },
+    { "commands": ["npm run build", "npm test"] }
+  ]
+}

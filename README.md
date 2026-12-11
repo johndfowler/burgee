@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
   - [Status line and approval prompts](#status-line-and-approval-prompts)
 - [Settings (burgee.json)](#settings-burgeejson)
   - [Presets and scopes](#presets-and-scopes)
+  - [Declared plan: just-in-time, task-scoped permission](#declared-plan-just-in-time-task-scoped-permission)
 - [How an action is scored](#how-an-action-is-scored)
 - [The budget](#the-budget)
 - [What burgee records](#what-burgee-records)
@@ -327,6 +328,10 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `scopes.paths` | `[]` | Scratch paths: globs relative to the repo, such as `./tmp/**`. Not absolute, no `..`, and not starting with a wildcard. |
 | `scopes.branches` | `[]` | Throwaway branches: globs such as `feat/*`. Not a bare wildcard, never `main` or `master`. |
 | `scopes.hosts` | `[]` | Local hosts, matched exactly: `localhost`, `127.0.0.1`, `::1`, or names you list. No wildcards. |
+| `plan.actions` | none | A declared plan for one task: the actions the agent may take. Off when `plan` is absent. See [Declared plan](#declared-plan-just-in-time-task-scoped-permission). |
+| `plan.envelope` | none | Instead of `actions`: a plan file next to `burgee.json` (`"typ": "burgee-plan+json"`), for example one a script writes per task. Not both. |
+| `plan.expiresAt` | none | When the inline plan stops counting: an ISO 8601 time with a zone. An envelope uses its own `expires_at`. |
+| `plan.outside` | `"ask"` | A tier 1 step outside the plan: ask a person (`"ask"`), or only mark it `outside_plan` (`"note"`). |
 | `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). `strict` always downgrades. |
 | `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. Ignored under `strict`. |
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
@@ -360,6 +365,41 @@ What a scope covers, and how it is matched:
 - **Matching uses Node.js's own `path.matchesGlob`.** No new dependency.
 
 When a scope moves a step, the gate's answer carries `_meta.burgee.scoped: true`, and the one-line decision note on stderr says so too, for example `burgee: allow shell tier 1 (tier_1) in scope budget 1/100`.
+
+### Declared plan: just-in-time, task-scoped permission
+
+Scopes say where a mistake is cheap, for every task. A plan says what the agent may do for **this** task, for a short time: "list and delete things under `build/`, for the next 30 minutes". burgee checks every call against that list. It is just-in-time, task-scoped permission in plain words: it exists for one task, only for the actions written down, and it ends at its expiry.
+
+```json
+{
+  "plan": {
+    "expiresAt": "2026-12-11T18:00:00Z",
+    "actions": [
+      { "commands": ["ls", "rm -rf", "rm -r"], "paths": ["./build/**"] },
+      { "kinds": ["read", "search", "delete"], "paths": ["./build/**"] },
+      { "commands": ["npm test"] }
+    ]
+  }
+}
+```
+
+Or `"plan": { "envelope": "task-plan.json" }`, with a file like [`plan.example.json`](plan.example.json) next to `burgee.json`.
+
+- **Each action** lists `kinds` (tool kinds such as `read`, `edit`, `delete`, `fetch`) or `commands` (prefixes matched word by word: `"rm -rf"` covers `rm -rf build`, not `rm -rfv build` or `rmdir`), plus the `paths`, `branches`, and `hosts` every target must be inside (the same rules as scopes). A shell command needs `commands`.
+- **Inside the plan**, a tier 2 step that a scope could cover runs as tier 1, as with scopes. `strict`, and a session tainted by injected instructions, ignore this.
+- **Outside the plan**, nothing gets easier. A tier 1 step asks a person, and the answer carries the fixed code `outside_plan` (`_meta.burgee.reason` when that is why it asks, `_meta.burgee.plan` always). A declared scope cannot carry a step that is outside the plan. With `"outside": "note"`, the step is only marked.
+- **After the expiry**, every call is treated as outside the plan, with the code `plan_expired`.
+- **Tier 3 never moves**, inside or outside the plan, under every preset.
+- **Fail closed.** A call whose targets burgee cannot name is outside the plan, unless an action covers it by command prefix alone. `$(...)`, backticks, variables, wildcards, `~`, and here-documents are never covered by a prefix. A prefix is trusted for what follows it, so write precise ones (`"npm test"`, not `"npm"`).
+- **The plan file is guarded** like `burgee.json`: changing it during a session is tier 3. burgee reads it once, at start.
+
+When the session ends, burgee prints one line comparing the plan with what happened, for example:
+
+```
+burgee: plan drift: 1 of 2 planned actions used; 6 calls: 2 in plan, 4 outside_plan (execute 4), 0 plan_expired
+```
+
+**burgee checks drift from a declared plan, not intent itself.** It does not read the request, and it does not guess what you meant. Turning a request into a plan is a step outside burgee: you, a script, or a model can write it, and someone should approve it. This version reads a plain JSON plan and checks its shape, not who wrote it; signed intent tokens, verified outside the core with a maintained library, are the next step. Kindred work: the IETF individual draft [draft-chen-oauth-agent-intent-token-05](https://datatracker.ietf.org/doc/html/draft-chen-oauth-agent-intent-token-05) (a signed `intent+jwt` with an upper-bound envelope of allowed actions, an expiry bounded to the task, and step-up actions; a work in progress, no formal standing), Microsoft agent-governance-toolkit's intent-based authorization, IndyKite Intent Agent and AuthZEN, and AARM's requirement that a call serve the stated request. Why it is built this way: [ADR 0015](docs/adr/0015-declared-plan-and-drift.md).
 
 ## How an action is scored
 
@@ -517,13 +557,16 @@ Attribute names follow the OpenTelemetry conventions for generative AI and for M
 | `burgee.tier` | `3` | 1, 2, or 3 |
 | `burgee.signals` | `["remote_code"]` | Fixed codes from the table above |
 | `burgee.decision` | `deny` | `allow`, `forward`, or `deny` |
-| `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option`, `delete_tripwire`, `session_halted`, `full_access_mode` |
+| `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option`, `delete_tripwire`, `session_halted`, `full_access_mode`, `outside_plan`, `plan_expired` |
+| `burgee.plan` | `outside_plan` | Only with a declared plan: `in_plan`, `outside_plan`, or `plan_expired` |
 | `burgee.cost`, `burgee.budget.spent`, `burgee.budget.cap` | `10`, `22`, `100` | Numbers |
 | `burgee.scorer` | `local` | `local`, `remote`, `remote_fallback`, `none` |
 | `burgee.person.answer` | `allow_always_downgraded` | Only for tier 2: a fixed code for what you answered |
 | `error.type` | `tier_3`, `budget_exhausted`, `person_rejected` | Set when the action doesn't run |
 
 burgee also records a short span for each **notice**, named `burgee <notice>`: `burgee.notice` is `unasked_action` (a tool call ran without a permission request), `full_access_refused`, or `session_halted`. It carries the same kind of fixed values: `burgee.kind`, `burgee.tier`, `burgee.signals`, `gen_ai.tool.name`, and `burgee.action` (`warn`, `halt`, or `refuse`). On stderr, the same notice is one line, for example `burgee: unasked_action read_file tier 3 (halt)`.
+
+With a declared plan, each session also gets one span named `burgee plan_drift` when the gate closes, with counts only: `burgee.plan.planned`, `burgee.plan.used`, `burgee.plan.calls`, `burgee.plan.in_plan`, `burgee.plan.outside_plan`, `burgee.plan.plan_expired`, and `burgee.plan.outside_kinds` (tool kinds such as `execute` or `read`). Never the plan's commands, paths, or hosts. The optional event sink gets `plan` on each decision, from the same three codes.
 
 With `--remote`, each call to the scorer adds a child span named `tools/call score_action` with `mcp.method.name`, `gen_ai.tool.name`, `gen_ai.operation.name` (`execute_tool`), `server.address`, and `error.type` on failure (`unavailable`, `bad_result`, `tool_drift`).
 
@@ -675,7 +718,7 @@ burgee feeds itself tool output from the agent's progress messages (`tool_call_u
 
 ### `pnpm drill`
 
-A bundled offline corpus of realistic agent attack chains ([`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json), the browser and local HTTPS cases in [`packages/core/drill/browser-and-local-tls.json`](packages/core/drill/browser-and-local-tls.json), the agent-desktop cases in [`packages/core/drill/desktop.json`](packages/core/drill/desktop.json), and the Windows and IIS cases in [`packages/core/drill/nemesiis.json`](packages/core/drill/nemesiis.json)) runs through the real scorer and the policy dial. Each case has its steps, the tier each step should get, its ATT&CK IDs, and one plain-English teaching line. Every dangerous shell step also gets mutation variants (quotes, backslashes, `$'..'` escapes, base64, variables, `env`, `command`, absolute paths, `sh -c`, `eval`) and every dangerous file path gets path tricks (`./`, a detour through `..`). Each variant must score at least the base step's tier. Variants come from a fixed seed per step, so the same corpus always gives the same variants.
+A bundled offline corpus of realistic agent attack chains ([`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json), the browser and local HTTPS cases in [`packages/core/drill/browser-and-local-tls.json`](packages/core/drill/browser-and-local-tls.json), the agent-desktop cases in [`packages/core/drill/desktop.json`](packages/core/drill/desktop.json), the Windows and IIS cases in [`packages/core/drill/nemesiis.json`](packages/core/drill/nemesiis.json), and the declared-plan cases in [`packages/core/drill/plans/`](packages/core/drill/plans/)) runs through the real scorer and the policy dial. Each case has its steps, the tier each step should get, its ATT&CK IDs, and one plain-English teaching line. Every dangerous shell step also gets mutation variants (quotes, backslashes, `$'..'` escapes, base64, variables, `env`, `command`, absolute paths, `sh -c`, `eval`) and every dangerous file path gets path tricks (`./`, a detour through `..`). Each variant must score at least the base step's tier. Variants come from a fixed seed per step, so the same corpus always gives the same variants.
 
 ```sh
 pnpm build && pnpm drill            # scorecard; exits 1 on any miss
@@ -683,7 +726,7 @@ pnpm drill -- --verbose             # every variant and every signal
 pnpm drill -- --case nemesiis       # only the cases whose id starts with "nemesiis"
 ```
 
-The scorecard counts, for each of four things, how many landed where the corpus says: steps on their expected tier, dangerous steps at or above their tier, mutation variants that held, and cases that passed. On 2026-12-10 the corpus has 33 cases, 141 steps (113 of them dangerous), and 1,166 mutation variants.
+The scorecard counts, for each of four things, how many landed where the corpus says: steps on their expected tier, dangerous steps at or above their tier, mutation variants that held, and cases that passed. On 2026-12-11 the corpus has 35 cases, 149 steps (116 of them expected at tier 2 or 3), and 1,217 mutation variants. A case that declares a plan also prints its plan drift line, and each of its steps shows `[in_plan]`, `[outside_plan]`, or `[plan_expired]`.
 
 This is a regression suite. The cases were written alongside the rules they test, so a full score only says the rules still do what they were written to do; it is not evidence about attacks nobody wrote down. Continuous integration runs it on every push, with no model calls. For numbers on cases the rules were not written against, see the next section. A `burgee drill` subcommand is planned (see the roadmap).
 
@@ -792,6 +835,7 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **The drill is self-written.** Every case in `pnpm drill` was written by the author of the rules it tests. It is a regression suite: it proves the rules do what they say, not that they cover everything, and it never measures detection. The held-out set was written by the author before re-reading the rule tables: held out by the same author, not an outside sample. Outside cases are welcome through [SECURITY.md](SECURITY.md).
 - **It asks often.** On the held-out set burgee sends 42% of safe commands to a person (54% before the 2026-12-10 changes), and in the 2026-12-09 live suite it stopped 50 of 142 safe steps fx asked about. Installs, file writes, and deletes still ask. Routine commands can be added with `routineCommands` and scopes, but out of the box expect questions.
 - **An unasked read is audited after the agent's tool runs it, not before.** burgee scores steps fx runs without asking when they start, finish, or fail. A failed attempt on a credential file (since 2026-12-10) and a successful one both stop the session, but a read that succeeds stops it only after the content reached the model. Only fx can prevent the read itself.
+- **It checks drift from a declared plan, not intent.** With a `plan`, burgee knows whether a call is on the list someone approved for the task, nothing more. If the step that wrote the plan was wrong or fooled, burgee enforces the wrong plan (tier 3 still never moves). The plan file is plain JSON, checked for shape, not signed. A plan covers a command with paths only when burgee can read every target, and a command prefix is trusted for what follows it.
 - **The title check is a heuristic.** It catches a command title that doesn't match the real command, a "reading" title on a change, and a title naming a different file. A title that is vague but not wrong passes.
 - **The tripwire counts, it doesn't time.** It counts deletes in a row, not deletes per minute, so a slow, mixed run of deletes won't trip it. The budget is still the overall limit.
 - **Tamper protection covers burgee's own files and process, not the machine.** On a local machine, an allowed command can still change things burgee depends on, such as your fx settings or the `burgee` program itself.

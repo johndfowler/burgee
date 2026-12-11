@@ -12,7 +12,7 @@ The assets, in order of how bad losing them is:
 2. **Things other people depend on.** Shared branches, published packages, production deploys, CI workflows, lock files.
 3. **The undo.** `.git`, backups, snapshots. Destroying the undo turns a small mistake into a permanent one.
 4. **The developer's machine.** Shell start-up files, cron, launch agents, git hooks: places that make code run later, unseen.
-5. **burgee itself.** Its settings file, trace file, and process. An agent that can turn the gate off does not have a gate.
+5. **burgee itself.** Its settings file, trace file, plan envelope (when one is declared), and process. An agent that can turn the gate off, or widen its own plan, does not have a gate.
 
 ## Who the attacker is
 
@@ -33,6 +33,7 @@ burgee also covers the **honest but overeager agent**: no attacker at all, just 
 - A way to make burgee answer "allow" when it should ask or refuse: a malformed request, an odd option list, a race, a lost budget.
 - A way for the optional remote scorer, or anything between burgee and it, to lower a tier.
 - Anything private (a command, a path, an argument, a key) in burgee's spans or logs.
+- With a declared plan: a call outside the plan that runs as tier 1 without `outside: "note"`, a call inside the plan that drops a tier a scope could not drop, anything that moves tier 3, or an expired plan that still lowers a tier.
 
 ## What is out of scope, and why
 
@@ -42,6 +43,8 @@ burgee also covers the **honest but overeager agent**: no attacker at all, just 
 - **Full-access mode set where burgee cannot see it.** burgee refuses the start-up flags and mode names it knows. A mode set in the agent's own settings under a name burgee does not know, and never reported over the protocol, skips the gate. Start fx with `--ask`.
 - **What an allowed program does after it starts.** burgee approves `npm test`, not every line of the test suite, unless the agent wrote those lines in this session.
 - **Values that only exist at run time.** A variable set by another program, the output of a command, a file burgee never saw. burgee marks these uncertain and a person decides; it cannot know the answer.
+- **Intent itself, and the step that writes the plan.** burgee checks drift from a declared plan: whether each call is inside a list of allowed actions someone approved for the task. It does not read the request, does not know what the person meant, and does not judge whether the plan is the right one. Turning a request into a plan is a translation step outside burgee (a person, a script, or a model). If that step is fooled, for example by text planted in the request, the plan is wrong and burgee enforces the wrong plan. Review a plan before it is used; tier 3 stays tier 3 whatever the plan says.
+- **Who wrote the plan.** This version reads a plain JSON envelope and checks its shape, not its author. Anyone who can write the file before burgee starts can widen the plan. During a session the file is guarded like `burgee.json` (changing it is tier 3), and burgee reads it once, at start. Signed tokens, verified outside the core with a maintained library, are the next step.
 - **A person saying yes to something bad.** Tier 2 exists to put a person in the loop. burgee shows the real command, not the agent's summary, but it cannot make the person read it.
 
 ## Known open gaps
@@ -58,6 +61,7 @@ These are written down on purpose. Each one is a place a careful attacker would 
 - **portless first runs without sudo.** `portless trust` and a `sudo portless` start are tier 3. A plain `portless run …` is tier 2, though portless may ask for `sudo` itself to install its certificate authority on a first run; burgee cannot tell a first run from a later one.
 - **Secret formats burgee does not know.** The output scan knows a short list of published token shapes. A secret in another format passes it.
 - **A change request whose method burgee cannot read.** An HTTP DELETE, and a POST, PUT, PATCH, or other method that is not a read sent off this computer, ask a person (`remote_change`; DELETE, PUT, PATCH since 2026-12-09, POST, rarer methods, and `gh api` writes since 2026-12-10). The method is read from the command line and common code calls. A method set in a curl config file (`-K`), an alias, a variable inside code, or a GET to an endpoint that changes state anyway scores like any request (tier 1). A POST to this computer runs (tier 1), as a local dev server is the common case; a local service that fronts real data is a person's call to declare otherwise. Other `gh` subcommands and cloud command-line tools are unrecognized (tier 2) but not counted as network for the secret taint.
+- **Plans cover only what burgee can name.** A plan action with paths covers a command only when burgee can read every target (the same reader as scopes: `ls`, `rm`, `cp`, `mv`, `cat`, `git push`, `curl`, and a few others). Anything else is outside the plan unless an action covers it by command prefix alone, and a prefix is trusted for everything after it: `"npm"` puts `npm publish` inside the plan. It still asks a person, because publishing is not something a scope or a plan can lower, but it is no longer marked `outside_plan`. Write precise prefixes (`"npm test"`). Wildcards, `~`, variables, and `$(...)` are never covered by a prefix.
 - **Very long commands.** Scoring stops after a fixed amount of work (5,000 command pieces). Past that the action is uncertain and asks a person; it is tier 2, not tier 3.
 - **Patterns, not meaning.** The injection tripwire catches common phrasings and hiding tricks. Reworded instructions, another language, or text in an image pass it. It only ever makes burgee stricter.
 - **The drill is self-written.** Every case in `pnpm drill` was written by the author, alongside the rules. It is a regression suite: it measures regressions, not detection. The held-out set (`pnpm heldout`) was written by the author before re-reading the rule tables: held out by the same author, not an outside sample. Outside cases are welcome (see [SECURITY.md](../SECURITY.md)).

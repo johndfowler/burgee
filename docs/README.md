@@ -4,7 +4,7 @@ Start with the [main README](../README.md): what burgee is, the proof, the limit
 
 ## Guides
 
-- [Design](design.md): the four choices that shape burgee (fixed rules over model judgment, tighten only, a gate and not a sandbox, labels-only records), why, and how burgee compares with sandboxes, policy engines, model reviewers, and fx's own permissions.
+- [Design](design.md): the five choices that shape burgee (fixed rules over model judgment, tighten only, a gate and not a sandbox, labels-only records, drift from a declared plan instead of guessed intent), why, and how burgee compares with sandboxes, policy engines, model reviewers, and fx's own permissions.
 - [Threat model](threat-model.md): what burgee protects, the attacker it assumes, what is in and out of scope, the known open gaps, and the MITRE ATT&CK mapping.
 - [Local development](local-development.md): build, run, and test each package and example on your own machine.
 - [COVERAGE.md](../COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
@@ -34,3 +34,4 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0012](adr/0012-honest-suite-fixes.md) | Fixing what the held-out check and live suite found, by class: failed unasked attempts, credential stores, environment dumps, and read-only tools. |
 | [0013](adr/0013-windows-and-iis-rules.md) | Windows command shell, PowerShell, and IIS rules for a NemesIIS (CVE-2026-142748) regression check, tighten-only. |
 | [0014](adr/0014-read-only-iis-checks.md) | Read-only appcmd listing, appcmd add backup, and a file version read run unasked: a deliberate loosening with pinned look-alikes. |
+| [0015](adr/0015-declared-plan-and-drift.md) | A declared plan (just-in-time, task-scoped permission): check drift from it by set membership, never guess intent; tier 3 never moves. |

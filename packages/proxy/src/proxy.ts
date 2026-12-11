@@ -11,15 +11,18 @@
      - full-access refusal: a session that starts in, or switches to, a mode that skips permission questions is stopped
      - unasked-action audit: a tool call that runs without a permission request is scored after the fact; risky ones are
        reported, and the riskiest stop the session
-     - a delete tripwire: too many deletes in a row and further deletes are refused */
+     - a delete tripwire: too many deletes in a row and further deletes are refused
+   A declared plan (optional) adds (just-in-time, task-scoped permission): each call is checked against a short list of
+   allowed actions for the task; a call outside it asks a person, and a drift summary is kept per session. */
 import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { decide, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
-import { budgetOf, effectiveOf, policyOf, type GateConfig } from "./config.js";
+import { decide, driftSummary, emptyDrift, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { budgetOf, effectiveOf, planOf, policyOf, type GateConfig } from "./config.js";
+import { planStep } from "./plan.js";
 import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
-import { recordDecision, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
+import { recordDecision, recordDrift, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, type PersonAnswerCode } from "./status.js";
@@ -50,6 +53,8 @@ export type GateEvent = {
   cap: number;
   /* True when a declared scope moved this step from tier 2 to tier 1. */
   scoped?: boolean;
+  /* With a declared plan: whether this call was inside it (in_plan), outside it (outside_plan), or the plan had expired. */
+  plan?: PlanCode;
 };
 
 /* Something the gate noticed outside a permission request. Fixed codes only. */
@@ -107,6 +112,10 @@ export type GateOptions = {
   protectedPaths?: readonly string[];
   /* How scratch paths are checked for symbolic links. Defaults to the real file system. */
   realpath?: Realpath;
+  /* The clock for the plan's expiry, in milliseconds since 1970. Defaults to Date.now. Read once per decision. */
+  now?: () => number;
+  /* Called once per session that had a declared plan, when the gate closes: planned versus actual, counts only. */
+  onDrift?: (d: DriftSummary & { sessionId: string }) => void;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
@@ -122,6 +131,8 @@ type SessionState = {
   halted?: Reason;
   /* Mode ids and config values that turn permission questions off, as the agent described them. */
   fullAccessIds: Set<string>;
+  /* Planned versus actual, when a plan is declared. */
+  drift: DriftState;
 };
 const MAX_SEEN = 2000;
 
@@ -135,6 +146,7 @@ type DecisionMeta = {
   reason: Reason;
   cost: number;
   scorer: "local" | "remote" | "remote_fallback" | "none";
+  plan?: PlanCode;
 };
 type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
 const key = (id: unknown) => JSON.stringify(id);
@@ -191,10 +203,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const scopesDeclared = cfg.scopes.paths.length + cfg.scopes.branches.length + cfg.scopes.hosts.length > 0;
   const dial = (tier: 1 | 2 | 3, facts: ToolCallFacts, signals: readonly Signal[], cwd: string | undefined) =>
     applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath });
+  const plan = planOf(cfg);
+  const now = opts.now ?? (() => Date.now());
 
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
-    if (!s) { s = { budget: newBudget(), memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set() }; sessions.set(id, s); }
+    if (!s) { s = { budget: newBudget(), memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift() }; sessions.set(id, s); }
     return s;
   };
   const stateOf = (s: string) => sessionOf(s).budget;
@@ -217,6 +231,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       spent,
       cap: budget.cap,
       scorer: meta.scorer,
+      ...(meta.plan ? { plan: meta.plan } : {}),
       ...(personAnswer ? { personAnswer } : {}),
       timestamp: new Date().toISOString(),
     });
@@ -296,7 +311,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if ((status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
       st.audited.add(id);
       const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
-      const tier = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
+      const scoped = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
+      const planned = planStep(scoped, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted: isTainted(st.memory) });
+      if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
+      const tier = planned.tier;
       if (tier >= 2) {
         const stop = haltAt !== null && tier >= haltAt;
         notice({ sessionId, code: "unasked_action", tool: toolLabel(facts), kind: mapped.kind, tier, signals: mapped.signals, action: stop ? "halt" : "warn" });
@@ -354,12 +372,19 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     /* The dial runs last, on the final tier: it can only move a tier 2 step whose every target is in a declared scope. */
     /* While the session is tainted by instructions aimed at the agent, scopes are off, as under strict. */
     const tainted = isTainted(st.memory);
-    const dialed = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
-    const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}) };
+    const scopedStep = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
+    /* Then the declared plan: inside it a tier 2 step may drop to tier 1; outside it a tier 1 step (even one a scope
+       lowered) goes back to a person. Tier 3 never moves. */
+    const planned = planStep(scopedStep.tier, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted });
+    if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
+    const dialed = { tier: planned.tier, scoped: scopedStep.scoped && !planned.raised };
+    const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}), ...(planned.code ? { plan: planned.code } : {}) };
     tier = dialed.tier;
     const state = stateOf(p.sessionId);
     const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
     let { decision, reason, cost } = st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
+    /* A step that asks a person only because it is outside (or past) the plan says so. */
+    if (decision === "forward" && planned.raised && planned.code && planned.code !== "in_plan") reason = planned.code;
     const options = p.options as PermissionOption[];
     let chosen: PermissionOption | undefined;
     if (decision === "allow") {
@@ -367,9 +392,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       if (!chosen) { decision = "deny"; reason = "no_option"; }
     }
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
-    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer };
-    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer });
-    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}) });
+    const planCode = planned.code;
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, ...(planCode ? { plan: planCode } : {}) };
+    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}) });
+    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}) });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
     if (decision === "allow") {
@@ -392,7 +418,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cost,
             spent,
             cap: budget.cap,
-            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared }),
+            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}) }),
           });
         } catch {
           outcome = "reject";
@@ -440,7 +466,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
-        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined }), tier, reason) : msg as AnyMessage);
+        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}) }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();
@@ -581,6 +607,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     recordPersonAnswer(p.span, "cancelled", spent);
     p.span.end();
     emitDecision(p.meta, spent, "cancelled");
+  }
+  /* Planned versus actual, once per session that had a plan. Counts and fixed codes only. */
+  if (plan) for (const [sessionId, st] of sessions) {
+    const d = driftSummary(plan, st.drift);
+    recordDrift(d);
+    opts.onDrift?.({ ...d, sessionId });
   }
   sessions.clear();
   forwarded.clear();

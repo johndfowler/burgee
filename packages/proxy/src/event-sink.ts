@@ -19,6 +19,7 @@ export const ExportedDecisionSchema = z.strictObject({
   spent: z.number().int().min(0),
   cap: z.number().int().min(0),
   scorer: z.enum(["local", "remote", "remote_fallback", "none"]),
+  plan: z.enum(["in_plan", "outside_plan", "plan_expired"]).optional(),
   personAnswer: z.enum(["allow_once", "allow_always", "allow_always_downgraded", "reject", "cancelled", "error"]).optional(),
   timestamp: z.string().datetime(),
 });
