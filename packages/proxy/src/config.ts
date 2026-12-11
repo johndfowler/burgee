@@ -120,6 +120,13 @@ export const ConfigSchema = z.strictObject({
     scope: z.string().regex(/^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/).max(1000).optional(),
     timeoutMs: z.number().int().min(100).max(30_000).default(5000),
   }).optional(),
+  /* The decision ledger: a signed, hash-chained JSON Lines track record of every decision (see ledger.ts). Paths are
+     relative to the working directory. keyFile defaults to <path>.key (created with mode 0600 on first use). false turns
+     it off, even when --trace-file would otherwise turn it on. Absent: off, unless --ledger or --trace-file is given. */
+  ledger: z.union([z.literal(false), z.strictObject({
+    path: z.string().min(1).max(4096),
+    keyFile: z.string().min(1).max(4096).optional(),
+  })]).optional(),
   /* Optional non-blocking decision/notice sink (for example the viewer's POST /api/decisions). Closed-set attributes only. */
   events: z.strictObject({
     url: httpsOrLoopback,
@@ -215,4 +222,13 @@ export function skipsPermissions(args: readonly string[]): string | undefined {
     }
   }
   return undefined;
+}
+
+/* Where the ledger goes, or undefined when it is off. Order: --ledger, then burgee.json "ledger", then on by default
+   beside a --trace-file (spans.jsonl -> spans.ledger.jsonl). "ledger": false always wins. */
+export function ledgerPathsOf(c: GateConfig, flags: { ledger?: string; traceFile?: string }): { path: string; keyFile: string } | undefined {
+  if (c.ledger === false) return undefined;
+  const path = flags.ledger ?? c.ledger?.path ?? (flags.traceFile ? flags.traceFile.replace(/(\.jsonl|\.json)?$/, ".ledger.jsonl") : undefined);
+  if (!path) return undefined;
+  return { path, keyFile: c.ledger?.keyFile ?? path + ".key" };
 }

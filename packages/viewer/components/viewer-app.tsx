@@ -6,6 +6,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Streamdown } from "streamdown";
 import type { StoredDecisionEntry } from "@/lib/decision-log";
+import { attackLabels } from "@/lib/attack-labels";
 import type { ViewerSpanRecord } from "@/lib/sample-spans";
 import { DEFAULT_TOKEN_PASS_MODEL, TOKEN_PASS_MODELS } from "@/lib/token-pass-models";
 
@@ -173,6 +174,7 @@ export function ViewerApp({ policy, recordedSpans, initialLiveEvents }: ViewerPr
                   <th>Tier</th>
                   <th>Decision</th>
                   <th>Signals</th>
+                  <th>ATT&amp;CK</th>
                   <th>Budget</th>
                   <th>Explain</th>
                 </tr>
@@ -184,6 +186,7 @@ export function ViewerApp({ policy, recordedSpans, initialLiveEvents }: ViewerPr
                     <td>Tier {s.tier ?? "-"}</td>
                     <td>{s.decision} ({s.reason})</td>
                     <td className="burgee-mono">{(s.signals ?? []).join(", ") || "none"}</td>
+                    <td>{attackLabels(s.signals ?? []).map((t) => `${t.id} ${t.name}`).join(", ") || "none"}</td>
                     <td>{s.spent}/{s.cap}</td>
                     <td>
                       <Button

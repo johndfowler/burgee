@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /* burgee CLI. Your editor launches burgee instead of the agent; burgee launches the agent.
-     burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] -- fx acp --ask
+     burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
+     burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub]
    stdout carries protocol messages only. burgee's one-line notes go to stderr. */
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
+import { ledgerPathsOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
+import { formatVerify, openLedger, verifyLedger } from "./ledger.js";
 import { wagClient } from "./wag.js";
 import { runGate } from "./proxy.js";
 import { formatDrift } from "./core/index.js";
@@ -14,7 +16,7 @@ import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
 import { VERSION } from "./telemetry.js";
 import { agentEnv, httpEventSink, remoteApprovalHandler } from "./event-sink.js";
-import { quietFromEnv, statusLineFor } from "./status.js";
+import { formatDecision, lightBackground, noColor, quietFromEnv, statusLineFor } from "./status.js";
 
 const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
 
@@ -31,6 +33,10 @@ Options:
                          It can raise a tier, never lower it. Sends only eight numbers and yes/no answers.
   --no-person            Nobody can answer prompts (for example in CI). Tier 2 is refused.
   --trace-file <file>    Write one OpenTelemetry span per decision to a local JSON Lines file
+                         (also turns the decision ledger on beside it: spans.jsonl -> spans.ledger.jsonl)
+  --ledger <file>        Keep a signed, hash-chained decision ledger (JSON Lines). Key: <file>.key (mode 0600)
+  --verify-ledger <file> Check a ledger by replaying its chain, then exit: 0 when intact, 1 at the first broken record
+  --ledger-key <file>    With --verify-ledger: the public key to pin (<ledger>.key.pub)
   --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
   --events-url <url>     Ship closed-set decision and notice events off the hot path
   --quiet                No status line and no decision notes on stderr
@@ -41,9 +47,13 @@ Options:
 Declared plan (optional, in burgee.json "plan"): a short list of allowed actions for one task, with an
 optional expiry. A call outside it asks a person; a drift summary is printed when the session ends.
 
-Status line (stderr only; stdout carries the protocol):
+Decision notes and status line (stderr only; stdout carries the protocol):
+  burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 2/100
+                    ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter
+                    why     Downloads code and runs it.
   🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
-  Redrawn in place on a terminal, one plain line per change otherwise. NO_COLOR turns colors off.
+  Redrawn in place on a terminal, one plain line per change otherwise. Basic ANSI colors only, chosen for light
+  and dark themes; the words carry the meaning without them. NO_COLOR turns them off.
 `;
 
 const argv = process.argv.slice(2);
@@ -55,12 +65,22 @@ const { values } = parseArgs({
   options: {
     config: { type: "string" }, remote: { type: "boolean" }, "no-person": { type: "boolean" },
     "trace-file": { type: "string" }, "approval-url": { type: "string" }, "events-url": { type: "string" },
+    ledger: { type: "string" }, "verify-ledger": { type: "string" }, "ledger-key": { type: "string" },
     quiet: { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
   strict: true,
 });
 if (values.help) { process.stdout.write(HELP); process.exit(0); }
 if (values.version) { process.stdout.write(VERSION + "\n"); process.exit(0); }
+if (values["verify-ledger"]) {
+  const { readFileSync } = await import("node:fs");
+  const file = values["verify-ledger"];
+  try {
+    const r = verifyLedger(readFileSync(file, "utf8"), values["ledger-key"] ? { publicKeyPem: readFileSync(values["ledger-key"], "utf8") } : {});
+    process.stdout.write(formatVerify(file, r) + "\n");
+    process.exit(r.ok ? 0 : 1);
+  } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
+}
 if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
 
 const { existsSync } = await import("node:fs");
@@ -85,12 +105,19 @@ if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)
   process.stderr.write("burgee: note: fx without --ask runs in its default mode and may not ask burgee about every action. Use fx acp --ask.\n");
 const { resolve } = await import("node:path");
 /* burgee's own files: its settings, its trace file, and the plan envelope the settings name, and a WAG grant file. Any change to them is tier 3. */
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const ledgerPaths = ledgerPathsOf(config, { ...(values.ledger ? { ledger: values.ledger } : {}), ...(values["trace-file"] ? { traceFile: values["trace-file"] } : {}) });
+let ledger;
+try {
+  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION }) : undefined;
+} catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message}\n`); process.exit(2); }
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile, ledgerPaths?.path, ledgerPaths?.keyFile, ledgerPaths ? ledgerPaths.keyFile + ".pub" : undefined].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
+const color = Boolean(process.stderr.isTTY) && !noColor(process.env);
+const light = lightBackground(process.env);
 const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset });
 /* Optional WAG: a short-lived access token replaces BURGEE_AGENT_TOKEN for the approval and event URLs. */
 const wag = config.wag
@@ -133,16 +160,18 @@ await runGate(client, agent, {
   cwd: process.cwd(),
   protectedPaths,
   ...(wag ? { agent: () => wag.agent() } : {}),
+  ...(ledger ? { ledger, onLedgerError: (e: Error) => process.stderr.write(`burgee: the decision ledger stopped: ${e.message}\n`) } : {}),
   onNotice: status ? (n) =>
     status.note(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
   onDecision: status ? (e) => {
-    status.note(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason})${e.scoped ? " in scope" : ""} budget ${e.spent}/${e.cap}`);
+    status.note(formatDecision(e, color, { light }));
     status.decision(e.decision);
   } : undefined,
   onAnswer: status ? (a) => status.answer(a.answer) : undefined,
   onDrift: status ? (d) => status.note(`burgee: ${formatDrift(d)}`) : undefined,
 });
 status?.end();
+if (ledger && !quiet) { const h = ledger.head(); process.stderr.write(`burgee: ledger ${ledgerPaths!.path}: ${h.seq + 1} records, head ${h.hash}\n`); }
 await Promise.allSettled(pendingSinks);
 await remote?.close();
 await provider?.shutdown();

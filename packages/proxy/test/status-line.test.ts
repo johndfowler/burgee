@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { exporter, fixture, pipe } from "./helpers.js";
 import { runGate, type ApprovalPrompt, type GateAnswer } from "../src/proxy.js";
 import { parseConfig } from "../src/config.js";
-import { approvalText, createStatusLine, formatStatus, noColor, quietFromEnv, statusLineFor, BRAND } from "../src/status.js";
+import { approvalText, attackLine, createStatusLine, formatDecision, lightBackground, formatStatus, noColor, quietFromEnv, statusLineFor, whyText, BRAND } from "../src/status.js";
 
 beforeEach(() => exporter.reset());
 
@@ -279,9 +279,9 @@ describe("the burgee command line tool", () => {
 
 /* Exact bytes of burgee's line, colors and all, so a doubled space, a missing separator, or a cut emoji fails here. */
 describe("status line golden output", () => {
-  it("colored: bold flag and name, dim separators, yellow waiting, red blocked, single spaces around each ·", () => {
+  it("colored: bold flag and name, dim separators, magenta waiting (never yellow: unreadable on light themes), red blocked, single spaces around each ·", () => {
     expect(formatStatus("standard", { ran: 3, waiting: 1, blocked: 2 }, true)).toBe(
-      "\x1b[1m🚩 burgee\x1b[0m\x1b[2m · \x1b[0mstandard\x1b[2m · \x1b[0m3 ran\x1b[2m · \x1b[0m\x1b[33m1 waiting\x1b[0m\x1b[2m · \x1b[0m\x1b[31m2 blocked\x1b[0m",
+      "\x1b[1m🚩 burgee\x1b[0m\x1b[2m · \x1b[0mstandard\x1b[2m · \x1b[0m3 ran\x1b[2m · \x1b[0m\x1b[35m1 waiting\x1b[0m\x1b[2m · \x1b[0m\x1b[31m2 blocked\x1b[0m",
     );
     expect(formatStatus("strict", { ran: 1234, waiting: 0, blocked: 0 })).toBe("🚩 burgee · strict · 1234 ran · 0 waiting · 0 blocked");
     expect(formatStatus("standard", { ran: 0, waiting: 0, blocked: 0 })).not.toMatch(/ {2}|· ·|^ | $/);
@@ -308,5 +308,64 @@ describe("status line golden output", () => {
     expect(quoted).toBe(title + "🚩".repeat(159 - [...title].length) + "…");
     expect(t).toBe(`🚩 burgee asks you: run a shell command ("${quoted}"). This is tier 3 of 3 (never allowed).`);
     expect(quoted).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+});
+
+/* The decision note: verb column, ATT&CK line, why line. Exact bytes, plain and colored. */
+describe("decision note", () => {
+  const refused = { tool: "shell", kind: "execute", tier: 3 as const, decision: "deny" as const, reason: "tier_3" as const, spent: 2, cap: 100, signals: ["remote_code", "network"] as const, attack: ["T1059", "T1105"] };
+  it("plain: fixed-width verb column, ATT&CK as a chain for download-then-run, a short why, and the old codes at the end", () => {
+    expect(formatDecision({ ...refused, signals: [...refused.signals] })).toBe([
+      "burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 2/100",
+      "                  ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter",
+      "                  why     Downloads code and runs it.",
+    ].join("\n"));
+  });
+  it("RUNS is one line; ASKS YOU leaves out the ATT&CK line when no technique is mapped", () => {
+    expect(formatDecision({ tool: "write_file", kind: "edit", tier: 1, decision: "allow", reason: "tier_1", spent: 1, cap: 100, signals: ["workspace_edit"], attack: [] }))
+      .toBe("burgee: RUNS      tier 1  create or edit a file         allow · tier_1 · budget 1/100");
+    expect(formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "forward", reason: "tier_2", spent: 12, cap: 100, signals: ["delete_in_workspace"], attack: [], scoped: false }).split("\n"))
+      .toEqual(["burgee: ASKS YOU  tier 2  run a shell command           forward · tier_2 · budget 12/100", "                  why     Deletes inside the workspace."]);
+  });
+  it("a reason other than the tier explains itself, and scope and plan codes stay in the trailing fields", () => {
+    const n = formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "deny", reason: "budget_exhausted", spent: 12, cap: 12, signals: ["history_rewrite"], attack: ["T1565.001"] });
+    expect(n.split("\n")[2]).toBe("                  why     This session's blast-radius budget is spent.");
+    expect(formatDecision({ tool: "shell", kind: "execute", tier: 1, decision: "allow", reason: "tier_1", spent: 1, cap: 100, scoped: true, plan: "in_plan" })).toContain("allow · tier_1 · in scope · in_plan · budget 1/100");
+  });
+  it("wraps a long ATT&CK list under its label, after a comma", () => {
+    const n = formatDecision({ tool: "shell", kind: "execute", tier: 3, decision: "deny", reason: "tier_3", spent: 0, cap: 100, signals: ["delete_outside_workspace", "secrets"], attack: ["T1485", "T1561.001", "T1070.004", "T1552.001", "T1552.002"] }).split("\n");
+    expect(n[1]).toBe("                  ATT&CK  T1485 Data Destruction, T1561.001 Disk Content Wipe,");
+    expect(n[2]!.startsWith(" ".repeat(26) + "T1070.004")).toBe(true);
+    for (const l of n.slice(1, -1)) expect(l.length).toBeLessThanOrEqual(100);
+  });
+  it("colored: bold green, magenta, or red verb; cyan technique IDs with names in normal weight; dim trailing codes; no yellow, no 256-color, no background", () => {
+    const c = formatDecision({ ...refused, signals: [...refused.signals] }, true);
+    expect(c).toContain("\x1b[1m\x1b[31mREFUSED\x1b[0m");
+    expect(c).toContain("\x1b[36mT1105\x1b[0m Ingress Tool Transfer");
+    expect(c).toContain("\x1b[2mdeny · tier_3 · budget 2/100\x1b[0m");
+    expect(formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "forward", reason: "tier_2", spent: 0, cap: 1 }, true)).toContain("\x1b[1m\x1b[35mASKS YOU\x1b[0m");
+    expect(formatDecision({ tool: "shell", kind: "execute", tier: 1, decision: "allow", reason: "tier_1", spent: 0, cap: 1 }, true)).toContain("\x1b[1m\x1b[32mRUNS\x1b[0m");
+    const codes = [...c.matchAll(/\x1b\[([0-9;]*)m/g)].map((m) => m[1]);
+    for (const code of codes) expect(["0", "1", "2", "31", "32", "35", "36"]).toContain(code);
+    /* Without color the same words and columns remain. */
+    expect(c.replace(/\x1b\[[0-9;]*m/g, "")).toBe(formatDecision({ ...refused, signals: [...refused.signals] }));
+  });
+  it("never contains the command, a path, or the title (it is built from fixed codes)", () => {
+    const n = formatDecision({ ...refused, tool: "shell", signals: [...refused.signals] });
+    for (const w of ["curl", "install.sh", "| sh", "/"]) expect(n.replace("deny · tier_3 · budget 2/100", "")).not.toContain(w);
+  });
+  it("COLORFGBG is optional: a light background (7 or 15) switches the technique accent from cyan to blue, nothing else", () => {
+    expect(lightBackground({})).toBe(false);
+    expect(lightBackground({ COLORFGBG: "0;15" })).toBe(true);
+    expect(lightBackground({ COLORFGBG: "0;default;7" })).toBe(true);
+    expect(lightBackground({ COLORFGBG: "15;0" })).toBe(false);
+    const light = formatDecision({ ...refused, signals: [...refused.signals] }, true, { light: true });
+    expect(light).toContain("\x1b[34mT1105\x1b[0m");
+    expect(light.replace(/\x1b\[3[46]m/g, "")).toBe(formatDecision({ ...refused, signals: [...refused.signals] }, true).replace(/\x1b\[3[46]m/g, ""));
+  });
+  it("attackLine and whyText handle the empty and unknown cases", () => {
+    expect(attackLine([])).toBe("");
+    expect(attackLine(["T9999"])).toBe("T9999");
+    expect(whyText("tier_3", ["command_substitution"])).toBe("Builds its command at run time, so the gate cannot see it all.");
   });
 });
