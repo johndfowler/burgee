@@ -95,8 +95,9 @@ describe("byte-form regressions", () => {
   });
 
   it("whitespace or a carriage return added to a line fails", () => {
-    const t = text();
-    for (const bad of [t.replace(/\n$/, " "), t.replace(/\n$/, "\r"), t.replace("\n", "\r\n"), " " + t]) {
+    const t = text(), first = t.indexOf("\n");
+    const crlfFirstLine = t.slice(0, first) + "\r" + t.slice(first); /* a carriage return before the first line's new line */
+    for (const bad of [t.replace(/\n$/, " "), t.replace(/\n$/, "\r"), crlfFirstLine, " " + t]) {
       const r = verifyLedger(bad);
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.problem).toMatch(/exact form/);
