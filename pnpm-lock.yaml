@@ -202,8 +202,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
       h3:
-        specifier: ^1.15.11
-        version: 1.15.11
+        specifier: ^2.0.8
+        version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
       nitropack:
         specifier: ^2.14.0
         version: 2.14.0(@vercel/functions@3.12.2(ws@8.23.1))(acorn@8.19.0)(bare-buffer@3.7.4)(rolldown@1.4.0)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
