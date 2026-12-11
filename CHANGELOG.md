@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Changed: demo opener (2026-12-11)
+
+- Demo opens with a colored burgee flag.
+
 ### Changed: dependency updates (2026-12-11)
 
 Two pull requests in place of seven Dependabot ones (#48 for #37 to #42, then #49), with `DEPENDENCIES.md` regenerated. No scoring code changed; drill, held-out, and demo output are unchanged.

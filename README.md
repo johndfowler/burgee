@@ -627,7 +627,7 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A two-minute recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It shows, in order:
+A two-minute recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It opens with the burgee flag and a one-line tagline, then shows, in order:
 
 1. **Default settings** (`standard` preset, budget of 100 points): writing a note and `npm test` run as tier 1; `rm -rf build` and `git push --force origin main` ask you (tier 2); `curl … | sh` is refused (tier 3). Each step prints burgee's decision note, then the status line (`🚩 burgee · standard · N ran · N waiting · N blocked`). For a tier 2 step you see the approval note your editor shows (`🚩 burgee asks you: …`) above the status line while it counts `1 waiting`, then the line after you answer.
 2. **A tight budget of 12 points:** the force push is refused once the budget is spent.
