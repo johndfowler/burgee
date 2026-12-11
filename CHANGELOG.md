@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Added: a Code of Conduct (2026-12-11)
+
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md): the Contributor Covenant 2.1, verbatim, with conduct@burgee.dev as the private enforcement contact. Linked from the README and [CONTRIBUTING.md](CONTRIBUTING.md). Not added to any package; no code, tests, or demo output changed; `DEPENDENCIES.md` unchanged.
+
 ### Docs: official sources, and a verify recipe that pins the workflow, the tag, and main (2026-12-11)
 
 - **Official sources** in the README (Install) and [SECURITY.md](SECURITY.md): the only code is github.com/johndfowler/burgee; release files come only from its Releases page; the npm packages, once published, will be `@johndfowler/burgee` and `@johndfowler/burgee-core`; **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command; there is no Pages site, Discord, or binary elsewhere. SECURITY.md adds that the maintainer never asks anyone to authorize an app or follow a link outside github.com.
