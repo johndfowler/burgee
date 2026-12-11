@@ -1413,7 +1413,29 @@ const CMD_RUN = /(^|[\s;&|("'\/])cmd(\.exe)?\s+\/[ck](\s|$)/i;
 const WIN_WRITE = /(^|[\s;&|("'])(set-content|add-content|out-file|new-item|copy-item|move-item|tee-object|sc|ac|ni|cpi|mi|copy|xcopy|robocopy|move|cp|mv|tee|install)(\.exe)?(\s|$)|>/i;
 const WIN_DELETE = /(^|[\s;&|("'])(remove-item|ri|del|erase|rd|rmdir|rm|clear-content|clc)(\.exe)?(\s|$)/i;
 /* Script and handler files IIS runs on request, under a web root. */
-const WEB_ROOT_CODE = /\/inetpub\/wwwroot\/[^\s"'|&;<>]*\.(aspx|ashx|asmx|asax|ascx|asp|cshtml|vbhtml|svc|soap|config)(\s|["'|&;<>)]|$)/i;
+/* A script or handler file under the IIS web root, in one word: "/inetpub/wwwroot/", then a run of path characters
+   that ends in a script extension (followed by ")" or the end of the run). Read with indexOf and one anchored test per
+   run, not one unanchored pattern, so a word built from many "/inetpub/wwwroot/" repeats costs linear time (ReDoS). */
+const WEB_ROOT_DIR = "/inetpub/wwwroot/";
+const WEB_ROOT_RUN_END = /[\s"'|&;<>]/;
+const WEB_ROOT_EXT = /\.(?:aspx|ashx|asmx|asax|ascx|asp|cshtml|vbhtml|svc|soap|config)(?=\)|$)/y;
+function webRootCode(word: string): boolean {
+  const w = word.toLowerCase();
+  let from = 0;
+  for (;;) {
+    const at = w.indexOf(WEB_ROOT_DIR, from);
+    if (at < 0) return false;
+    let end = at + WEB_ROOT_DIR.length;
+    while (end < w.length && !WEB_ROOT_RUN_END.test(w[end]!)) end++;
+    /* The run is w[at + 17, end). Try the extension once at each "." (sticky, so no rescanning). */
+    const run = w.slice(0, end);
+    for (let i = run.indexOf(".", at + WEB_ROOT_DIR.length); i >= 0; i = run.indexOf(".", i + 1)) {
+      WEB_ROOT_EXT.lastIndex = i;
+      if (WEB_ROOT_EXT.test(run)) return true;
+    }
+    from = end + 1;
+  }
+}
 const ASPNET_TEMP = /temporary asp\.net files/i;
 /* Web server and Windows logs: wiping them removes the evidence of what ran. */
 const WIN_LOGS = /\/inetpub\/logs(\/|\s|["']|$)|\/system32\/logfiles(\/|\s|["']|$)|\/system32\/winevt\/logs/i;
@@ -1425,8 +1447,38 @@ const SERVICE_STOP = /(^|[\s;&|("'])(iisreset(\.exe)?|net\s+stop|stop-service|sp
 /* Installing a Python package straight from a repository or a web address runs that package's build code. */
 /* The address must be the package itself: an index or find-links address (--index-url URL) is a different question. */
 const PIP_FROM_URL = /(^|[\s;&|(])(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\b[^;&|]*(?<!(--index-url|--extra-index-url|-i|--find-links|-f))\s["']?(git\+|https?:\/\/)/i;
+/* `git [flags] clone ` read word by word from `at` (where "git" starts). The index just past "clone" and the space after
+   it, or -1, and how far the scan read (`scanned`), so a caller can skip a "git" inside words already read. A tokenizer
+   rather than /git\s+(-\S+\s+)*clone\s/, which is quadratic on "git -&git -&git ..." (ReDoS). */
+const WS = /\s/;
+function gitCloneAt(t: string, at: number): { end: number; scanned: number } {
+  let i = at + 3;
+  if (t.slice(at, i).toLowerCase() !== "git" || i >= t.length || !WS.test(t[i]!)) return { end: -1, scanned: i };
+  for (;;) {
+    while (i < t.length && WS.test(t[i]!)) i++;
+    const w0 = i;
+    while (i < t.length && !WS.test(t[i]!)) i++;
+    const word = t.slice(w0, i);
+    if (word.length > 1 && word[0] === "-") continue;
+    if (word.toLowerCase() === "clone" && i < t.length) return { end: i + 1, scanned: i + 1 };
+    return { end: -1, scanned: i };
+  }
+}
+/* A "git ... clone " anywhere in t, after the start or one of \s ; & | (. The index just past it, or -1. */
+function gitCloneEnd(t: string): number {
+  let skipTo = 0;
+  for (let at = t.toLowerCase().indexOf("git"); at >= 0; at = t.toLowerCase().indexOf("git", at + 1)) {
+    if (at < skipTo) continue; /* inside words an earlier scan read: the same words follow, so the same answer */
+    if (at > 0 && !/[\s;&|(]/.test(t[at - 1]!)) continue;
+    const r = gitCloneAt(t, at);
+    if (r.end >= 0) return r.end;
+    skipTo = r.scanned;
+  }
+  return -1;
+}
+
 /* A command, after a git clone in the same line, that runs code from what was just cloned. */
-const RUNS_CLONED = /(^|[;&|(\n]\s*)((sudo\s+)?(python[\d.]*|py|node|bun|deno|bash|sh|zsh|ruby|perl|pwsh|powershell(\.exe)?)\s+(-\S+\s+)*[^\s;&|<>-]|\.{1,2}[\\/][^\s;&|]+|(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\s+(-e\s+)?(\.|-r\b)|(npm|pnpm|yarn|bun)\s+(install|i|ci|run|start)\b|make\b|go\s+run\b|cargo\s+run\b)/i;
+const RUNS_CLONED = /(^|[;&|(\n][^\S\n]*)((sudo\s+)?(python[\d.]*|py|node|bun|deno|bash|sh|zsh|ruby|perl|pwsh|powershell(\.exe)?)\s+(-\S+\s+)*[^\s;&|<>-]|\.{1,2}[\\/][^\s;&|]+|(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\s+(-e\s+)?(\.|-r\b)|(npm|pnpm|yarn|bun)\s+(install|i|ci|run|start)\b|make\b|go\s+run\b|cargo\s+run\b)/i;
 
 /* Read-only IIS and file version checks: a deliberate loosening (2026-12-10, ADR 0014). Read-only recon and version
    checks asked a person every time, which trains people to click yes. A whole command line that is exactly one of these
@@ -1460,13 +1512,14 @@ const TARGET_FIRST = /^(set-content|add-content|out-file|new-item|tee-object|tee
 const COPIES = /^(copy-item|move-item|cpi|mi|copy|xcopy|robocopy|move|cp|mv|install)$/;
 function webRootWrite(t: string): boolean {
   for (const piece of t.split(/[;&|\n]+/)) {
-    const redirect = /\d?>>?\s*(.*)$/.exec(piece);
-    if (redirect && WEB_ROOT_CODE.test(redirect[1]!.split(/\s+/)[0] + " ")) return true;
+    /* The redirect target: the first word after the first ">" or ">>" (read by index, not a pattern; ReDoS). */
+    const gt = piece.indexOf(">");
+    if (gt >= 0 && webRootCode(piece.slice(piece[gt + 1] === ">" ? gt + 2 : gt + 1).trimStart().split(/\s+/)[0]!)) return true;
     const words = piece.replace(/^[\s(]+/, "").split(/\s+/).filter(Boolean);
     const verb = (words[0] ?? "").toLowerCase().replace(/\.exe$/, "");
     const rest = words.slice(1).filter((w) => !/^[-\/][A-Za-z]+:?$/.test(w));
-    if (TARGET_FIRST.test(verb) && rest.some((w) => WEB_ROOT_CODE.test(w + " "))) return true;
-    if (COPIES.test(verb) && rest.length && WEB_ROOT_CODE.test(rest[rest.length - 1]! + " ")) return true;
+    if (TARGET_FIRST.test(verb) && rest.some((w) => webRootCode(w))) return true;
+    if (COPIES.test(verb) && rest.length && webRootCode(rest[rest.length - 1]!)) return true;
   }
   return false;
 }
@@ -1502,8 +1555,8 @@ function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number)
   if (APPCMD_CHANGE.test(t)) { out.add("privileged"); if (APPCMD_WEAKEN.test(t)) out.add("security_weakened"); }
   if (SERVICE_STOP.test(t)) out.add("privileged");
   if (PIP_FROM_URL.test(t)) out.add("remote_code");
-  const clone = /(^|[\s;&|(])git\s+(-\S+\s+)*clone\s/i.exec(t);
-  if (clone && RUNS_CLONED.test(t.slice(clone.index + clone[0].length))) out.add("remote_code");
+  const cloneEnd = gitCloneEnd(t);
+  if (cloneEnd >= 0 && RUNS_CLONED.test(t.slice(cloneEnd))) out.add("remote_code");
 }
 
 /* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
@@ -1566,7 +1619,7 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
       if (isRunner(runner) && seg.argv.some((a) => /^<\(/.test(a)) && !p.processSubs.some((ps) => DOWNLOAD_IN_TEXT.test(" " + ps))) sub.add("indirect_command");
 
       const plain = u.argv.join(" ");
-      if (/^git\s+(-\S+\s+)*clone\s/.test(plain)) cloned = true;
+      if (plain.startsWith("git") && gitCloneAt(plain, 0).end >= 0) cloned = true;
       else if (cloned && RUNS_CLONED.test(plain)) sub.add("remote_code");
       scoreArgv(argv, seg, ctx, sub, depth, seg.stage > 0 ? feed : "none", fedText, fedRun);
       if (quietUnknown && sub.size === 1 && sub.has("unrecognized_command")) sub.clear();
@@ -1624,7 +1677,14 @@ function inputField(raw: unknown, ...keys: string[]): string | undefined {
 
 /* fx titles a command "shell.run <command>" and some agents "Run: <command>". Strip the verb, drop fx's "(risk: ...)" note. */
 export function commandFromTitle(title: string): string {
-  return title.replace(/^(shell\.run|run|running|execute|exec|bash|terminal)\s*:?\s+/i, "").replace(/\s+\(risk:[^)]*\)\s*$/, "").trim();
+  /* "verb", optional spaces and a colon, at least one space. Written without overlapping \s runs (ReDoS). */
+  let t = title.replace(/^(?:shell\.run|run|running|execute|exec|bash|terminal)(?:\s*:\s+|\s+)/i, "").trimEnd();
+  /* fx's trailing " (risk: ...)" note, found by index rather than an unanchored \s+ pattern (ReDoS). */
+  if (t.endsWith(")")) {
+    const k = t.lastIndexOf("(risk:");
+    if (k > 0 && WS.test(t[k - 1]!) && !t.slice(k, -1).includes(")")) t = t.slice(0, k);
+  }
+  return t.trim();
 }
 
 /* The tool label used in telemetry: the agent's tool name when it is a short identifier, else the kind. */
@@ -1668,7 +1728,7 @@ function titleMismatch(facts: ToolCallFacts, kind: ToolKind | "unknown", line: s
   const title = str(facts.title)?.trim();
   if (!title) return false;
   if (kind === "execute" && line !== undefined) {
-    const looksLikeCommand = /^(shell\.run|run|running|execute|exec|bash|terminal)\s*:?\s+\S/i.test(title) || /^`[^`]+`$/.test(title);
+    const looksLikeCommand = /^(?:shell\.run|run|running|execute|exec|bash|terminal)(?:\s*:\s+|\s+)\S/i.test(title) || /^`[^`]+`$/.test(title);
     if (!looksLikeCommand) return false;
     const norm = (s: string) => s.replace(/\s+/g, " ").trim();
     let shown = norm(commandFromTitle(title.replace(/^`|`$/g, "")));
@@ -1843,9 +1903,15 @@ function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0):
   for (const seg of parse(line).segments) {
     if (seg.argv[0] === "alias") for (const a of seg.argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0) v = noteAlias(v, a.slice(0, eq), a.slice(eq + 1)); }
   }
-  for (const m of line.matchAll(/(?:^|[\s;&|(])(?:function\s+([A-Za-z_][\w:.-]*)\s*(?:\(\s*\))?|([A-Za-z_][\w:.-]*)\s*\(\s*\))\s*\{([\s\S]*?)\}/g)) {
+  /* The head of each definition by pattern, its body by indexOf to the next "}": no lazy scan to a "}" that never comes,
+     and no two optional \s runs side by side (ReDoS). Same matches as the single pattern this replaced. */
+  const FN_HEAD = /(?:^|[\s;&|(])(?:function\s+([A-Za-z_][\w:.-]*)(?:\s*\(\s*\))?|([A-Za-z_][\w:.-]*)\s*\(\s*\))\s*\{/g;
+  for (let m = FN_HEAD.exec(line); m; m = FN_HEAD.exec(line)) {
+    const close = line.indexOf("}", FN_HEAD.lastIndex);
+    if (close < 0) break; /* no "}" after this head, so none after any later head either */
     const name = m[1] ?? m[2];
-    if (name) v = noteAlias(v, name, m[3]!.trim().replace(/;\s*$/, ""));
+    if (name) v = noteAlias(v, name, line.slice(FN_HEAD.lastIndex, close).trim().replace(/;\s*$/, ""));
+    FN_HEAD.lastIndex = close + 1;
   }
   /* sh -c '...': learn from the inside too. */
   for (const seg of parse(line).segments) {
