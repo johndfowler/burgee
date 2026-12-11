@@ -15,7 +15,12 @@ The most useful report is one I can replay. Include, if you can:
 
 The best form is a drill case: a JSON entry like the ones in [`packages/core/drill/attack-chains.json`](packages/core/drill/attack-chains.json), with each step and the tier it should get. If the fix lands, the case stays in the corpus so the bypass cannot come back, with credit to you unless you would rather not.
 
-I'll reply as soon as I can. This is a one-person project, so I won't promise a response time, but bypasses come before anything else.
+## What happens next
+
+- **Within 14 days** I acknowledge the report, usually much sooner. Bypasses come before anything else. This is a one-person project, so a fix can take longer than the acknowledgement, and I'll keep you posted in the advisory.
+- Once I confirm it, I fix it on `main`, add the case to the drill corpus or the tests, and publish a GitHub security advisory (with a CVE when one is warranted).
+- The release notes in [CHANGELOG.md](CHANGELOG.md) name every fixed vulnerability by its advisory or CVE ID.
+- Please keep the details private until the fix is out. If a report turns out not to be a vulnerability, I'll say why.
 
 ## In scope
 

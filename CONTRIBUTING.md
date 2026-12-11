@@ -1,0 +1,62 @@
+# Contributing to burgee
+
+burgee is a permission gate for coding agents: before fx acts, it scores how much damage the step could do, by fixed written rules, and lets it run, asks you, or refuses it. The [README](README.md) explains what it does and where it stops; [docs/threat-model.md](docs/threat-model.md) says what it defends against.
+
+This is a one-person project, and outside help is welcome. Everything below happens in public on GitHub, in English.
+
+## Get burgee
+
+burgee is not published to npm yet. Clone the repository and build it:
+
+```sh
+git clone https://github.com/johndfowler/burgee.git
+cd burgee
+pnpm install
+pnpm build
+```
+
+[docs/local-development.md](docs/local-development.md) covers every package and example. Releases are listed on the [Releases page](https://github.com/johndfowler/burgee/releases) and in [CHANGELOG.md](CHANGELOG.md).
+
+## Report a bug or ask for a feature
+
+Open a [GitHub issue](https://github.com/johndfowler/burgee/issues/new). Issues are public and searchable, so they also serve as the archive of reports and answers.
+
+- **A bug:** say what you ran (the command or tool call, with anything private removed), what burgee decided (the tier and signals; `pnpm drill -- --verbose` or `scoreToolCall` from `packages/core` shows them), what you expected, and the burgee version (`burgee --version` or the commit).
+- **A feature or a rule change:** say what you want burgee to do and why. A rule that would lower a tier needs a strong reason; see "What a change must meet" below.
+- **A way past the gate is a security bug.** Do not open a public issue for it. Follow [SECURITY.md](SECURITY.md) and use GitHub's private reporting.
+
+I aim to acknowledge every bug report and feature request, even when the answer is "not now".
+
+## Propose a change
+
+Changes come in as pull requests against `main`:
+
+1. Fork the repository and make a branch.
+2. Make the change, with tests (below).
+3. Run the checks locally: `pnpm build && pnpm typecheck && pnpm test && pnpm drill`.
+4. Open a pull request. Say what changed and why, and link the issue if there is one.
+
+Continuous integration runs the full suite on Node.js 22, 24, and 26 (`.github/workflows/ci.yml`), and CodeQL analyzes every pull request (`.github/workflows/codeql.yml`). A pull request lands only when CI is green and the maintainer has reviewed it. Pull requests are squash-merged.
+
+## What a change must meet
+
+- **Tests come with new behavior.** Policy: when you add or change functionality, add tests for it to the automated suite in the same pull request. A new or changed scoring rule needs a test in `packages/*/test` that pins the exact tier and signals, and a dangerous shape it should catch belongs in the drill corpus (`packages/core/drill/`) so it cannot regress. A bug fix needs a test that failed before the fix.
+- **Tighten only, unless it is said out loud.** A change that lowers any tier must be labeled as a deliberate loosening in the pull request and the CHANGELOG, explain why, and pin the look-alikes that must not loosen with it (see [ADR 0014](docs/adr/0014-read-only-iis-checks.md) for the pattern).
+- **Scoring stays deterministic.** No model, no network, and no randomness may choose or lower a tier ([ADR 0002](docs/adr/0002-deterministic-scoring-no-model.md)). `packages/core` keeps zero runtime dependencies.
+- **Records hold labels, not content.** Spans, logs, and metrics never contain a command, path, argument, or key ([ADR 0004](docs/adr/0004-telemetry-records-labels-not-content.md)).
+- **No warnings.** TypeScript runs in `strict` mode with `noUncheckedIndexedAccess` in every package, and `pnpm typecheck` must finish with no errors. CodeQL findings on a pull request are fixed or explained before it lands. There is no separate style linter; match the style of the code around your change.
+- **Docs and records move with the code.** Add an entry under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md). Update the README or the doc your change affects. If you add or change a dependency or a GitHub Action, run `node scripts/gen-deps.mjs` so [DEPENDENCIES.md](DEPENDENCIES.md) lists it with a reason (CI fails when it is stale). Pin every GitHub Action to a full commit SHA. A new design boundary gets an ADR in [docs/adr/](docs/adr/).
+- **No secrets, ever.** Never commit a key, token, or `.env` file. A test in `packages/proxy/test/repo-hygiene.test.ts` checks for common key shapes.
+
+By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE).
+
+## How a release is made
+
+Versions follow [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`; before 1.0.0, a minor bump can change behavior). Each release:
+
+1. Bumps the version in every workspace `package.json`, both plugin manifests, and the version the gate reports, in one pull request named `Release X.Y.Z`.
+2. Turns `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) into `## X.Y.Z (date)`. The release notes are written by hand, not copied from `git log`, and name every publicly known vulnerability the release fixes, with its CVE or GHSA ID.
+3. Runs a static analysis scan of the release candidate (CodeQL on the pull request, plus a deepsec scan) and fixes confirmed medium or higher findings before tagging.
+4. Lands on `main` with CI green, is tagged `vX.Y.Z`, and gets a GitHub release whose notes come from the CHANGELOG.
+
+Only the latest commit on `main` receives fixes (see [SECURITY.md](SECURITY.md)).

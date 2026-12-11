@@ -1,6 +1,6 @@
 # burgee: a blast-radius gate for fx
 
-[![CI](https://github.com/johndfowler/burgee/actions/workflows/ci.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org) [![Scoring: deterministic, no AI](https://img.shields.io/badge/scoring-deterministic%20%C2%B7%20no%20AI-555.svg)](#how-an-action-is-scored) [![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer)
+[![CI](https://github.com/johndfowler/burgee/actions/workflows/ci.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/johndfowler/burgee/badge)](https://scorecard.dev/viewer/?uri=github.com/johndfowler/burgee) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org) [![Scoring: deterministic, no AI](https://img.shields.io/badge/scoring-deterministic%20%C2%B7%20no%20AI-555.svg)](#how-an-action-is-scored) [![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer)
 
 burgee is a permission gate for [fx](https://fx.sh), the open-source coding agent from Vercel Labs. Before the agent acts, burgee works out how much damage the action could do, using fixed written rules, and then lets it run, asks you, or refuses it.
 
@@ -831,7 +831,7 @@ pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): what is planned next, framed as red team, blue team, and core rules.
 - [`DEPENDENCIES.md`](DEPENDENCIES.md): every dependency, its version and license, and why it is here. Regenerate with `node scripts/gen-deps.mjs` after changing a `package.json`.
 
-Changes are listed in [CHANGELOG.md](CHANGELOG.md). Platform roles are documented in [COVERAGE.md](COVERAGE.md).
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). Platform roles are documented in [COVERAGE.md](COVERAGE.md). How to report a bug, propose a change, and how a release is made: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
