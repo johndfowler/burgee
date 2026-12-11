@@ -38,10 +38,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      # No dependency cache in a release build: everything comes from the lockfile, fresh.
+      # No dependency cache in a release build: everything comes from the lockfile, fresh. setup-node turns its
+      # package manager cache on by itself when package.json names one, so it is turned off here explicitly.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
 
       - name: Check the tag
         env:

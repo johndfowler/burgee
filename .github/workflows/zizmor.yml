@@ -1,0 +1,31 @@
+# zizmor: static analysis of this repository's GitHub Actions workflows and Dependabot settings (template injection,
+# excessive permissions, cache poisoning, unpinned actions, credential persistence, and more). It runs offline: it reads
+# the files and calls no API. Any finding fails the check. https://docs.zizmor.sh
+name: zizmor
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: zizmor (workflow lint)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet --require-hashes -r .github/zizmor/requirements.txt
+      - run: zizmor --offline --format github .github/

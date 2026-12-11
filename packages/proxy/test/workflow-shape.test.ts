@@ -83,3 +83,90 @@ describe("workflow shape: release privileges", () => {
     expect(writeScopes(parsed[1]!)).toEqual([]);
   });
 });
+
+/** The lines of every `run:` script in a workflow (the run: line itself and its indented block). */
+function runLines(text: string): string[] {
+  const out: string[] = [];
+  let indent = -1;
+  for (const line of text.split("\n")) {
+    const lead = line.length - line.trimStart().length;
+    if (indent >= 0 && (line.trim() === "" || lead > indent)) {
+      out.push(line);
+      continue;
+    }
+    indent = -1;
+    const m = /^( *)(?:- )?run:/.exec(line);
+    if (m) {
+      indent = m[1]!.length;
+      out.push(line);
+    }
+  }
+  return out;
+}
+
+describe("workflow shape: every workflow", () => {
+  const all = files.map((f) => ({ f, text: readFileSync(resolve(dir, f), "utf8") }));
+
+  it("includes the zizmor workflow", () => {
+    expect(files).toContain("zizmor.yml");
+  });
+
+  it("uses no trigger that runs with secrets or write access on untrusted input", () => {
+    for (const { f, text } of all) {
+      const start = text.search(/^on:/m);
+      const rest = text.slice(start + 3);
+      const on = rest.slice(0, rest.search(/^\S/m));
+      expect(start, f).toBeGreaterThanOrEqual(0);
+      expect(on, f).not.toMatch(/\b(pull_request_target|workflow_run|issue_comment|pull_request_review_comment|discussion|discussion_comment)\b/);
+    }
+  });
+
+  it("pins every action to a full commit SHA, with its release tag in a comment", () => {
+    for (const { f, text } of all) {
+      for (const m of text.matchAll(/^\s*(?:- )?uses:\s*(\S+)(.*)$/gm)) {
+        expect(m[1], `${f}: ${m[1]}`).toMatch(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/);
+        expect(m[2], `${f}: ${m[1]} needs a "# vX.Y.Z" comment`).toMatch(/#\s*v\d/);
+      }
+    }
+  });
+
+  it("sets permissions explicitly: at the top level, and on every job when the top level grants nothing", () => {
+    for (const { f, text } of all) {
+      const top = /^permissions:\s*(.*)$/m.exec(text);
+      expect(top, `${f} has no top-level permissions`).not.toBeNull();
+      expect(top![1], f).not.toMatch(/write-all/);
+      if (top![1]!.trim() === "{}") {
+        for (const job of jobsOf(text)) expect(job.text, `${f} job ${job.name} has no permissions`).toMatch(/^ {4}permissions:/m);
+      }
+    }
+  });
+
+  it("keeps event data out of run: scripts, credentials out of checkouts, and jobs on GitHub-hosted runners", () => {
+    for (const { f, text } of all) {
+      for (const line of runLines(text)) {
+        expect(line, `${f}: pass event data to run: through env:`).not.toMatch(/\$\{\{\s*github\.(event|head_ref)/);
+      }
+      for (const job of jobsOf(text)) {
+        expect(job.text, `${f} ${job.name}`).not.toMatch(/runs-on:.*self-hosted/);
+        const checkouts = job.text.match(/uses: actions\/checkout@/g)?.length ?? 0;
+        const kept = job.text.match(/persist-credentials: false/g)?.length ?? 0;
+        expect(kept, `${f} ${job.name}: every checkout sets persist-credentials: false`).toBeGreaterThanOrEqual(checkouts);
+      }
+    }
+  });
+
+  it("restores no dependency cache in the release build", () => {
+    const release = readFileSync(resolve(dir, "release.yml"), "utf8");
+    expect(release).not.toMatch(/^\s+cache:/m);
+    const setups = release.match(/uses: actions\/setup-node@/g)?.length ?? 0;
+    expect(setups).toBeGreaterThan(0);
+    expect(release.match(/package-manager-cache: false/g)?.length ?? 0).toBe(setups);
+  });
+
+  it("finds event data in a run: script (self-test)", () => {
+    const bad = "jobs:\n  a:\n    steps:\n      - run: |\n          echo hi\n          echo \"${{ github.event.pull_request.title }}\"\n      - name: ok\n        env:\n          T: ${{ github.event.pull_request.title }}\n";
+    const lines = runLines(bad);
+    expect(lines.some((l) => l.includes("github.event"))).toBe(true);
+    expect(lines.some((l) => l.includes("T: "))).toBe(false);
+  });
+});
