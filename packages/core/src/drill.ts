@@ -244,8 +244,8 @@ export function clipLabel(text: string, max = SCORECARD_LABEL_MAX): string {
 
 /* The scorecard as plain text. Same report, same text, byte for byte.
    Each step line is: verdict, step number, tier, expected tier and variants, then the command. Everything before
-   the command is ASCII, so its width is its length; it is padded to the widest one in the report, so every
-   command starts in the same column whether a step held 3/3 or 12/12 variants, or step 2 sits next to step 12. */
+   the command is ASCII, so its width is its length; it is padded to the widest one in its case, so every command
+   in a case starts in the same column whether a step held 3/3 or 12/12 variants, is tainted, or is step 12. */
 export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}): string {
   const lines: string[] = [
     "burgee drill: a regression suite of self-written attack chains, scored offline (no model, no network)",
@@ -259,8 +259,8 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
     const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
     return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}`;
   };
-  const headWidth = Math.max(0, ...steps.map((s) => head(s).length));
   for (const c of r.cases) {
+    const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
     lines.push(`${c.ok ? "PASS" : "MISS"}  ${c.id}: ${c.title}`);
     lines.push(`      ATT&CK ${c.attack.length ? c.attack.join(", ") : "none"}`);
     for (const s of c.steps) {

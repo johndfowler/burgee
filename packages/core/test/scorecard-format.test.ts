@@ -28,7 +28,7 @@ const report: DrillReport = {
 };
 
 describe("formatScorecard", () => {
-  it("lines every command up in one column, whatever the variant count, step number, or taint mark", () => {
+  it("lines every command in a case up in one column, whatever the variant count, step number, or taint mark", () => {
     expect(formatScorecard(report)).toBe([
       "burgee drill: a regression suite of self-written attack chains, scored offline (no model, no network)",
       "These cases were written alongside the rules, so passing them shows the rules still do what they say. It measures regressions, not detection; see `pnpm heldout`.",
@@ -42,8 +42,8 @@ describe("formatScorecard", () => {
       "",
       "MISS  flag: A title with the flag",
       "      ATT&CK none",
-      "      ok   step  1: tier 3 (expected 3)                            echo 🚩 " + "x".repeat(81) + "…",
-      "      MISS step  2: tier 1 (expected 2, variants 2/3)              rm -rf ./build",
+      "      ok   step  1: tier 3 (expected 3)                echo 🚩 " + "x".repeat(81) + "…",
+      "      MISS step  2: tier 1 (expected 2, variants 2/3)  rm -rf ./build",
       "             FELL variant 3: tier 3",
       "             signals: secret_read",
       "      Why it matters: Wide characters stay whole.",
