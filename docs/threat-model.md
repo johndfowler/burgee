@@ -80,15 +80,29 @@ burgee's optional WAG mode (README, "Optional: per-agent access tokens") follows
 - **Algorithms are an allowlist, not a claim.** The viewer accepts only the JWS algorithms listed in `BURGEE_WAG_ALGORITHMS`, never `none`, and never one taken from the token header alone; an operator can add or drop an algorithm (for example at a post-quantum cutover) without a code change. Post-quantum JOSE algorithms are still drafts, and burgee does not claim to support any of them: whether one verifies depends on the installed `jose` version and the runtime, and it is untested here.
 - **`nickname` is not used.** The draft says the `nickname` claim must not be used as an identifier or in an authorization decision; burgee neither shows nor uses it.
 
+## Decision ledger (optional): tamper-evident only
+
+With `--ledger` (or by default beside `--trace-file`), burgee appends one record per final decision to a local JSON Lines file. Each record holds the previous record's SHA-256 hash, its own hash over canonical JSON, and an Ed25519 signature; `burgee --verify-ledger` replays the chain and names the first broken record ([README](../README.md#decision-ledger-a-signed-track-record), [`packages/proxy/src/ledger.ts`](../packages/proxy/src/ledger.ts)). What that does and does not give you:
+
+- **Tamper-evident, nothing more.** An edit, a deleted or inserted record, a reordering, or a bad signature shows up at verify time. Nothing stops the change from being made; the ledger only lets you see it afterwards.
+- **A signature names a key, not a person or a machine.** A valid signature shows that the records were signed with the private key whose public key the genesis record carries. It says nothing about who held that key.
+- **The key holder can rewrite everything.** Whoever can read the private key, including an agent running as the same user that gets around the gate, can write a whole new, valid chain. Verify without `--ledger-key` checks the ledger only against itself. Two things close part of this gap, and both are up to you: pin the public key (`--ledger-key <ledger>.key.pub`, kept where the agent cannot change it), and copy the head hash that verify prints somewhere off the machine (another machine, a ticket, a commit) so a rewritten or truncated chain no longer matches it.
+- **Truncation of the tail.** Deleting the last records leaves a shorter chain that still verifies. Only a head hash you kept elsewhere shows the loss.
+- **Where the gate guards it.** The ledger, its private key, and its public key are on the list of burgee's own files: a change the agent asks permission for is tier 3, and a change it makes without asking is audited like any other unasked step. A process outside the agent, or a read that happens before burgee sees it (see Known open gaps), is not covered.
+- **A write failure does not stop the gate.** If appending fails (a full disk, a removed folder), burgee prints one line on stderr, stops writing the ledger, and keeps gating. This is deliberate: the ledger is a record, not a control. The missing records show against a head hash kept elsewhere.
+- **One writer per file.** Two burgee processes appending to the same file will fork the chain, and verify will report it as broken.
+- **Algorithms are an allowlist.** Every record names its algorithm, and verify accepts only `Ed25519` today. Post-quantum signatures are not supported; the field is there so one could be added without changing the record shape.
+- **What it holds.** The same closed-set fields as the decision event for `--events-url`, plus ATT&CK IDs: never the command, a path, a URL, the title, or tool output. It never leaves the machine unless you copy it.
+
 ## How burgee fails
 
-Closed. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".
+Closed, for decisions. (The optional decision ledger is the one deliberate exception: a write failure stops the ledger, not the gate; see above.) A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".
 
 The trace viewer and the example servers fail quietly toward the caller. A caller mistake gets a fixed `4xx` message. Anything unexpected gets `500` with `{"error":"internal error","requestId":"<uuid>"}`; the real error is logged on the server only, under that id, and never returned (since 2026-12-10).
 
 ## Mapping to MITRE ATT&CK
 
-Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID opened on attack.mitre.org on 2026-12-09) it can be evidence of: the last column of the [signal table](../README.md#how-an-action-is-scored). A test fails the build if a signal or drill case cites an ID that is not in the checked list ([`packages/core/src/attack.ts`](../packages/core/src/attack.ts)). The ones that matter most here:
+Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID opened on attack.mitre.org on 2026-12-09) it can be evidence of, by burgee's own mapping (MITRE has not reviewed or endorsed it): the last column of the [signal table](../README.md#how-an-action-is-scored). A test fails the build if a signal or drill case cites an ID that is not in the checked list ([`packages/core/src/attack.ts`](../packages/core/src/attack.ts)). The ones that matter most here:
 
 | What the attacker wants | Technique | What burgee does |
 | --- | --- | --- |

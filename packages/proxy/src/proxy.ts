@@ -27,6 +27,7 @@ import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
+import type { Ledger } from "./ledger.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
 const PermissionParams = z.looseObject({
@@ -56,6 +57,9 @@ export type GateEvent = {
   scoped?: boolean;
   /* With a declared plan: whether this call was inside it (in_plan), outside it (outside_plan), or the plan had expired. */
   plan?: PlanCode;
+  /* The signals behind the tier, and the MITRE ATT&CK technique IDs they can be evidence of (empty when none fits). */
+  signals?: Signal[];
+  attack?: string[];
 };
 
 /* Something the gate noticed outside a permission request. Fixed codes only. */
@@ -121,6 +125,10 @@ export type GateOptions = {
      (across every session of that agent in this burgee process, so a new session does not reset it), the local
      approval prompt names the agent, and telemetry carries the agent's salted hash. */
   agent?: () => AgentIdentity | undefined;
+  /* Optional decision ledger (ledger.ts): one signed, hash-chained record per final decision, closed-set fields only.
+     A write error is reported once through onLedgerError and the ledger stops; the gate keeps working. */
+  ledger?: Ledger;
+  onLedgerError?: (e: Error) => void;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
@@ -152,6 +160,8 @@ type DecisionMeta = {
   scorer: "local" | "remote" | "remote_fallback" | "none";
   plan?: PlanCode;
   agentHash?: string;
+  attack?: readonly string[];
+  scoped?: boolean;
 };
 type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
 const key = (id: unknown) => JSON.stringify(id);
@@ -231,7 +241,18 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if (!opts.eventSink) return;
     Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
   };
+  let ledger = opts.ledger;
   const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error") => {
+    if (ledger) {
+      try {
+        ledger.append({
+          session: sanitizeSessionId(meta.sessionId), tool: meta.tool, kind: meta.kind, ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
+          ...(meta.signals ? { signals: meta.signals } : {}), attack: meta.attack ?? [], decision: meta.decision, reason: meta.reason, cost: meta.cost,
+          spent, cap: budget.cap, scorer: meta.scorer, ...(meta.plan ? { plan: meta.plan } : {}), ...(meta.scoped ? { scoped: true } : {}),
+          ...(personAnswer ? { personAnswer } : {}), ...(meta.agentHash ? { agentHash: meta.agentHash } : {}),
+        });
+      } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
     emitSink({
       type: "decision",
       sessionId: sanitizeSessionId(meta.sessionId),
@@ -409,9 +430,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     }
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
     const planCode = planned.code;
-    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) };
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) };
     recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) });
-    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}) });
+    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
     if (decision === "allow") {

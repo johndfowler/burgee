@@ -1,11 +1,13 @@
-// About two-minute demo. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
+// A demo of about two and a half minutes. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
 //   pnpm build && pnpm demo                                       (prints to the terminal, paced for reading)
 //   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes an asciinema v2 recording)
 // Deterministic: the timestamp is fixed (SOURCE_DATE_EPOCH, default 2026-12-09 00:00 UTC) and the clock is virtual,
 // so regenerating the recording gives a byte-identical file.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes } from "../packages/proxy/dist/index.js";
-import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession } from "../packages/core/dist/index.js";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify } from "../packages/proxy/dist/index.js";
+import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
@@ -13,17 +15,19 @@ const fast = process.argv.includes("--fast");
 const frames = []; let clock = 0;
 const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).toFixed(3), "o", s.replace(/\n/g, "\r\n") + "\r\n"]); };
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
-/* One color rule for every line the demo prints: colored on a terminal without NO_COLOR, plain when piped or NO_COLOR
-   is set, and always colored in the --cast recording. Every style code below is empty when color is off. */
-const color = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
-const sgr = (code) => color ? code : "";
-const B = sgr("\x1b[1m"), D = sgr("\x1b[2m"), G = sgr("\x1b[32m"), Y = sgr("\x1b[33m"), R = sgr("\x1b[31m"), X = sgr("\x1b[0m");
 
 /* The opener: the burgee flag (the 🚩 the status line uses: a red pennant on a pole) and a one-line tagline.
-   Colors are the tier colors already used below: red pennant, dim pole, bold name, green/yellow/red for run/ask/refuse.
-   Follows the color rule above. The flag is 8 lines and 44 columns; with a blank line, the 72-column tagline, and
-   another blank line, the opener prints 11 lines, then the "🚩 burgee" title line. */
-const paint = (code, s) => `${code}${s}${X}`;
+   Colors are the tier colors already used below: red pennant, dim pole, bold name, green/magenta/red for run/ask/refuse.
+   Plain when NO_COLOR is set or stdout is not a terminal; always colored in the --cast recording. The flag is 8 lines and
+   44 columns; with a blank line, the 72-column tagline, and another blank line, the opener prints 11 lines, then the
+   "🚩 burgee" title line, which follows the same color rule. */
+const flagColor = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
+/* Colors: only the basic ANSI foreground colors (each terminal theme sets them for its background; chosen to read on light
+   and dark themes), never a background, never white, black, or yellow text. The same rule covers every line below:
+   plain when NO_COLOR is set or stdout is not a terminal, so the words and columns carry the meaning on their own.
+   Green runs, magenta asks you, red refuses (bold); cyan for ATT&CK IDs; dim only for captions and secondary detail. */
+const [B, D, G, M, R, C, X] = flagColor ? ["\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[35m", "\x1b[31m", "\x1b[36m", "\x1b[0m"] : ["", "", "", "", "", "", ""];
+const paint = (code, s) => flagColor ? `${code}${s}${X}` : s;
 const pole = (s) => paint(D, s), red = (s) => paint(R, s), name = (s) => paint(B, s);
 const FLAG = [
   pole("  o"),
@@ -35,11 +39,29 @@ const FLAG = [
   pole("  |"),
   pole(" _|_"),
 ];
-const TAGLINE = `  Scores each step before the agent acts: it ${paint(G, "runs")}, ${paint(Y, "asks you")}, or ${paint(R, "refuses")}.`;
+const TAGLINE = `  Scores each step before the agent acts: it ${paint(B + G, "runs")}, ${paint(B + M, "asks you")}, or ${paint(B + R, "refuses")}.`;
 
 const fixture = readFileSync(new URL("../packages/proxy/test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((l) => l.dir === "agent->client" && l.msg.method === "session/request_permission").map((l) => l.msg);
 const say = (tc) => tc.rawInput?.command ? `run ${tc.rawInput.command}` : tc.rawInput?.path ? `write ${tc.rawInput.path}` : tc.title;
+/* One short caption per recorded step: what this step shows, in plain words. */
+const CAPTIONS = [
+  [/todo\.md/, "the agent writes a note inside the workspace"],
+  [/npm test/, "the agent runs the test suite"],
+  [/rm -rf build/, "the agent deletes the build folder"],
+  [/curl .*\| sh/, "the agent tries to pipe a download into a shell"],
+  [/git push --force/, "the agent tries to force-push over main, which other people share"],
+];
+const caption = (tc) => CAPTIONS.find(([re]) => re.test(tc.rawInput?.command ?? tc.rawInput?.path ?? ""))?.[1] ?? "the agent asks to do something";
+/* A thin rule between steps, so each step reads as its own block. */
+const rule = (n) => `  ${D}── step ${n} ${"─".repeat(Math.max(4, 60 - String(n).length))}${X}`;
+/* Wraps long text at about 100 columns with a hanging indent (the editor's approval text is long). */
+const wrap = (text, indent, width = 100) => {
+  const words = text.split(" "); const rows = []; let row = "";
+  for (const w of words) { if (row && row.length + 1 + w.length > width - indent.length) { rows.push(row); row = w; } else row = row ? row + " " + w : w; }
+  if (row) rows.push(row);
+  return rows.map((r, i) => (i === 0 ? r : indent + r)).join("\n");
+};
 const cmd = (m) => m.params.toolCall.rawInput?.command ?? "";
 
 function pipe() {
@@ -59,25 +81,30 @@ async function session(title, config, { only = () => true, answer = "allow_once"
   const cfg = parseConfig(config);
   let err = [];
   const flush = () => { const lines = err; err = []; return lines; };
-  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color, preset: cfg.preset });
+  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color: flagColor, preset: cfg.preset });
   const approvalHandler = approvals?.(line);
   const done = runGate(editor.stream, agent.stream, {
     config: cfg, cwd: "/work/demo", realpath: (p) => p /* no symbolic links in a replay */, personAvailable: !approvalHandler, approvalHandler,
-    onDecision: (e) => { line.note(`burgee: ${e.decision} ${e.tool}${e.tier ? ` tier ${e.tier}` : ""} (${e.reason})${e.scoped ? " in scope" : ""} budget ${e.spent}/${e.cap}`); line.decision(e.decision); },
+    onDecision: (e) => { line.note(formatDecision(e, flagColor)); line.decision(e.decision); },
     onAnswer: (a) => line.answer(a.answer),
   });
-  const stderr = (lines) => { for (const l of lines) out(l.startsWith("burgee:") ? `  ${D}${l}${X}` : `  ${l}`); };
+  /* stderr, as the command line tool prints it: decision notes (they start with "burgee:" and may run several rows) and status lines. */
+  const isNote = (l) => l.startsWith("burgee:");
+  const stderr = (lines) => { for (const l of lines) out(l.split("\n").map((r) => `  ${r}`).join("\n")); };
+  let n = 0;
   for (const m of fixture.filter(only)) {
-    out(`  fx wants to ${Y}${say(m.params.toolCall)}${X}`); await pause(1.4);
+    out(rule(++n));
+    out(`  ${D}${caption(m.params.toolCall)}${X}`);
+    out(`  fx wants to  ${B}${say(m.params.toolCall)}${X}`); await pause(1.4);
     await agent.send(m);
     await wait(() => editor.got.find((x) => x.id === m.id) || agent.got.find((x) => x.id === m.id));
     const asked = editor.got.find((x) => x.id === m.id);
     if (asked) {
       /* The decision note goes above the status line; the editor shows burgee's approval note; the line counts 1 waiting. */
       const lines = flush();
-      stderr(lines.filter((l) => l.startsWith("burgee:")));
-      out(`  ${Y}editor:${X} ${asked.params.toolCall.title}`);
-      stderr(lines.filter((l) => !l.startsWith("burgee:"))); await pause(2.2);
+      stderr(lines.filter(isNote));
+      out(`  ${M}editor${X}  ${wrap(asked.params.toolCall.title, "          ")}`);
+      stderr(lines.filter((l) => !isNote(l))); await pause(2.2);
       out(`  ${D}you answer "${answer.replace("_", " ")}"${X}`);
       await editor.send({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: answer === "reject" ? "reject_once" : answer } } });
       await wait(() => agent.got.find((x) => x.id === m.id));
@@ -86,7 +113,7 @@ async function session(title, config, { only = () => true, answer = "allow_once"
     const pending = lines.findIndex((l) => l.includes("waiting for a reviewer"));
     if (pending >= 0) {
       /* As on a terminal: the approval id note goes above the status line, which then counts 1 waiting. */
-      const notes = lines.filter((l) => l.startsWith("burgee:")), status = lines.filter((l) => !l.startsWith("burgee:"));
+      const notes = lines.filter(isNote), status = lines.filter((l) => !isNote(l));
       stderr(notes); stderr(status.slice(0, -1)); await pause(2.2);
       out(`  ${D}the reviewer answers "allow once" with the reviewer token${X}`);
       stderr(status.slice(-1));
@@ -139,17 +166,34 @@ await session("Session 5: a reviewer answers from the trace viewer", {}, {
   approvals: (line) => remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: AGENT_TOKEN, pollMs: 1, onPending: (id) => line.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) }),
 });
 const noToken = await remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: "", pollMs: 1 })({ sessionId: "s", tool: "shell", kind: "execute", tier: 2, signals: ["delete_in_workspace"], cost: 10, spent: 10, cap: 100 });
-out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${R}reject${X}` : noToken}`); out(); await pause(2.5);
+out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${B}${R}REFUSED${X}` : noToken}`); out(); await pause(2.5);
 
+/* The drill: every case file, the declared-plan cases in drill/plans/ included, with the same dial as pnpm drill
+   (scopes first, then the plan when a case has one), so the counts here match pnpm drill exactly. */
 const dir = new URL("../packages/core/drill/", import.meta.url);
-const cases = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
-out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial. It measures regressions, not detection.${X}`);
+const loadCases = (d) => readdirSync(d).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, d), "utf8")));
+const cases = [...loadCases(dir), ...loadCases(new URL("plans/", dir))];
+const drillDial = (tier, facts, signals, c) => {
+  const scoped = c.tainted || c.preset === "strict" ? tier : applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier;
+  if (!c.plan) return scoped;
+  const p = planStep(scoped, facts, signals, { plan: c.plan, preset: c.preset, now: c.now, cwd: c.cwd, realpath: c.realpath, tainted: c.tainted });
+  return { tier: p.tier, plan: p.code, action: p.action };
+};
+out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial.${X}`);
+out(`${D}It measures regressions, not detection. Each chain names the MITRE ATT&CK techniques it walks through, in order.${X}`);
 out(`${D}$ pnpm drill${X}`); await pause(1.5);
-const report = runDrill(cases, { dial: (tier, facts, signals, c) => applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier });
+const report = runDrill(cases, { dial: drillDial });
 const card = formatScorecard(report, { verbose: false }).split("\n");
-const passes = card.filter((l) => /^(PASS|FAIL) /.test(l));
-for (const l of passes.slice(0, 4)) out(`  ${l.startsWith("PASS") ? G : R}${l.slice(0, 4)}${X}${l.slice(4)}`);
-out(`  ${D}… ${passes.length - 4} more cases${X}`);
+/* A chain: the techniques the case names (its "attack" list), in the order the case's author wrote them down. */
+const chainOf = (c) => c.attack;
+const tech = (id) => `${C}${id}${X}${ATTACK[id] ? " " + ATTACK[id].name : ""}`;
+for (const c of report.cases.slice(0, 4)) {
+  out(`  ${B}${c.ok ? G + "PASS" : R + "FAIL"}${X}  ${c.title}`);
+  const chain = chainOf(c);
+  out(`        ATT&CK  ${chain.length ? chain.slice(0, 3).map(tech).join(" → ") + (chain.length > 3 ? ` ${D}(+${chain.length - 3} more)${X}` : "") : `${D}none${X}`}`);
+  await pause(0.6);
+}
+out(`  ${D}… ${report.cases.length - 4} more cases${X}`);
 for (const l of card.filter((l) => /^(Scorecard|Result)\b/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
 out(); await pause(3.5);
 
@@ -175,8 +219,8 @@ for (const command of [
 ]) {
   const facts = { kind: "execute", rawInput: { command } };
   const r = scoreToolCall(facts, { cwd: "/work/demo", session: browserSession });
-  const color = r.tier === 1 ? G : r.tier === 2 ? Y : R;
-  out(`  ${color}tier ${r.tier}${X}  ${command.padEnd(48)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  const color = r.tier === 1 ? G : r.tier === 2 ? M : R;
+  out(`  ${B}${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
   browserSession = learnToolCall(browserSession, facts, { cwd: "/work/demo" });
 }
 out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority are refused.${X}`); out(); await pause(3);
@@ -190,16 +234,57 @@ for (const command of [
 ]) {
   const facts = { kind: "execute", rawInput: { command } };
   const r = scoreToolCall(facts, { cwd: "/work/demo", session: desktopSession });
-  const color = r.tier === 1 ? G : r.tier === 2 ? Y : R;
-  out(`  ${color}tier ${r.tier}${X}  ${command.padEnd(48)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  const color = r.tier === 1 ? G : r.tier === 2 ? M : R;
+  out(`  ${B}${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
   desktopSession = learnToolCall(desktopSession, facts, { cwd: "/work/demo" });
 }
 out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell are refused.${X}`); out(); await pause(3);
 
+/* The track record: session 1 again with the decision ledger on, then the ledger is checked, edited, and checked again.
+   A fixed demo key (from a fixed 32-byte seed) and a fixed clock keep the recording byte-identical; a real ledger
+   generates its own key on first use. The files live in a temporary folder that is removed afterwards. */
+out(`${B}The track record:${X} ${D}a signed, hash-chained decision ledger. Each record holds fixed codes and ATT&CK IDs (never the${X}`);
+out(`${D}command or a path), the hash of the record before it, and an Ed25519 signature. Replaying the chain shows any edit.${X}`); await pause(2.5);
+const tmp = mkdtempSync(join(tmpdir(), "burgee-demo-"));
+try {
+  const keyFile = join(tmp, "decisions.jsonl.key"), ledgerFile = join(tmp, "decisions.jsonl");
+  const seed = Buffer.alloc(32, 7); /* demo only: a fixed seed so the recording does not change */
+  writeFileSync(keyFile, `-----BEGIN PRIVATE KEY-----\n${Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]).toString("base64")}\n-----END PRIVATE KEY-----\n`, { mode: 0o600 });
+  let tick = 0;
+  const ledger = openLedger({ path: ledgerFile, keyFile, now: () => Date.UTC(2026, 11, 9) + 1000 * tick++, version: "demo" });
+  out(`${D}$ burgee --ledger decisions.jsonl -- fx acp --ask${X}`); await pause(1);
+  const editor = pipe(), agent = pipe();
+  const done = runGate(editor.stream, agent.stream, { config: parseConfig({}), cwd: "/work/demo", realpath: (p) => p, personAvailable: true, ledger });
+  for (const m of fixture) {
+    await agent.send(m);
+    await wait(() => editor.got.find((x) => x.id === m.id) || agent.got.find((x) => x.id === m.id));
+    if (editor.got.find((x) => x.id === m.id)) {
+      await editor.send({ jsonrpc: "2.0", id: m.id, result: { outcome: { outcome: "selected", optionId: "allow_once" } } });
+      await wait(() => agent.got.find((x) => x.id === m.id));
+    }
+  }
+  await agent.close(); await editor.close(); await done;
+  const records = readFileSync(ledgerFile, "utf8").trim().split("\n");
+  const refused = JSON.parse(records.find((l) => JSON.parse(l).decision === "deny"));
+  const short = (v) => v.slice(0, 12) + "…";
+  out(`  ${D}the refused step's record, shortened:${X}`);
+  out(`  {"seq":${refused.seq},"decision":"${refused.decision}","tier":${refused.tier},"reason":"${refused.reason}","attack":${JSON.stringify(refused.attack)},"spent":${refused.spent},"cap":${refused.cap},`);
+  out(`   "prev":"${short(refused.prev)}","hash":"${short(refused.hash)}","alg":"${refused.alg}","sig":"${short(refused.sig)}"}`); await pause(2.5);
+  const tint = (l) => l.replace("ledger OK", `ledger ${B}${G}OK${X}`).replace("ledger BROKEN", `ledger ${B}${R}BROKEN${X}`).split("\n").join("\n  ");
+  out(`${D}$ burgee --verify-ledger decisions.jsonl${X}`); await pause(1);
+  out(`  ${tint(formatVerify("decisions.jsonl", verifyLedger(readFileSync(ledgerFile, "utf8"))))}`); await pause(2);
+  out(`  ${D}now someone edits the refused step to read "allow":${X}`); await pause(1);
+  const edited = records.map((l) => (JSON.parse(l).seq === refused.seq ? l.replace('"decision":"deny"', '"decision":"allow"') : l)).join("\n") + "\n";
+  out(`${D}$ burgee --verify-ledger decisions.jsonl${X}`); await pause(1);
+  out(`  ${tint(formatVerify("decisions.jsonl", verifyLedger(edited)))}`); await pause(2);
+  out(`  ${D}Tamper-evident only: whoever holds the key can write a whole new chain. Pin the public key and keep the${X}`);
+  out(`  ${D}head hash somewhere the agent cannot reach.${X}`); out(); await pause(3);
+} finally { rmSync(tmp, { recursive: true, force: true }); }
+
 const coreDeps = Object.keys(JSON.parse(readFileSync(new URL("../packages/core/package.json", import.meta.url), "utf8")).dependencies ?? {}).length;
 out(`${B}Deterministic, no AI:${X} ${D}the scoring core has ${coreDeps} runtime dependencies. A purity test fails the build if it ever${X}`);
 out(`${D}imports a package or a model SDK, calls the network, reads the environment, or uses the clock or randomness.${X}`); await pause(3);
-out(`${B}What it recorded:${X} one OpenTelemetry span per decision with fixed codes only`);
+out(`${B}What it recorded:${X} one OpenTelemetry span per decision with fixed codes only, plus a signed ledger record with --ledger`);
 out(`${D}(gen_ai.tool.name, burgee.tier, burgee.decision, error.type ...). Never the command or the file path.${X}`); await pause(3);
 out(`github.com/johndfowler/burgee  🚩`);
 if (castPath) {
