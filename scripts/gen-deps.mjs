@@ -67,10 +67,11 @@ const WHY = {
 /* GitHub Actions, keyed by the action as written before the @ (owner/repo or owner/repo/path). */
 const WHY_ACTION = {
   "actions/attest-build-provenance": "Release workflow only: keyless SLSA build provenance for release tarballs and SBOMs (GitHub OIDC and Sigstore; no stored key).",
+  "actions/download-artifact": "Release workflow only: the publish job (which signs) takes the built files from the read-only build job instead of checking out and installing.",
   "actions/checkout": "Checks out the repository (credentials not kept).",
   "actions/setup-node": "Installs Node.js for the CI matrix and the release build.",
   "actions/setup-python": "Installs Python for the FastAPI example's tests.",
-  "actions/upload-artifact": "Keeps the Scorecard SARIF file for five days.",
+  "actions/upload-artifact": "Keeps the Scorecard SARIF file for five days, and hands the release build's files to the publish job (kept one day).",
   "github/codeql-action/analyze": "CodeQL static analysis: runs the queries and uploads results to code scanning.",
   "github/codeql-action/init": "CodeQL static analysis: sets up the languages and query suite.",
   "github/codeql-action/upload-sarif": "Uploads Scorecard findings to code scanning.",
@@ -81,6 +82,7 @@ const WHY_ACTION = {
 const ACTION_LICENSE = {
   "actions/attest-build-provenance": "MIT",
   "actions/checkout": "MIT",
+  "actions/download-artifact": "MIT",
   "actions/setup-node": "MIT",
   "actions/setup-python": "MIT",
   "actions/upload-artifact": "MIT",

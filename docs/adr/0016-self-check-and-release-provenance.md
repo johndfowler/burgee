@@ -24,3 +24,7 @@ A change the agent asks to make to burgee's settings, trace file, ledger, or pro
 - Rebuilding burgee while a session runs from the same folder now stops that session. That is the point; restart it.
 - Provenance proves where a release file was built, not that the code is safe.
 - Commits and tags are not signed with a personal key, on purpose: there is no long-lived key to lose.
+
+## Amendment (2026-12-11)
+
+The release workflow is now two jobs. `build` (`contents: read` only) checks out, installs, builds, tests, packs, and writes the SBOMs and `SHA256SUMS`, and hands them over as a one-day artifact. `publish` holds `id-token: write`, `attestations: write`, and `contents: write`, never checks out or installs, re-checks `SHA256SUMS`, attests, and attaches the files. Install scripts no longer run in a job that can sign. `packages/proxy/test/workflow-shape.test.ts` pins this split.
