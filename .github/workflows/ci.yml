@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: node scripts/gen-deps.mjs --check
-      - run: pip install --quiet -r examples/fastapi/requirements.txt
+      - run: pip install --quiet --require-hashes -r examples/fastapi/requirements.lock
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test

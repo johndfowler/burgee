@@ -11,7 +11,8 @@ Start with the [main README](../README.md): what burgee is, the proof, the limit
 - [DEPENDENCIES.md](../DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.
 - [ROADMAP.md](ROADMAP.md): what is built and what is planned, framed as red team, blue team, and core rules.
 - [CHANGELOG.md](../CHANGELOG.md): what changed in each release.
-- [SECURITY.md](../SECURITY.md): how to report a way past the gate.
+- [CONTRIBUTING.md](../CONTRIBUTING.md): how to report a bug or ask for a feature, how to propose a change (pull requests, the test policy, what a change must meet), and how a release is made.
+- [SECURITY.md](../SECURITY.md): how to report a way past the gate, privately, and when to expect an answer.
 
 ## Architecture Decision Records (ADRs)
 

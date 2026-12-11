@@ -1,0 +1,28 @@
+# Dependabot version updates: one grouped pull request per ecosystem per week, so updates stay
+# reviewable. Every update still has to pass CI (including gen-deps --check) before it lands.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm # pnpm workspace; Dependabot reads pnpm-lock.yaml
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /examples/fastapi
+    schedule:
+      interval: weekly
+    groups:
+      pip:
+        patterns: ["*"]

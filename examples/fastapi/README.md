@@ -12,6 +12,14 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
+`requirements.txt` holds the direct pins (Vercel installs from it). Continuous integration installs `requirements.lock` instead, which pins every package, direct and indirect, with its hashes (`pip install --require-hashes -r requirements.lock`). After changing a pin in `requirements.txt`, regenerate the lock with Python 3.12 and [pip-tools](https://github.com/jazzband/pip-tools):
+
+```sh
+pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url --output-file=requirements.lock requirements.txt
+```
+
+`node scripts/gen-deps.mjs --check` (run by CI and the test suite) fails if the lock pins a different version of any package in `requirements.txt`.
+
 To serve it yourself:
 
 ```sh
