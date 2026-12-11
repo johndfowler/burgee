@@ -4,6 +4,14 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Docs: official sources, and a verify recipe that pins the workflow, the tag, and main (2026-12-11)
+
+- **Official sources** in the README (Install) and [SECURITY.md](SECURITY.md): the only code is github.com/johndfowler/burgee; release files come only from its Releases page; the npm packages, once published, will be `@johndfowler/burgee` and `@johndfowler/burgee-core`; **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command; there is no Pages site, Discord, or binary elsewhere. SECURITY.md adds that the maintainer never asks anyone to authorize an app or follow a link outside github.com.
+- **Verify recipe:** the README and SECURITY.md commands now pass `--source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners` with `--signer-workflow`, matching [docs/VERIFY.md](docs/VERIFY.md). VERIFY.md gains step 3 (the commit `gh attestation verify` prints must be on `main`, through `gh api .../compare/main...<commit>`), says why both flags matter, and lists a taken-over maintainer account under what provenance does not prove.
+- **Test** ([`packages/proxy/test/official-sources.test.ts`](packages/proxy/test/official-sources.test.ts)): README and SECURITY.md keep the official-sources text; every `gh attestation verify` in a code block of README, SECURITY.md, and VERIFY.md pins the repo, the workflow file, the tag, and GitHub-hosted runners; VERIFY.md keeps the on-`main` step; every package that is not private is scoped `@johndfowler/` with this repository's `repository.url`. Checked against the old docs: 5 of the 7 fail there.
+- [docs/threat-model.md](docs/threat-model.md): two bullets under "This repository's own supply chain". No code, CLI output, or dependency changed; `DEPENDENCIES.md` unchanged.
+- **Numbers**, measured on this change: `pnpm drill` unchanged. Tests: core 893 (unchanged), proxy 366 → 373 (7 in `official-sources.test.ts`).
+
 ### Security: the release workflow no longer installs or builds in the job that can sign (2026-12-11)
 
 - **Two jobs** ([`.github/workflows/release.yml`](.github/workflows/release.yml)). `build` has `contents: read` only: it checks the tag, installs from the lockfile, builds, tests, runs the drill, packs, writes the SBOMs and `SHA256SUMS`, and hands the files over as a one-day artifact. `publish` (`needs: build`) has `contents: write`, `id-token: write`, and `attestations: write`, never checks out or installs anything, re-checks `SHA256SUMS` and refuses any file not listed in it, then attests and attaches the files as before. A dependency's install script or a poisoned build step can no longer ask for the OIDC token or read the write token. It does not help against someone who controls the tagged commit. No tag or release is cut in this change.

@@ -45,9 +45,24 @@ These are known limits, written down in [docs/threat-model.md](docs/threat-model
 
 If you think one of these limits is drawn in the wrong place, that is worth a public issue.
 
+## Official sources
+
+- The only code is [github.com/johndfowler/burgee](https://github.com/johndfowler/burgee). Release files come only from its Releases page, with attestations.
+- burgee is not on npm yet. When it is, the packages will be `@johndfowler/burgee` and `@johndfowler/burgee-core`. **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command.
+- There is no GitHub Pages site, Discord, app download, or binary anywhere else.
+- I never ask you to authorize an app, install a browser extension, or follow a link outside github.com, in an issue, a comment, or an email. A "security alert" that does is not from this project; please report it here privately.
+
 ## Check a download
 
-Release files from the first release after 2026-12-11 come with `SHA256SUMS` and a keyless build provenance attestation. [docs/VERIFY.md](docs/VERIFY.md) says how to check them, and what that does and does not prove. A file that fails the check is worth a private report.
+Release files from the first release after 2026-12-11 come with `SHA256SUMS` and a keyless build provenance attestation. Pin the workflow file and the tag when you check one, and then check that the commit it names is on `main`:
+
+```sh
+gh attestation verify FILE --repo johndfowler/burgee \
+  --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
+```
+
+[docs/VERIFY.md](docs/VERIFY.md) has every step, and what they do and do not prove. A file that fails the check is worth a private report.
 
 ## Supported versions
 
