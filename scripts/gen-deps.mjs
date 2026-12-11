@@ -168,10 +168,14 @@ if (actions.size) {
 const pyReq = join(ROOT, "examples", "fastapi", "requirements.txt");
 const pyLock = join(ROOT, "examples", "fastapi", "requirements.lock");
 if (existsSync(pyReq) && existsSync(pyLock)) {
-  const lock = readFileSync(pyLock, "utf8");
+  // Package names compare per PEP 503 (case and runs of "-", "_", "." do not matter); versions compare as exact text.
+  const norm = (n) => n.toLowerCase().replace(/[-_.]+/g, "-");
+  const pin = (l) => /^([A-Za-z0-9_.-]+)\s*==\s*([^\s;\\]+)/.exec(l.trim());
+  const locked = new Map();
+  for (const l of readFileSync(pyLock, "utf8").split("\n")) { const m = pin(l); if (m) locked.set(norm(m[1]), m[2]); }
   for (const l of readFileSync(pyReq, "utf8").split("\n").map((x) => x.trim()).filter((x) => x && !x.startsWith("#"))) {
-    const m = /^([A-Za-z0-9_.-]+)\s*==\s*([^\s;]+)/.exec(l);
-    if (m && !new RegExp(`^${m[1].replace(/[._-]/g, "[._-]")}==${m[2].replace(/\./g, "\\.")} `, "mi").test(lock)) {
+    const m = pin(l);
+    if (m && locked.get(norm(m[1])) !== m[2]) {
       console.error(`gen-deps: examples/fastapi/requirements.lock does not pin ${m[1]}==${m[2]}. Regenerate it (see examples/fastapi/README.md).`);
       process.exit(1);
     }
