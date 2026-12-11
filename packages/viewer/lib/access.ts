@@ -1,4 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { JWTVerifyGetKey } from "jose";
+import { verifyAgentAccessToken, wagConfig, type VerifiedAgent } from "./wag";
 
 /* Two shared secrets guard the approval and event routes. Both are server-side
    environment variables; nothing is generated at runtime.
@@ -11,7 +13,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
    The gate's token can never answer an approval, so an agent that reads the gate's
    environment still cannot approve its own request. Each route fails closed: when its
    secret is unset, shorter than 32 characters, or the two secrets are equal, the route
-   answers 503 and does nothing. */
+   answers 503 and does nothing.
+
+   Optional WAG mode (lib/wag.ts): the agent routes also accept a short-lived OAuth access token from one configured
+   authorization server, obtained by the gate with a Workload Authorization Grant. The reviewer routes never do:
+   answering an approval still needs BURGEE_REVIEWER_TOKEN. */
 
 export type AccessRole = "agent" | "reviewer";
 
@@ -66,4 +72,35 @@ export function requireRole(request: Request, role: AccessRole, env: Env = proce
     );
   }
   return undefined;
+}
+
+export type AgentAccess = { refused: Response; agent?: undefined } | { refused?: undefined; agent?: VerifiedAgent };
+
+/* The agent routes. Accepts the static BURGEE_AGENT_TOKEN (unless BURGEE_WAG_ONLY=1), or, when WAG is configured,
+   a verified access token. Any other bearer is a 401: a failed verify never falls back to allow. */
+export async function requireAgent(request: Request, env: Env = process.env, keys?: JWTVerifyGetKey): Promise<AgentAccess> {
+  const wag = wagConfig(env);
+  const secret = wag?.only ? undefined : configuredSecret("agent", env);
+  /* Equal static secrets keep every agent route closed, WAG or not. */
+  const sameSecrets = usable(env[ENV_NAME.agent]) && env[ENV_NAME.agent] === env[ENV_NAME.reviewer];
+  if ((!secret && !wag) || sameSecrets) {
+    return {
+      refused: Response.json(
+        { error: `This route is turned off. Set ${ENV_NAME.agent} (at least ${MIN_SECRET_LENGTH} characters, different from the other token), or the BURGEE_WAG_* settings, to turn it on.` },
+        { status: 503, headers: { "cache-control": "no-store" } },
+      ),
+    };
+  }
+  const unauthorized = (): AgentAccess => ({
+    refused: Response.json(
+      { error: "Missing or wrong bearer token." },
+      { status: 401, headers: { "cache-control": "no-store", "www-authenticate": "Bearer" } },
+    ),
+  });
+  const given = bearer(request);
+  if (!given) return unauthorized();
+  if (secret && timingSafeEqual(digest(given), digest(secret))) return {};
+  if (!wag) return unauthorized();
+  const agent = await verifyAgentAccessToken(given, wag, keys);
+  return agent ? { agent } : unauthorized();
 }

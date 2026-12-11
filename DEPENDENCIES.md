@@ -61,6 +61,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | `@opentelemetry/core` | 2.12.1 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
 | `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans. |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
+| `jose` | 6.2.3 | MIT | JSON Web Token and JWK Set primitives for optional Workload Authorization Grant (WAG) mode: the viewer verifies access tokens with it (signature, issuer, audience, expiry, an explicit algorithm allowlist); the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls crypto. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
 ### Development
@@ -111,6 +112,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | `@vercel/speed-insights` | 2.1.1 | Apache-2.0 | Page speed measurements for the viewer (URLs redacted). |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `botid` | 1.5.14 | SEE LICENSE IN LICENSE.md | Bot protection on the viewer's routes that cost money. |
+| `jose` | 6.2.3 | MIT | JSON Web Token and JWK Set primitives for optional Workload Authorization Grant (WAG) mode: the viewer verifies access tokens with it (signature, issuer, audience, expiry, an explicit algorithm allowlist); the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls crypto. |
 | `next` | 16.5.1 | MIT | Next.js framework for the trace viewer. |
 | `react` | 19.3.1 | MIT | React, for the trace viewer. |
 | `react-dom` | 19.3.1 | MIT | React DOM rendering for the trace viewer. |

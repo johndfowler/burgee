@@ -1,5 +1,5 @@
 import { ExportedEventSchema } from "@johndfowler/burgee";
-import { requireRole } from "@/lib/access";
+import { requireAgent } from "@/lib/access";
 import { appendDecisionEvent, listRecentDecisions } from "@/lib/decision-log";
 import { withViewerSpan } from "@/lib/metrics";
 
@@ -10,8 +10,8 @@ export async function GET(): Promise<Response> {
 
 /* Agent only (the burgee gate's --events-url): add one decision or notice event to the timeline. */
 export async function POST(request: Request): Promise<Response> {
-  const refused = requireRole(request, "agent");
-  if (refused) return refused;
+  const access = await requireAgent(request);
+  if (access.refused) return access.refused;
   return await withViewerSpan("burgee.viewer.decisions.post", {}, async (span) => {
     let body: unknown;
     try {

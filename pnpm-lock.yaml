@@ -303,6 +303,9 @@ importers:
       ai:
         specifier: ^7.1.2
         version: 7.1.2(zod@4.6.7)
+      jose:
+        specifier: ^6.2.3
+        version: 6.2.3
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -389,6 +392,9 @@ importers:
       botid:
         specifier: ^1.5.14
         version: 1.5.14(next@16.5.1(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      jose:
+        specifier: ^6.2.3
+        version: 6.2.3
       next:
         specifier: ^16.5.1
         version: 16.5.1(@opentelemetry/api@1.10.0)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

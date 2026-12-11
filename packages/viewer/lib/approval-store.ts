@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { approvalHookToken, resolveTier2Policy } from "./approval-policy";
 import { recordMetric } from "./metrics";
+import type { VerifiedAgent } from "./wag";
 import type { Tier2ApprovalInput, Tier2ApprovalOutcome, Tier2ResumePayload } from "@/workflows/approval";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
@@ -40,6 +41,8 @@ export type PendingApproval = {
   createdAt: string;
   status: "pending" | "answered";
   outcome?: Tier2ApprovalOutcome["outcome"];
+  /* Which agent asked, from a verified WAG access token. Absent with the static agent token. */
+  agent?: VerifiedAgent;
 };
 
 export type StartRun = (input: Tier2ApprovalInput) => Promise<{ runId: string }>;
@@ -57,6 +60,7 @@ const MAX_APPROVALS = 100;
 export async function createTier2Approval(
   raw: unknown,
   startRun: StartRun,
+  agent?: VerifiedAgent,
 ): Promise<{ id: string; runId: string; record: PendingApproval }> {
   const input = ApprovalCreateSchema.parse(raw);
   const id = randomUUID();
@@ -70,6 +74,7 @@ export async function createTier2Approval(
     cost: input.cost,
     spent: input.spent,
     cap: input.cap,
+    ...(agent ? { agent: agent.id } : {}),
   });
 
   const record: PendingApproval = {
@@ -83,6 +88,7 @@ export async function createTier2Approval(
     cap: input.cap,
     createdAt: new Date().toISOString(),
     status: "pending",
+    ...(agent ? { agent } : {}),
   };
   approvals.set(id, record);
   while (approvals.size > MAX_APPROVALS) {

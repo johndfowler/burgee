@@ -10,6 +10,8 @@ export type Tier2ApprovalInput = {
   cost: number;
   spent: number;
   cap: number;
+  /* The verified agent id from a WAG access token, when the gate used one. */
+  agent?: string;
 };
 
 export type Tier2ResumePayload = {

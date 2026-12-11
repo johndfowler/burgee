@@ -34,9 +34,12 @@ export type DecisionRecord = {
   scorer: "local" | "remote" | "remote_fallback" | "none";
   /* With a declared plan: in_plan, outside_plan, or plan_expired. */
   plan?: PlanCode;
+  /* With WAG: salted hash of the agent id (16 hex characters). Never the raw id or a token. */
+  agentHash?: string;
 };
 
 export function recordDecision(span: Span, r: DecisionRecord): void {
+  if (r.agentHash && /^[0-9a-f]{16}$/.test(r.agentHash)) span.setAttribute("burgee.agent.hash", r.agentHash);
   span.setAttribute("burgee.kind", r.kind);
   if (r.tier !== undefined) span.setAttribute("burgee.tier", r.tier);
   if (r.signals) span.setAttribute("burgee.signals", [...r.signals]);

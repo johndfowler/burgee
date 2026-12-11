@@ -1,4 +1,4 @@
-import { requireRole } from "@/lib/access";
+import { requireAgent } from "@/lib/access";
 import { approvalStatusFromRun, RunIdSchema } from "@/lib/approval-store";
 import { readApprovalRun } from "@/lib/workflow-runtime";
 
@@ -10,8 +10,8 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ runId: string }> },
 ): Promise<Response> {
-  const refused = requireRole(request, "agent");
-  if (refused) return refused;
+  const access = await requireAgent(request);
+  if (access.refused) return access.refused;
   const { runId } = await context.params;
   const parsed = RunIdSchema.safeParse(decodeURIComponent(runId));
   if (!parsed.success) {

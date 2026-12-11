@@ -106,12 +106,27 @@ export const ConfigSchema = z.strictObject({
     url: httpsOrLoopback,
     timeoutMs: z.number().int().min(1000).max(86_400_000).default(14_400_000),
   }).optional(),
+  /* Optional Workload Authorization Grant (draft-carleton-workload-authz-grant-02). When set, burgee exchanges the
+     grant at tokenEndpoint for a short-lived access token and sends that, instead of BURGEE_AGENT_TOKEN, to the
+     approval and event URLs; the session budget is kept per agent. No usable token means every remote approval is
+     "reject" (never a fallback to the static token). */
+  wag: z.strictObject({
+    tokenEndpoint: httpsOrLoopback,
+    /* RFC 8707 resource for the access token. Default: the origin of approvals.url (or events.url). */
+    resource: httpsOrLoopback.optional(),
+    /* Where the platform puts the grant: an environment variable (removed from the agent's environment) or a file. */
+    assertionEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/).default("BURGEE_WAG_ASSERTION"),
+    assertionFile: z.string().min(1).max(4096).optional(),
+    scope: z.string().regex(/^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$/).max(1000).optional(),
+    timeoutMs: z.number().int().min(100).max(30_000).default(5000),
+  }).optional(),
   /* Optional non-blocking decision/notice sink (for example the viewer's POST /api/decisions). Closed-set attributes only. */
   events: z.strictObject({
     url: httpsOrLoopback,
     timeoutMs: z.number().int().min(100).max(30_000).default(2000),
   }).optional(),
-}).refine((c) => c.budget.points["2"] >= c.budget.points["1"], { message: "budget.points.2 must be at least budget.points.1", path: ["budget", "points"] });
+}).refine((c) => c.budget.points["2"] >= c.budget.points["1"], { message: "budget.points.2 must be at least budget.points.1", path: ["budget", "points"] })
+  .refine((c) => !c.wag || Boolean(c.wag.resource || c.approvals || c.events), { message: "wag needs approvals.url, events.url, or wag.resource", path: ["wag"] });
 
 export type GateConfig = z.infer<typeof ConfigSchema>;
 
@@ -163,6 +178,14 @@ export function planOf(c: GateConfig): Plan | undefined {
 
 export function budgetOf(c: GateConfig): BudgetConfig {
   return { cap: c.budget.cap, points: { 1: c.budget.points["1"], 2: c.budget.points["2"] } };
+}
+
+/* The RFC 8707 resource a WAG access token is requested for. */
+export function wagResourceOf(c: GateConfig): string | undefined {
+  if (!c.wag) return undefined;
+  if (c.wag.resource) return c.wag.resource;
+  const url = c.approvals?.url ?? c.events?.url;
+  return url ? new URL(url).origin : undefined;
 }
 
 export function policyOf(c: GateConfig): PolicyConfig {

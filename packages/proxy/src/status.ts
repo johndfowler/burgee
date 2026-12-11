@@ -129,6 +129,9 @@ export type ApprovalTextInput = {
   title?: string;
   /* With a declared plan: whether the step was inside it. */
   plan?: PlanCode;
+  /* Which agent is asking, when a Workload Authorization Grant names one (its sub, cleaned to a safe label).
+     Shown to the person in the editor; never sent off the machine (telemetry carries only a salted hash). */
+  agent?: string;
 };
 
 const MAX_TITLE = 160;
@@ -143,7 +146,8 @@ export function approvalText(p: ApprovalTextInput): string {
   const title = t ? ` ("${clipLabel(t, MAX_TITLE)}")` : ""; /* cut on whole characters: never half an emoji */
   const risky = p.signals.filter((s) => tierOf(s) >= 2);
   const why = (risky.length > 0 ? risky : p.signals).map((s) => FACTS[s].means);
-  const parts = [`${BRAND} asks you: ${what}${tool}${title}.`, `This is ${TIER_TEXT[p.tier]}.`];
+  const agent = p.agent ? ` Agent: ${clipLabel(p.agent.replace(/[^A-Za-z0-9_.:/-]/g, "_"), 64)}.` : "";
+  const parts = [`${BRAND} asks you: ${what}${tool}${title}.${agent}`, `This is ${TIER_TEXT[p.tier]}.`];
   if (why.length > 0) parts.push(`Why: ${why.join(" ")}`);
   if (p.scoped) parts.push("In scope: a declared scope covers every target, so it counts as tier 1.");
   else if (p.scopesDeclared && p.preset === "strict") parts.push("The strict preset ignores declared scopes.");
