@@ -83,7 +83,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Prior art](#prior-art)
 - [Development](#development)
 
-Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Run it as a separate user](docs/separate-user.md) · [Check a download](docs/VERIFY.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Run it as a separate user](docs/separate-user.md) · [Check a download](docs/VERIFY.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Why
 
@@ -1057,6 +1057,8 @@ pnpm drill -- --framework acsc-agentic   # The drill as a gate test record again
 - [`DEPENDENCIES.md`](DEPENDENCIES.md): every dependency, its version and license, and why it is here. Regenerate with `node scripts/gen-deps.mjs` after changing a `package.json`.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). Platform roles are documented in [COVERAGE.md](COVERAGE.md). How to report a bug, propose a change, and how a release is made: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Everyone who takes part in this project agrees to follow the [Code of Conduct](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1). Report conduct concerns privately to [conduct@burgee.dev](mailto:conduct@burgee.dev).
 
 ## License
 

@@ -4,6 +4,8 @@ burgee is a permission gate for coding agents: before fx acts, it scores how muc
 
 This is a one-person project, and outside help is welcome. Everything below happens in public on GitHub, in English.
 
+Everyone who takes part, in issues, pull requests, and reviews, agrees to follow the [Code of Conduct](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1). Report conduct concerns privately to [conduct@burgee.dev](mailto:conduct@burgee.dev); a way past the gate still goes through [SECURITY.md](SECURITY.md).
+
 ## Before you open a pull request
 
 - For anything bigger than a small fix, open an issue first, so we can agree it is wanted before you spend time on it.
