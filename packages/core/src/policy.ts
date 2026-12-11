@@ -7,7 +7,8 @@ import type { Signal } from "./mapping.js";
 export type Decision = "allow" | "forward" | "deny";
 /* Fixed reason codes. Telemetry records these as error.type on a deny. */
 export type Reason = "tier_1" | "tier_2" | "tier_3" | "budget_exhausted" | "no_person" | "malformed_request" | "no_option"
-  | "delete_tripwire" | "session_halted" | "full_access_mode" | "outside_plan" | "plan_expired" | "self_changed";
+  | "delete_tripwire" | "session_halted" | "full_access_mode" | "outside_plan" | "plan_expired" | "self_changed"
+  | "internal_error";
 
 export type PolicyConfig = {
   budget: BudgetConfig;
@@ -50,4 +51,5 @@ export const REASON_TEXT: Record<Reason, string> = {
   outside_plan: "Outside the declared plan for this task. Sent to you for a yes or no.",
   plan_expired: "The declared plan for this task has expired. Sent to you for a yes or no.",
   self_changed: "burgee's own settings or program files changed after it started. It refuses every action until it is restarted; check what changed them first.",
+  internal_error: "Internal error: refused (fail closed). burgee could not score this action, so it refused it; later actions are still scored.",
 };
