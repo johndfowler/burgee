@@ -30,14 +30,6 @@ burgee can now check each call against a short list of actions someone approved 
 - **Tests:** [`packages/core/test/plan.test.ts`](packages/core/test/plan.test.ts) (matching, prefixes, fail-closed parsing, expiry with the clock passed in, tier 3 under every preset and code, drift counts) and [`packages/proxy/test/plan.test.ts`](packages/proxy/test/plan.test.ts) (settings and envelope validation, the gate end to end with reason codes, spans that carry no commands or paths, CI refusal, `note`, scopes versus plan, the drill cases with and without the plan). Core purity test passes; the core has no new dependency.
 - No package dependency changed; `DEPENDENCIES.md` is unchanged (`node scripts/gen-deps.mjs --check`).
 - Kindred work, for comparison (not implemented or depended on): the IETF individual draft draft-chen-oauth-agent-intent-token-05 (posted 11 December 2026; no formal standing), Microsoft agent-governance-toolkit intent-based authorization, IndyKite Intent Agent and AuthZEN, AARM, and just-in-time access in identity and access management.
-### Added: presenter mode for the scripted demo (2026-12-11)
-
-No scoring rule, signal, default, or package dependency changed. The demo still replays the recorded fx 0.0.19 session through the real gate, with no model and no network.
-
-- **Intro**: [`scripts/demo.mjs`](scripts/demo.mjs) opens with the burgee flag in plain ASCII (62 columns; red and bold only when stdout is a terminal) and a one-line tagline.
-- **Presenter notes**: before the intro and each section (sessions 1 to 5, the dial, remote approvals, the drill, the held-out check, browser agents, computer use, the deterministic core, and the close), a short plain-English note a presenter can read aloud. `--no-narrate` hides them.
-- **Pauses**: when stdin and stdout are both terminals, the demo waits for Enter after the intro ("Press Enter to start") and before each section, using `node:readline`. `--no-pause`, `BURGEE_DEMO_NOPAUSE=1`, `CI`, `--cast`, or piped input or output runs straight through. The Enter prompts are never written to the recording or to piped output, so that output stays byte-identical on rerun.
-- The recording [`demo/burgee-demo.cast`](demo/burgee-demo.cast) is regenerated with the flag and the notes (132 s, byte-identical on rerun). The README Demo section lists the flags. `DEPENDENCIES.md` is unchanged.
 
 ### Fixed: output spacing, and the drill's wording (2026-12-11)
 
