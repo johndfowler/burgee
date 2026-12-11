@@ -108,7 +108,7 @@ burgee pins the SHA-256 of its settings file, the plan envelope it names, and it
 
 ## Release provenance: what it proves
 
-From the first release after 2026-12-11, a version tag builds release tarballs, a CycloneDX SBOM per package, and `SHA256SUMS`, and signs a build provenance attestation for them with no stored key (GitHub OIDC and Sigstore; [VERIFY.md](VERIFY.md)). It proves a file was built by this repository's release workflow from a given commit on GitHub-hosted runners. It does not prove the code is safe, that every dependency or action upstream is trustworthy, or anything about a file built elsewhere. The repository holds no signing keys, deploy keys, or Actions secrets, so there is nothing there to steal.
+From the first release after 2026-12-11, a version tag builds release tarballs, a CycloneDX SBOM per package, and `SHA256SUMS`, and signs a build provenance attestation for them with no stored key (GitHub OIDC and Sigstore; [VERIFY.md](VERIFY.md)). It proves a file was built by this repository's release workflow from a given commit on GitHub-hosted runners. It does not prove the code is safe, that every dependency or action upstream is trustworthy, or anything about a file built elsewhere. The repository holds no signing keys, deploy keys, or Actions secrets, so there is nothing there to steal. Since 2026-12-11 the workflow has two jobs: install scripts, builds, and tests run in a read-only job with no OIDC token, and the job that can sign and write the release never checks out or installs anything. That keeps a poisoned dependency from asking for a signing token or the write token; it does not stop someone who controls the tagged commit, whose code is still what gets built and signed.
 
 ## This repository's own supply chain
 

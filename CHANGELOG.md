@@ -4,6 +4,14 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Security: the release workflow no longer installs or builds in the job that can sign (2026-12-11)
+
+- **Two jobs** ([`.github/workflows/release.yml`](.github/workflows/release.yml)). `build` has `contents: read` only: it checks the tag, installs from the lockfile, builds, tests, runs the drill, packs, writes the SBOMs and `SHA256SUMS`, and hands the files over as a one-day artifact. `publish` (`needs: build`) has `contents: write`, `id-token: write`, and `attestations: write`, never checks out or installs anything, re-checks `SHA256SUMS` and refuses any file not listed in it, then attests and attaches the files as before. A dependency's install script or a poisoned build step can no longer ask for the OIDC token or read the write token. It does not help against someone who controls the tagged commit. No tag or release is cut in this change.
+- **Test** ([`packages/proxy/test/workflow-shape.test.ts`](packages/proxy/test/workflow-shape.test.ts)): `release.yml` grants nothing at the top level, any job that checks out or installs holds no write scope, only `publish` holds signing and `contents: write` and it `needs: build`, runs no package manager, and checks `SHA256SUMS`; no other workflow asks for a signing scope (Scorecard keeps `id-token: write` for publishing its results). Checked against the old `release.yml`: 3 of the 6 fail there.
+- **Docs:** [docs/threat-model.md](docs/threat-model.md) (Release provenance), [docs/VERIFY.md](docs/VERIFY.md), CONTRIBUTING (how a release is made), and an amendment to [ADR 0016](docs/adr/0016-self-check-and-release-provenance.md). What a download's check proves is unchanged: the signer workflow is still `release.yml`.
+- **Dependencies:** `actions/download-artifact` v8.0.2 (MIT) added, pinned to its commit; `actions/upload-artifact` now also used in `release.yml`. `DEPENDENCIES.md` regenerated.
+- **Numbers**, measured on this change: `pnpm drill` unchanged. Tests: core 893 (unchanged), proxy 360 → 366 (6 in `workflow-shape.test.ts`).
+
 ### Security: fixes for the Dependabot alerts that could not update on their own, and a lockfile floor test (2026-12-11)
 
 - **What was stuck:** 26 open Dependabot alerts on four transitive packages: `tar` 7.5.24 (22 advisories, fixed in 8.0.0 and 8.0.2), `path-to-regexp` 6.1.0 (GHSA-9wv6-86v2-598j), `zod` 4.1.11 (GHSA-mrhx-c7xc-m3w5), and `minimatch` 10.2.6 (GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249). Each sits behind a parent that pins it exactly or by a range below the fix, and no newer release of those parents has moved yet (`@mapbox/node-pre-gyp` 2.0.3, `@vercel/routing-utils` 6.6.2, `@workflow/cli` 5.4.4, `@vercel/queue` 0.12.0, `archiver` 8.0.0 were checked), so a parent bump fixes none of them.
