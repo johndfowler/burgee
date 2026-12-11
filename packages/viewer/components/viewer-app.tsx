@@ -144,7 +144,7 @@ export function ViewerApp({ policy, recordedSpans, initialLiveEvents }: ViewerPr
       <header className="burgee-header">
         <h1>burgee trace viewer &amp; live Vercel Sandbox demo</h1>
         <p>
-          By John D. Fowler. Every blast-radius tier stays 100% deterministic in{" "}
+          By John D. Fowler. Every blast-radius tier stays fully deterministic in{" "}
           <code className="burgee-mono">@johndfowler/burgee-core</code>; models only run inside isolated sandboxes or
           explain fixed decisions after code decides.
         </p>

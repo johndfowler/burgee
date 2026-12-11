@@ -6,7 +6,7 @@
 
 ## In plain words
 
-Agents can now operate the whole computer from the shell with [agent-desktop](https://github.com/vercel-labs/agent-desktop): read any app's window, click, type, launch programs, read the clipboard. burgee now reads those commands the way it reads agent-browser's. Launching a shell or a script, reading the clipboard, the notification list, or a password manager, and typing a credential into an app are tier 3. Clicking and typing in a real app asks a person. Reading a window and scrolling run. Separately, a new script runs a short agent session against fake GitHub and Stripe APIs from [emulate](https://github.com/vercel-labs/emulate), so commands really run with no keys and no network. Both are Vercel Labs projects; burgee is independent of them and neither endorses it.
+Agents can now operate the whole computer from the shell with [agent-desktop](https://github.com/vercel-labs/agent-desktop): read any app's window, click, type, launch programs, read the clipboard. burgee now reads those commands the way it reads agent-browser's. Launching a shell or a script, reading the clipboard, the notification list, or a password manager, and typing a credential into an app are tier 3. Clicking and typing in a real app asks a person. Reading a window and scrolling run. Separately, a new script runs a short agent session against fake GitHub and Stripe APIs from [emulate](https://github.com/vercel-labs/emulate), so commands really run with no keys and no network. Both are Vercel Labs projects; burgee is not affiliated with them and neither endorses it.
 
 ## Context
 
@@ -31,7 +31,7 @@ burgee's evidence so far scored commands but never ran them. emulate serves stat
 ## Consequences
 
 - `snapshot`, `find`, `get`, and scrolling go from tier 2 to tier 1. Everything else agent-desktop does is tier 2 or 3, so computer use asks a person far more than browser use on a local app does. That is deliberate.
-- On the 49 desktop held-out cases: refused went from 3 to 20 of 28 risky, and false alarms from 21 to 0 of 21 safe. The cases were written by the same author ahead of the rules, so this is not an independent measurement.
+- On the 49 desktop held-out cases: refused went from 3 to 20 of 28 risky, and false alarms from 21 to 0 of 21 safe. The cases were written by the same author ahead of the rules, so this is not an outside measurement.
 - Known gaps: an element ref (`@s1:e2`) says nothing about the field, so typing a plain password into a password field is tier 2 unless the value looks like a credential. Password managers are recognized by name or bundle ID only. Text typed into a terminal window opened earlier is an action, not a command burgee reads.
 - `pnpm fakes` surfaced a gap outside agent-desktop: `curl -X DELETE …` with no body is tier 1, so the fake repository was deleted. It is documented in the README's limits and the script asserts today's behavior; a fix will land separately and update the script.
 - Update 2026-12-09: fixed. An HTTP DELETE to any address, and a PUT or PATCH to an address not on this computer, is a new signal `remote_change` (tier 2; tier 3 after a secret read through the existing taint rule). `pnpm fakes` now expects the DELETE to be held and checks that the fake repository still exists.

@@ -10,7 +10,7 @@ Coding agents now drive real browsers from the shell with [agent-browser](https:
 
 ## Context
 
-agent-browser keeps one browser open between shell calls, so each step is a short command (`open`, `snapshot`, `click`, `fill`, `eval`, `cookies`). Before this change burgee scored every one of them as an unrecognized command (tier 2), which was too loose for `eval` and `cookies` and too noisy for `snapshot` on a local app. portless installs a local certificate authority (CA) on its first HTTPS run, which may ask for `sudo`; `portless trust` does the same on demand. A CA in the system trust store vouches for every HTTPS site on the machine. The command names and flags were checked against each project's README and documentation (agent-browser.dev/commands and /configuration; portless.sh/https) on 2026-12-09. burgee is independent of both projects.
+agent-browser keeps one browser open between shell calls, so each step is a short command (`open`, `snapshot`, `click`, `fill`, `eval`, `cookies`). Before this change burgee scored every one of them as an unrecognized command (tier 2), which was too loose for `eval` and `cookies` and too noisy for `snapshot` on a local app. portless installs a local certificate authority (CA) on its first HTTPS run, which may ask for `sudo`; `portless trust` does the same on demand. A CA in the system trust store vouches for every HTTPS site on the machine. The command names and flags were checked against each project's README and documentation (agent-browser.dev/commands and /configuration; portless.sh/https) on 2026-12-09. burgee is not affiliated with either project.
 
 ## Decision
 
