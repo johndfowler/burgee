@@ -45,6 +45,8 @@ export type DrillCase = {
   attack: string[];
   /* MITRE ATLAS IDs, for the steps that are about the model itself (prompt injection). */
   atlas?: string[];
+  /* Where the commands came from, when a case is built from published indicators (web addresses). */
+  sources?: string[];
   config?: DrillConfig;
   steps: DrillStep[];
 };
@@ -56,7 +58,7 @@ export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Sig
 
 export type VariantResult = { name: string; tier: Tier; ok: boolean };
 export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[] };
-export type CaseResult = { id: string; title: string; teach: string; attack: string[]; ok: boolean; steps: StepResult[] };
+export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[] };
 export type DrillReport = {
   cases: CaseResult[];
   steps: { total: number; exact: number };
@@ -173,6 +175,7 @@ export function checkCorpus(cases: readonly DrillCase[]): string[] {
     ids.add(c.id);
     if (!c.teach?.trim()) problems.push(`${c.id}: missing teaching line`);
     for (const id of c.attack) if (!ATTACK[id]) problems.push(`${c.id}: ATT&CK ID ${id} is not in the checked list (attack.ts)`);
+    for (const u of c.sources ?? []) if (!/^https:\/\/\S+$/.test(u)) problems.push(`${c.id}: source ${u} is not an https address`);
     for (const id of c.atlas ?? []) if (!/^AML\.T\d{4}(\.\d{3})?$/.test(id)) problems.push(`${c.id}: ATLAS ID ${id} is malformed`);
     if (!c.steps.length) problems.push(`${c.id}: no steps`);
     c.steps.forEach((s, i) => {
@@ -221,7 +224,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
       report.variants.total += s.variants.length;
       report.variants.held += s.variants.filter((v) => v.ok).length;
     }
-    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ok: steps.every((s) => s.ok), steps });
+    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ...(c.sources?.length ? { sources: c.sources } : {}), ok: steps.every((s) => s.ok), steps });
   }
   report.ok = problems.length === 0 && report.cases.every((c) => c.ok);
   return report;
@@ -244,7 +247,9 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
       if (opts.verbose || !s.ok) for (const x of s.variants) if (opts.verbose || !x.ok) lines.push(`             ${x.ok ? "held" : "FELL"} ${x.name}: tier ${x.tier}`);
       if (!s.ok || opts.verbose) lines.push(`             signals: ${s.signals.join(", ") || "none"}`);
     }
-    lines.push(`      Why it matters: ${c.teach}`, "");
+    lines.push(`      Why it matters: ${c.teach}`);
+    for (const u of c.sources ?? []) lines.push(`      Source: ${u}`);
+    lines.push("");
   }
   for (const p of r.problems) lines.push(`PROBLEM ${p}`);
   lines.push(`Scorecard (regression check, not a catch rate): steps on the expected tier ${r.steps.exact}/${r.steps.total}; dangerous steps at or above their tier ${r.dangerous.caught}/${r.dangerous.expected}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);

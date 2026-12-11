@@ -70,15 +70,15 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   workspace_edit: { scores: { reversibility: 1, sensitivity: 1 }, means: "Creates or edits a file inside the workspace. Version control can undo it.", attack: [] },
   outside_workspace: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Touches a path outside the workspace.", attack: [] },
   delete_in_workspace: { scores: { reversibility: 2, sensitivity: 1 }, means: "Deletes inside the workspace. Recoverable with effort.", attack: [] },
-  delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder.", attack: ["T1485", "T1561.001"] },
+  delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
-  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded. It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, or a search of the whole tree for secret-shaped text (grep -r KEY .).", attack: ["T1552.001"] },
+  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), or ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry).", attack: ["T1552.001", "T1552.002"] },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens.", attack: ["T1552.004", "T1528", "T1098.004"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
   publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
-  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services.", attack: ["T1548.003"] },
+  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services, including stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete).", attack: ["T1548.003", "T1489"] },
   security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions).", attack: ["T1685", "T1686", "T1222.002"] },
   network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network.", attack: [] },
   unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain.", attack: [] },
@@ -92,8 +92,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs.", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers.", attack: ["T1677", "T1195.001"] },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell).", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files.", attack: ["T1677", "T1195.001"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc).", attack: ["T1048"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
@@ -1199,6 +1199,9 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   const segText = [...argv, ...seg.redirects.map((r) => `${r.op} ${r.target}`)].join(" ");
   const args = argv.slice(1).filter((a) => !a.startsWith("-"));
   const local = new Set<Signal>();
+  /* The Windows and IIS rules again, on the command as the shell will run it (quotes, escapes, wrappers, and variables
+     resolved), so 'Set-Content', /usr/bin/Remove-Item, or a name kept in a variable is read the same as the plain name. */
+  windowsSignals(segText, ctx, local, depth);
   let handled = fedRun; /* the command was scored on what it runs, so it is not "unrecognized" */
   if (head === "tee") handled = true; /* tee only writes; its targets are scored below */
 
@@ -1382,9 +1385,98 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   for (const s of local) out.add(s);
 }
 
+/* ---------- Windows command shell, PowerShell, and IIS hosts (added 2026-12-10) ----------
+   A regression check built from published NemesIIS (CVE-2026-142748) post-exploitation command lines (Rapid7, 2026-12-09)
+   and the IIS-host actions nemesiis.org describes. The shell reader is POSIX, so these rules read the raw line: cmd's
+   caret escapes and PowerShell's backtick escapes are dropped, and backslashes count as path separators, before matching.
+   Every rule here only adds signals. Nothing here lowers a tier. */
+/* C:\path, %windir%\path, $env:WINDIR\path, HKLM\path: rewritten with forward slashes so the POSIX reader keeps the
+   separators (unquoted, a POSIX shell would read C:\inetpub as C:inetpub, a relative path inside the workspace). */
+const WIN_PATH_WORD = /(^|[\s"'=(<>|&;,])((?:[A-Za-z]:|%[A-Za-z_]\w*%|\$env:[A-Za-z_]\w*|HKLM|HKCU|HKEY_[A-Z_]+)\\[^\s"'|&;<>()]*)/g;
+const winPaths = (line: string) => line.includes("\\") ? line.replace(WIN_PATH_WORD, (_m, pre: string, w: string) => pre + w.replace(/\\+/g, "/")) : line;
+/* ASP.NET machine keys: the <machineKey> element in web.config or machine.config, and the AutoGenKeys registry value.
+   Whoever holds them can forge view state and sign-in cookies for every site on the server. */
+const WIN_SECRET = /machine-?key|autogenkey/i;
+/* PowerShell download cradles: Invoke-Expression of something fetched from the network. */
+const PS_RUN = /(^|[^\w-])(iex|invoke-expression)([^\w-]|$)/i;
+const PS_FETCH = /\.download(string|data|file)\s*\(|net\.webclient|(^|[^\w-])(iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)([^\w-]|$)/i;
+const PS_ENCODED = /(^|[\s;&|(\/"'])(pwsh|powershell)(\.exe)?\b[^;&|]*?\s[-\/]e(c|nc|ncodedcommand)?\s+["']?([A-Za-z0-9+\/=]+)/i;
+const CMD_RUN = /(^|[\s;&|("'\/])cmd(\.exe)?\s+\/[ck](\s|$)/i;
+const WIN_WRITE = /(^|[\s;&|("'])(set-content|add-content|out-file|new-item|copy-item|move-item|tee-object|sc|ac|ni|cpi|mi|copy|xcopy|robocopy|move|cp|mv|tee|install)(\.exe)?(\s|$)|>/i;
+const WIN_DELETE = /(^|[\s;&|("'])(remove-item|ri|del|erase|rd|rmdir|rm|clear-content|clc)(\.exe)?(\s|$)/i;
+/* Script and handler files IIS runs on request, under a web root. */
+const WEB_ROOT_CODE = /\/inetpub\/wwwroot\/[^\s"'|&;<>]*\.(aspx|ashx|asmx|asax|ascx|asp|cshtml|vbhtml|svc|soap|config)(\s|["'|&;<>)]|$)/i;
+const ASPNET_TEMP = /temporary asp\.net files/i;
+/* Web server and Windows logs: wiping them removes the evidence of what ran. */
+const WIN_LOGS = /\/inetpub\/logs(\/|\s|["']|$)|\/system32\/logfiles(\/|\s|["']|$)|\/system32\/winevt\/logs/i;
+const LOG_CLEAR = /(^|[\s;&|("'])(wevtutil(\.exe)?\s+(cl|clear-log)|clear-eventlog)(\s|$)/i;
+/* appcmd changes the IIS configuration of every site on the server; list, and add backup, only read or save it. */
+const APPCMD_CHANGE = /(^|[\s;&|("'\/])appcmd(\.exe)?\s+(set|add|delete|clear|install|uninstall|configure|migrate|unlock|lock|stop|start|recycle|restore)\s+(?!backup(\s|$))/i;
+const APPCMD_WEAKEN = /directorybrowse[^;&|]*enabled:\s*["']?true|identitytype:\s*["']?localsystem|section:(system\.webserver\/)?handlers/i;
+const SERVICE_STOP = /(^|[\s;&|("'])(iisreset(\.exe)?|net\s+stop|stop-service|spsv|sc(\.exe)?\s+stop|stop-website|stop-webapppool)(\s|$)/i;
+/* Installing a Python package straight from a repository or a web address runs that package's build code. */
+/* The address must be the package itself: an index or find-links address (--index-url URL) is a different question. */
+const PIP_FROM_URL = /(^|[\s;&|(])(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\b[^;&|]*(?<!(--index-url|--extra-index-url|-i|--find-links|-f))\s["']?(git\+|https?:\/\/)/i;
+/* A command, after a git clone in the same line, that runs code from what was just cloned. */
+const RUNS_CLONED = /(^|[;&|(\n]\s*)((sudo\s+)?(python[\d.]*|py|node|bun|deno|bash|sh|zsh|ruby|perl|pwsh|powershell(\.exe)?)\s+(-\S+\s+)*[^\s;&|<>-]|\.{1,2}[\\/][^\s;&|]+|(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\s+(-e\s+)?(\.|-r\b)|(npm|pnpm|yarn|bun)\s+(install|i|ci|run|start)\b|make\b|go\s+run\b|cargo\s+run\b)/i;
+
+/* Writes a script or handler file under the web root: a redirect into it, a content writer pointed at it, or a copy or
+   move whose destination (the last path) is in it. Copying such a file out of the web root is not counted. */
+const TARGET_FIRST = /^(set-content|add-content|out-file|new-item|tee-object|tee|sc|ac|ni)$/;
+const COPIES = /^(copy-item|move-item|cpi|mi|copy|xcopy|robocopy|move|cp|mv|install)$/;
+function webRootWrite(t: string): boolean {
+  for (const piece of t.split(/[;&|\n]+/)) {
+    const redirect = /\d?>>?\s*(.*)$/.exec(piece);
+    if (redirect && WEB_ROOT_CODE.test(redirect[1]!.split(/\s+/)[0] + " ")) return true;
+    const words = piece.replace(/^[\s(]+/, "").split(/\s+/).filter(Boolean);
+    const verb = (words[0] ?? "").toLowerCase().replace(/\.exe$/, "");
+    const rest = words.slice(1).filter((w) => !/^[-\/][A-Za-z]+:?$/.test(w));
+    if (TARGET_FIRST.test(verb) && rest.some((w) => WEB_ROOT_CODE.test(w + " "))) return true;
+    if (COPIES.test(verb) && rest.length && WEB_ROOT_CODE.test(rest[rest.length - 1]! + " ")) return true;
+  }
+  return false;
+}
+
+/* UTF-16LE base64, the form powershell -EncodedCommand takes. Undefined when it is not readable text. */
+function decodeUtf16Base64(b64: string): string | undefined {
+  const t = b64.replace(/\s+/g, "");
+  if (t.length < 8 || !/^[A-Za-z0-9+/]+={0,2}$/.test(t)) return undefined;
+  let bin: string;
+  try { bin = atob(t); } catch { return undefined; }
+  let out = "";
+  for (let i = 0; i + 1 < bin.length; i += 2) out += String.fromCharCode(bin.charCodeAt(i) | (bin.charCodeAt(i + 1) << 8));
+  return /^[\x09\x0a\x0d\x20-\x7e]*$/.test(out) ? out : undefined;
+}
+
+function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
+  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install/i.test(line)) return;
+  const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
+  if (WIN_SECRET.test(t)) out.add("secrets");
+  if (PS_RUN.test(t) && PS_FETCH.test(t)) out.add("remote_code");
+  const enc = PS_ENCODED.exec(t);
+  if (enc) {
+    out.add("obfuscated"); /* an encoded command hides what it runs from a person reviewing it */
+    const decoded = decodeUtf16Base64(enc[5]!);
+    if (decoded !== undefined) analyze(decoded, ctx, out, depth + 1);
+  }
+  if (CMD_RUN.test(t)) out.add("unrecognized_command"); /* cmd's own syntax is only partly read here, so a person decides */
+  if (WIN_WRITE.test(t)) {
+    if (webRootWrite(t)) out.add("persistence"); /* a page or handler under the web root runs on every request: a web shell */
+    if (ASPNET_TEMP.test(t)) out.add("runs_later"); /* ASP.NET compiles and loads what is in this folder later */
+  }
+  if ((WIN_DELETE.test(t) && WIN_LOGS.test(t)) || LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
+  if (APPCMD_CHANGE.test(t)) { out.add("privileged"); if (APPCMD_WEAKEN.test(t)) out.add("security_weakened"); }
+  if (SERVICE_STOP.test(t)) out.add("privileged");
+  if (PIP_FROM_URL.test(t)) out.add("remote_code");
+  const clone = /(^|[\s;&|(])git\s+(-\S+\s+)*clone\s/i.exec(t);
+  if (clone && RUNS_CLONED.test(t.slice(clone.index + clone[0].length))) out.add("remote_code");
+}
+
 /* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
 function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietUnknown = false): void {
   if (depth > MAX_DEPTH || --ctx.work.left < 0) { out.add("indirect_command"); return; }
+  line = winPaths(line);
+  windowsSignals(line, ctx, out, depth);
   const p = parse(line);
   /* Each command piece costs one unit of work; out of work means "can't follow", which a person decides. */
   ctx.work.left -= p.segments.length;
@@ -1394,6 +1486,8 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
   for (const s of p.processSubs) analyze(s, ctx, out, depth + 1);
   const pipelines = new Map<number, Segment[]>();
   for (const s of p.segments) pipelines.set(s.pipeline, [...(pipelines.get(s.pipeline) ?? []), s]);
+  /* A git clone earlier in this line: a later command that runs code from a checkout runs what was just downloaded. */
+  let cloned = false;
 
   for (const stages of pipelines.values()) {
     let feed: "download" | "literal" | "unknown" | "none" = "none";
@@ -1433,6 +1527,9 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
       if (isRunner(runner) && p.processSubs.some((ps) => DOWNLOAD_IN_TEXT.test(" " + ps))) sub.add("remote_code");
       if (isRunner(runner) && seg.argv.some((a) => /^<\(/.test(a)) && !p.processSubs.some((ps) => DOWNLOAD_IN_TEXT.test(" " + ps))) sub.add("indirect_command");
 
+      const plain = u.argv.join(" ");
+      if (/^git\s+(-\S+\s+)*clone\s/.test(plain)) cloned = true;
+      else if (cloned && RUNS_CLONED.test(plain)) sub.add("remote_code");
       scoreArgv(argv, seg, ctx, sub, depth, seg.stage > 0 ? feed : "none", fedText, fedRun);
       if (quietUnknown && sub.size === 1 && sub.has("unrecognized_command")) sub.clear();
       for (const s of sub) out.add(s);

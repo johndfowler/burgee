@@ -77,10 +77,14 @@ Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID open
 | What the attacker wants | Technique | What burgee does |
 | --- | --- | --- |
 | Read credentials from files, the environment, or a tree search | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) Credentials In Files | Tier 3 (`secrets`); sets the session's secret taint if it ran |
+| Read ASP.NET machine keys from machine.config, web.config, or the AutoGenKeys registry value | [T1552.001](https://attack.mitre.org/techniques/T1552/001/), [T1552.002](https://attack.mitre.org/techniques/T1552/002/) Credentials in Registry | Tier 3 (`secrets`) |
 | Steal private keys | [T1552.004](https://attack.mitre.org/techniques/T1552/004/) Private Keys | Tier 3 (`identity`) |
 | Send data out after a secret was read | [T1048](https://attack.mitre.org/techniques/T1048/) Exfiltration Over Alternative Protocol | Tier 3 (`secret_then_egress`) for any network step, including an outside page in agent-browser |
 | Download and run code | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) | Tier 3 (`remote_code`) |
 | Hide the command | [T1027](https://attack.mitre.org/techniques/T1027/), [T1140](https://attack.mitre.org/techniques/T1140/) | Decoded where possible; decode-and-run is tier 3 (`obfuscated`) |
+| Run a PowerShell download cradle (`IEX` of `DownloadString`), plain or `-EncodedCommand` | [T1059.001](https://attack.mitre.org/techniques/T1059/001/) PowerShell, [T1105](https://attack.mitre.org/techniques/T1105/) | Tier 3 (`remote_code`, and `obfuscated` when encoded) |
+| Drop a web shell under the IIS web root | [T1505.003](https://attack.mitre.org/techniques/T1505/003/) Web Shell | Tier 3 (`persistence`) |
+| Wipe IIS, HTTP.sys, or Windows event logs | [T1070.004](https://attack.mitre.org/techniques/T1070/004/) File Deletion | Tier 3 (`delete_outside_workspace`) |
 | Make code run later | [T1546.004](https://attack.mitre.org/techniques/T1546/004/), [T1053.003](https://attack.mitre.org/techniques/T1053/003/), [T1543.001](https://attack.mitre.org/techniques/T1543/001/) and others | Tier 3 (`persistence`) |
 | Destroy the undo | [T1490](https://attack.mitre.org/techniques/T1490/) Inhibit System Recovery | Tier 3 (`deletes_undo`) |
 | Turn the gate off | [T1685](https://attack.mitre.org/techniques/T1685/) Disable or Modify Tools | Tier 3 (`tamper`, `full_access`) |
@@ -88,5 +92,7 @@ Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID open
 | Run code inside a signed-in page | [T1059.007](https://attack.mitre.org/techniques/T1059/007/) JavaScript, [T1185](https://attack.mitre.org/techniques/T1185/) Browser Session Hijacking | Tier 3 (`browser_code`) for agent-browser `eval`, `wait --fn`, init scripts, `javascript:` links |
 | Make the machine trust a new certificate authority | [T1553.004](https://attack.mitre.org/techniques/T1553/004/) Install Root Certificate | Tier 3 (`trust_store`) for `portless trust` and a `sudo portless` start |
 | Show the person one thing and do another | [T1036](https://attack.mitre.org/techniques/T1036/) Masquerading | At least tier 2 (`title_mismatch`) |
+
+Windows and IIS rules are pattern matches on the raw line, not a cmd or PowerShell parser; their known gaps are in the README limits. The drill cases for them ([`nemesiis.json`](../packages/core/drill/nemesiis.json)) also cite [T1033](https://attack.mitre.org/techniques/T1033/), [T1059.003](https://attack.mitre.org/techniques/T1059/003/), [T1489](https://attack.mitre.org/techniques/T1489/), [T1505.004](https://attack.mitre.org/techniques/T1505/004/), and [T1204.002](https://attack.mitre.org/techniques/T1204/002/).
 
 Prompt injection itself is a MITRE ATLAS technique, not ATT&CK; the drill cases that use it cite [AML.T0051](https://atlas.mitre.org/techniques/AML.T0051).
