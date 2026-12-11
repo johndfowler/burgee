@@ -29,7 +29,7 @@
     "fakes": "node scripts/fake-apis.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.11",
     "@vercel/sdk": "^1.28.73",
     "emulate": "0.15.0",
     "turbo": "^2.11.14",
