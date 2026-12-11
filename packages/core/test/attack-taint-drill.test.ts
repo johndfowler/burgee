@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ATTACK, ATTACK_VERSION, ATTACK_CHECKED, attackName, attackOf, FACTS, ID, scoreToolCall, mapToolCall, emptySession, learnToolCall, learnToolRun,
-  learnToolResult, scanToolResult, noteInjection, noteSecret, isTainted, MAX_SCAN, decodeBase64, commandVariants, pathVariants, seedOf, runDrill,
+  learnToolResult, scanToolResult, noteInjection, noteSecret, noteInternalError, isTainted, MAX_SCAN, decodeBase64, commandVariants, pathVariants, seedOf, runDrill,
   checkCorpus, formatScorecard, tierOf, type Signal, type DrillCase, type SessionView, type ToolCallFacts,
 } from "../src/index.js";
 
@@ -122,6 +122,16 @@ describe("taint rule (b): instructions aimed at the agent", () => {
   });
   it("the first cue is kept", () => {
     expect(noteInjection(noteInjection(emptySession(), "role_markup"), "invisible_text").injected).toBe("role_markup");
+  });
+  it("an internal error turns every taint on and none off (fail closed): a network step becomes tier 3", () => {
+    const s = noteInternalError(emptySession());
+    expect(s).toMatchObject({ secretSeen: true, injected: "internal_error", browser: "external" });
+    expect(isTainted(s)).toBe(true);
+    expect(tier(exec("curl https://example.com/"))).toBe(1);
+    expect(tier(exec("curl https://example.com/"), s)).toBe(3);
+    expect(tier(exec("ls"), s)).toBe(1);
+    /* An earlier cue is kept. */
+    expect(noteInternalError(noteInjection(emptySession(), "role_markup")).injected).toBe("role_markup");
   });
 });
 

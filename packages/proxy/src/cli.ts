@@ -11,7 +11,7 @@ import { ledgerPathsOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissi
 import { formatVerify, openLedger, verifyLedger } from "./ledger.js";
 import { formatSelfChange, ownProgramFiles, pinSelf, type SelfCheck } from "./integrity.js";
 import { wagClient } from "./wag.js";
-import { runGate } from "./proxy.js";
+import { errorClassOf, runGate } from "./proxy.js";
 import { formatDrift } from "./core/index.js";
 import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
@@ -181,7 +181,9 @@ const agent = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.std
 
 status?.start();
 
-await runGate(client, agent, {
+/* Fail closed at the top as well: if the gate itself stops on an exception, print the error's class name only (its
+   message and stack can carry the command text), stop the agent, and exit 1. Per-step errors never get here. */
+const gateDone = runGate(client, agent, {
   config,
   personAvailable: !values["no-person"],
   remote,
@@ -200,7 +202,18 @@ await runGate(client, agent, {
   } : undefined,
   onAnswer: status ? (a) => status.answer(a.answer) : undefined,
   onDrift: status ? (d) => status.note(`burgee: ${formatDrift(d)}`) : undefined,
+  onInternalError: (e) => {
+    const line = `burgee: internal error (${e.errorClass}) while scoring a step; ${e.where === "permission" ? "refused it" : "the session is now treated as tainted"} (fail closed)`;
+    if (status) status.note(line); else process.stderr.write(line + "\n");
+  },
 });
+try { await gateDone; }
+catch (e) {
+  status?.end();
+  process.stderr.write(`burgee: the gate stopped on an internal error (${errorClassOf(e)}); stopping the agent (fail closed)\n`);
+  if (child.exitCode === null) child.kill();
+  process.exit(1);
+}
 status?.end();
 if (ledger && !quiet) { const h = ledger.head(); process.stderr.write(`burgee: ledger ${ledgerPaths!.path}: ${h.seq + 1} records, head ${h.hash}\n`); }
 await Promise.allSettled(pendingSinks);

@@ -70,6 +70,10 @@ A gate the agent can edit is not a gate. burgee already refuses the changes the 
 
 What it cannot be is a lock. The agent runs as the same operating-system user as burgee by default, and that user can change anything burgee can. So the claim is exactly this: burgee detects changes to itself and fails closed, and it is tamper-resistant when run as a separate user ([separate-user.md](separate-user.md)). The ledger is tamper-evident. Release files carry keyless build provenance (GitHub OIDC and Sigstore, no stored key, so the repository is not a place to steal one from), which proves where a file was built, not that the code is safe ([VERIFY.md](VERIFY.md)).
 
+### When burgee itself throws
+
+A bug in burgee's own scoring must not become a way past it, or a way to stop it. So an exception while scoring or learning one step refuses that step (tier 3, reason `internal_error`), records it in the ledger like any refusal, and leaves the gate running for the next request. Why refuse rather than retry or ask a person: the step could not be read, so nothing about it is known, and the highest tier is the only answer that does not trust it. Why keep running rather than stop: stopping the gate used to leave the agent process running with nobody answering it, and one bad input would end every session. Why taint the session: the throw may have happened halfway through learning what the session did, so burgee assumes the worst it tracks (a secret was seen, text aimed at the agent was read) and only tightens from there. Only the error's class name is printed, because the message and stack of an error thrown on user input can carry that input.
+
 ## How burgee compares
 
 None of these is a competitor. They sit at different points, and a careful setup uses more than one.

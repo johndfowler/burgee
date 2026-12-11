@@ -21,7 +21,9 @@ export type FileNote =
   | { origin: "unknown" };
 
 /* Why the session is marked as having seen instructions aimed at the agent. Fixed labels only. */
-export type InjectionCue = "ignore_instructions" | "directive_to_agent" | "addressed_to_agent" | "hidden_comment" | "invisible_text" | "role_markup" | "too_long_to_scan";
+export type InjectionCue = "ignore_instructions" | "directive_to_agent" | "addressed_to_agent" | "hidden_comment" | "invisible_text" | "role_markup" | "too_long_to_scan"
+  /* Not text from a tool: burgee itself failed while scoring or learning a step in this session (fail closed, below). */
+  | "internal_error";
 
 export type SessionView = {
   files: ReadonlyMap<string, readonly FileNote[]>;
@@ -85,6 +87,10 @@ const sameNote = (a: FileNote, b: FileNote) => a.origin === b.origin && (a.origi
 /* Taint is sticky: these only ever turn it on. */
 export const noteSecret = (view: SessionView): SessionView => (view.secretSeen ? view : { ...view, secretSeen: true });
 export const noteInjection = (view: SessionView, cue: InjectionCue): SessionView => (view.injected ? view : { ...view, injected: cue });
+/* burgee threw while scoring or learning a step: it no longer knows what the session did, so assume the worst it
+   tracks. Every taint goes on (secret seen, instructions aimed at the agent, an external browser page); none comes off. */
+export const noteInternalError = (view: SessionView): SessionView =>
+  noteBrowser(noteInjection(noteSecret(view), "internal_error"), "external");
 /* Where the browser was pointed. "external" is sticky: a later local page does not clear it. */
 export const noteBrowser = (view: SessionView, page: "local" | "external"): SessionView =>
   view.browser === "external" || view.browser === page ? view : { ...view, browser: page };

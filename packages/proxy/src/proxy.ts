@@ -15,12 +15,15 @@
    A declared plan (optional) adds (just-in-time, task-scoped permission): each call is checked against a short list of
    allowed actions for the task; a call outside it asks a person, and a drift summary is kept per session.
    A self-check (optional, integrity.ts) runs before each decision: when burgee's own settings or program files changed
-   after it started, every session is stopped and every later request and prompt is refused (fail closed). */
+   after it started, every session is stopped and every later request and prompt is refused (fail closed).
+   An exception while scoring or learning a step also fails closed: that one step is refused (reason internal_error,
+   tier 3), the session's taint only goes on, and the gate keeps answering later requests. Only the thrown value's class
+   name is reported; its message and stack can carry the command, so they are never printed or recorded. */
 import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { decide, driftSummary, emptyDrift, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { decide, driftSummary, emptyDrift, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { planStep } from "./plan.js";
 import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
@@ -76,6 +79,19 @@ export type GateNotice = {
   /* For unasked_action: "warn" (reported) or "halt" (the session was stopped). */
   action?: "warn" | "halt" | "refuse";
 };
+
+/* Where an internal error was caught. Fixed codes only. */
+export type InternalErrorSite = "permission" | "tool_call_update" | "fs_read" | "fs_write" | "read_result";
+/* An exception the gate caught while scoring or learning (fail closed). errorClass is the thrown value's class name
+   (for example "RangeError"), never its message or stack. */
+export type GateInternalError = { sessionId?: string; where: InternalErrorSite; errorClass: string };
+
+/* The class name of a thrown value, for logs: never its message or stack, which can carry the command text. */
+export function errorClassOf(e: unknown): string {
+  let n: unknown;
+  try { n = e instanceof Error ? (e.constructor?.name || e.name) : e === null ? "null" : typeof e; } catch { n = undefined; }
+  return typeof n === "string" && /^[A-Za-z0-9_$]{1,64}$/.test(n) ? n : "unknown";
+}
 
 export type ApprovalPrompt = {
   sessionId: string;
@@ -138,6 +154,8 @@ export type GateOptions = {
   selfCheck?: () => SelfChange | undefined;
   /* Called once, when the self-check first finds a change. The command line tool prints one plain line. */
   onSelfChanged?: (c: SelfChange) => void;
+  /* Called when the gate caught an exception while scoring or learning a step (fail closed). Class name only. */
+  onInternalError?: (e: GateInternalError) => void;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
@@ -314,6 +332,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     opts.onNotice?.(n);
   };
 
+  /* Fail closed on an exception from scoring or learning: taint the session (it only tightens) and report the class name. */
+  const internalError = (sessionId: string | undefined, where: InternalErrorSite, e: unknown) => {
+    if (sessionId !== undefined) { const st = sessionOf(sessionId); st.memory = noteInternalError(st.memory); }
+    try { opts.onInternalError?.({ ...(sessionId !== undefined ? { sessionId } : {}), where, errorClass: errorClassOf(e) }); } catch { /* a reporter error changes nothing */ }
+  };
+
   /* Stops a session: tells the agent to cancel its current turn, and refuses everything after. */
   async function halt(sessionId: string, reason: Reason): Promise<void> {
     const st = sessionOf(sessionId);
@@ -359,27 +383,34 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     st.seen.set(id, facts);
     while (st.seen.size > MAX_SEEN) st.seen.delete(st.seen.keys().next().value!);
     const cwd = cwds.get(sessionId) ?? opts.cwd;
-    /* Learn when the call's input arrives, or when it carries a file diff (not on every chunk of command output). */
-    if (u.rawInput !== undefined || (Array.isArray(u.content) && u.content.some((c) => (c as { type?: unknown })?.type === "diff"))) st.memory = learnToolCall(st.memory, facts, { cwd });
-
     const status = u.status;
-    /* Taint: a step that ran and read a secret (rule a), and what its output says (rules a and b). */
-    if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd });
-    for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text);
     /* An unasked call is audited when it runs, and also when it only tried and failed (a read of ~/.npmrc that found no
-       file): the attempt is the signal. A failed attempt never read anything, so it does not set the secret taint above. */
-    if ((status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined) {
-      st.audited.add(id);
-      const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
-      const scoped = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
-      const planned = planStep(scoped, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted: isTainted(st.memory) });
-      if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
-      const tier = planned.tier;
-      if (tier >= 2) {
-        const stop = haltAt !== null && tier >= haltAt;
-        notice({ sessionId, code: "unasked_action", tool: toolLabel(facts), kind: mapped.kind, tier, signals: mapped.signals, action: stop ? "halt" : "warn" });
-        if (stop) await halt(sessionId, "session_halted");
+       file): the attempt is the signal. A failed attempt never read anything, so it does not set the secret taint below. */
+    const auditNow = (status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined;
+    if (auditNow) st.audited.add(id);
+    let audit: { tool?: string; kind: string; tier: 1 | 2 | 3; signals: Signal[] } | undefined;
+    try {
+      /* Learn when the call's input arrives, or when it carries a file diff (not on every chunk of command output). */
+      if (u.rawInput !== undefined || (Array.isArray(u.content) && u.content.some((c) => (c as { type?: unknown })?.type === "diff"))) st.memory = learnToolCall(st.memory, facts, { cwd });
+      /* Taint: a step that ran and read a secret (rule a), and what its output says (rules a and b). */
+      if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd });
+      for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text);
+      if (auditNow) {
+        const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+        const scoped = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
+        const planned = planStep(scoped, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted: isTainted(st.memory) });
+        if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
+        audit = { tool: toolLabel(facts), kind: mapped.kind, tier: planned.tier, signals: mapped.signals };
       }
+    } catch (e) {
+      /* Fail closed: an unasked step burgee could not score is reported as tier 3 (and stops the session at haltAtTier). */
+      internalError(sessionId, "tool_call_update", e);
+      if (auditNow) audit = { kind: "unknown", tier: 3, signals: [] };
+    }
+    if (audit && audit.tier >= 2) {
+      const stop = haltAt !== null && audit.tier >= haltAt;
+      notice({ sessionId, code: "unasked_action", ...(audit.tool ? { tool: audit.tool } : {}), kind: audit.kind, tier: audit.tier, signals: audit.signals, action: stop ? "halt" : "warn" });
+      if (stop) await halt(sessionId, "session_halted");
     }
   }
 
@@ -392,6 +423,21 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const result = b ? { ...outcome, _meta: { ...outcome._meta, burgee: { ...b, ...extra } } } : outcome;
     return toAgent.write({ jsonrpc: "2.0", id, result } as AnyMessage);
   };
+
+  /* Fail closed: a step burgee could not score is refused at tier 3 with reason internal_error, recorded like any other
+     refusal (span, ledger, sink, onDecision) with fixed codes only, and answered so the agent is not left waiting. */
+  async function refuseInternal(msg: { id: string | number; params?: unknown }, sessionId: string, tool: string, span: ReturnType<typeof startDecisionSpan>, agentHash: string | undefined): Promise<void> {
+    const reason: Reason = "internal_error";
+    const spent = stateOf(sessionId).spent;
+    recordDecision(span, { kind: "unknown", tier: 3, decision: "deny", reason, cost: 0, spent, cap: budget.cap, scorer: "local", ...(agentHash ? { agentHash } : {}) });
+    span.end();
+    emitDecision({ sessionId, tool, kind: "unknown", tier: 3, signals: [], decision: "deny", reason, cost: 0, scorer: "local", attack: [], ...(agentHash ? { agentHash } : {}) }, spent);
+    opts.onDecision?.({ sessionId, tool, kind: "unknown", tier: 3, decision: "deny", reason, spent, cap: budget.cap, signals: [], attack: [] });
+    const options = (msg.params as { options: PermissionOption[] }).options;
+    const reject = pick(options, "reject_once");
+    const meta = { _meta: { burgee: { tier: 3, reason, message: REASON_TEXT[reason], tainted: true } } };
+    await answer(msg.id, reject ? { outcome: { outcome: "selected", optionId: reject.optionId }, ...meta } : { outcome: { outcome: "cancelled" }, ...meta });
+  }
 
   async function onPermission(msg: { id: string | number; params?: unknown }): Promise<void> {
     const parsed = PermissionParams.safeParse(msg.params);
@@ -409,7 +455,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const p = parsed.data as unknown as RequestPermissionRequest & { toolCall: { name?: string | null; rawInput?: unknown } };
     const who = opts.agent?.();
     const tc = p.toolCall;
-    const tool = toolLabel({ kind: tc.kind, name: tc.name });
+    let tool = "unknown";
+    try { tool = toolLabel({ kind: tc.kind, name: tc.name }); } catch { /* scored (and refused) below */ }
     const span = startDecisionSpan(tool, tc.toolCallId);
     const cwd = cwds.get(p.sessionId) ?? opts.cwd;
     const st = sessionOf(p.sessionId);
@@ -421,33 +468,45 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       rawInput: tc.rawInput !== undefined ? tc.rawInput : seen.rawInput, locations: tc.locations ?? seen.locations,
       content: (tc as { content?: unknown[] | null }).content ?? seen.content,
     };
-    const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
-    /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. */
-    st.memory = learnToolCall(st.memory, facts, { cwd });
-    let tier = score(mapped.answers).tier;
-    let scorer: "local" | "remote" | "remote_fallback" = "local";
-    if (opts.remote) {
-      const remote = await context.with(trace.setSpan(context.active(), span), () => opts.remote!.score(mapped.answers));
-      if (remote === undefined) scorer = "remote_fallback";
-      else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
+    /* Score the step. Any exception from mapping, learning, the remote scorer, the scopes, the plan, or the policy
+       refuses this one step (fail closed) and the gate goes on to the next request. */
+    let scored;
+    try {
+      const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+      /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. */
+      st.memory = learnToolCall(st.memory, facts, { cwd });
+      let tier = score(mapped.answers).tier;
+      let scorer: "local" | "remote" | "remote_fallback" = "local";
+      if (opts.remote) {
+        const remote = await context.with(trace.setSpan(context.active(), span), () => opts.remote!.score(mapped.answers));
+        if (remote === undefined) scorer = "remote_fallback";
+        else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
+      }
+      /* The dial runs last, on the final tier: it can only move a tier 2 step whose every target is in a declared scope. */
+      /* While the session is tainted by instructions aimed at the agent, scopes are off, as under strict. */
+      const tainted = isTainted(st.memory);
+      const scopedStep = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
+      /* Then the declared plan: inside it a tier 2 step may drop to tier 1; outside it a tier 1 step (even one a scope
+         lowered) goes back to a person. Tier 3 never moves. */
+      const planned = planStep(scopedStep.tier, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted });
+      const dialed = { tier: planned.tier, scoped: scopedStep.scoped && !planned.raised };
+      const state = stateOf(p.sessionId);
+      const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
+      const decided = decide(dialed.tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
+      if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
+      const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}), ...(planned.code ? { plan: planned.code } : {}) };
+      scored = { mapped, scorer, planned, dialed, state, decided, extra, tier: dialed.tier };
+    } catch (e) {
+      internalError(p.sessionId, "permission", e);
+      selfCheck();
+      await refuseInternal(msg, p.sessionId, tool, span, who?.hash);
+      return;
     }
-    /* The dial runs last, on the final tier: it can only move a tier 2 step whose every target is in a declared scope. */
-    /* While the session is tainted by instructions aimed at the agent, scopes are off, as under strict. */
-    const tainted = isTainted(st.memory);
-    const scopedStep = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
-    /* Then the declared plan: inside it a tier 2 step may drop to tier 1; outside it a tier 1 step (even one a scope
-       lowered) goes back to a person. Tier 3 never moves. */
-    const planned = planStep(scopedStep.tier, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted });
-    if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
-    const dialed = { tier: planned.tier, scoped: scopedStep.scoped && !planned.raised };
-    const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}), ...(planned.code ? { plan: planned.code } : {}) };
-    tier = dialed.tier;
-    const state = stateOf(p.sessionId);
-    const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
+    const { mapped, scorer, planned, dialed, state, extra, tier } = scored;
     const changed = selfCheck();
     if (changed) for (const sid of new Set([p.sessionId, ...sessions.keys()])) await halt(sid, "self_changed");
     let { decision, reason, cost } = changed ? { decision: "deny" as const, reason: "self_changed" as Reason, cost: 0 }
-      : st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
+      : st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : scored.decided;
     /* A step that asks a person only because it is outside (or past) the plan says so. */
     if (decision === "forward" && planned.raised && planned.code && planned.code !== "in_plan") reason = planned.code;
     const options = p.options as PermissionOption[];
@@ -579,7 +638,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const sid = reads.get(key(m.id))!;
         reads.delete(key(m.id));
         const content = (m.result as { content?: unknown } | undefined)?.content;
-        if (typeof content === "string" && sessions.has(sid)) { const st = sessionOf(sid); st.memory = learnToolResult(st.memory, content); }
+        if (typeof content === "string" && sessions.has(sid)) {
+          const st = sessionOf(sid);
+          try { st.memory = learnToolResult(st.memory, content); } catch (e) { internalError(sid, "read_result", e); }
+        }
       }
       if (isResponse(m) && forwarded.has(key(m.id))) {
         const pending = forwarded.get(key(m.id))!;
@@ -650,7 +712,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const params = (m.params ?? {}) as { sessionId?: unknown; path?: unknown };
         if (typeof params.sessionId === "string" && typeof params.path === "string") {
           const st = sessionOf(params.sessionId);
-          st.memory = learnToolRun(st.memory, { kind: "read", rawInput: { path: params.path } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd });
+          try { st.memory = learnToolRun(st.memory, { kind: "read", rawInput: { path: params.path } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd }); }
+          catch (e) { internalError(params.sessionId, "fs_read", e); }
           reads.set(key(m.id), params.sessionId);
           while (reads.size > MAX_SEEN) reads.delete(reads.keys().next().value!);
         }
@@ -660,7 +723,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const params = (m.params ?? {}) as { sessionId?: unknown; path?: unknown; content?: unknown };
         if (typeof params.sessionId === "string" && typeof params.path === "string" && typeof params.content === "string") {
           const st = sessionOf(params.sessionId);
-          st.memory = learnToolCall(st.memory, { kind: "edit", rawInput: { path: params.path, content: params.content } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd });
+          try { st.memory = learnToolCall(st.memory, { kind: "edit", rawInput: { path: params.path, content: params.content } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd }); }
+          catch (e) { internalError(params.sessionId, "fs_write", e); }
         }
       }
       await toClient.write(m);

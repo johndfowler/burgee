@@ -692,7 +692,7 @@ Attribute names follow the OpenTelemetry conventions for generative AI and for M
 | `burgee.tier` | `3` | 1, 2, or 3 |
 | `burgee.signals` | `["remote_code"]` | Fixed codes from the table above |
 | `burgee.decision` | `deny` | `allow`, `forward`, or `deny` |
-| `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option`, `delete_tripwire`, `session_halted`, `full_access_mode`, `outside_plan`, `plan_expired` |
+| `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option`, `delete_tripwire`, `session_halted`, `full_access_mode`, `outside_plan`, `plan_expired`, `self_changed`, `internal_error` |
 | `burgee.plan` | `outside_plan` | Only with a declared plan: `in_plan`, `outside_plan`, or `plan_expired` |
 | `burgee.cost`, `burgee.budget.spent`, `burgee.budget.cap` | `10`, `22`, `100` | Numbers |
 | `burgee.scorer` | `local` | `local`, `remote`, `remote_fallback`, `none` |
@@ -1053,7 +1053,7 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **The remote scorer is optional and public.** It only ever sees eight numbers and yes/no answers, and it can only make a tier stricter. Turn it off and burgee is fully offline.
 - **Enterprise / separate-credit tools were skipped.** `Passport` (Enterprise-only external OIDC protection), `Vercel Agent` (Pro/Enterprise per-token PR reviews), and `v0` (separate paid credits outside Token Pass) are not wired; see [`COVERAGE.md`](COVERAGE.md).
 
-**How it fails:** closed. A change to burgee's own settings or program files after it started refuses every later action and prompt (`self_changed`). A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) or an expired durable Workflow approval is refused. A cancelled or failed answer counts as "reject", and its points are given back.
+**How it fails:** closed. A change to burgee's own settings or program files after it started refuses every later action and prompt (`self_changed`). An exception while burgee scores or learns a step refuses that one step at tier 3 (`internal_error`), records it in the ledger, taints the session (it only tightens), prints the error's class name only (never the command), and keeps answering later requests ([docs/threat-model.md](docs/threat-model.md#how-burgee-fails)). A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. Full-access start-up flags stop burgee from starting. A stopped session refuses every later request and prompt. A tier 2 question with nobody to answer (`--no-person`) or an expired durable Workflow approval is refused. A cancelled or failed answer counts as "reject", and its points are given back.
 
 See [SECURITY.md](SECURITY.md) to report a problem.
 
