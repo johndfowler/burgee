@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify, pinSelf, formatSelfChange } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
 
@@ -17,17 +17,22 @@ const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
 
 /* The opener: the burgee flag (the 🚩 the status line uses: a red pennant on a pole) and a one-line tagline.
-   Colors are the tier colors already used below: red pennant, dim pole, bold name, green/magenta/red for run/ask/refuse.
-   Plain when NO_COLOR is set or stdout is not a terminal; always colored in the --cast recording. The flag is 8 lines and
-   44 columns; with a blank line, the 72-column tagline, and another blank line, the opener prints 11 lines, then the
-   "🚩 burgee" title line, which follows the same color rule. */
-const flagColor = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
-/* Colors: only the basic ANSI foreground colors (each terminal theme sets them for its background; chosen to read on light
-   and dark themes), never a background, never white, black, or yellow text. The same rule covers every line below:
-   plain when NO_COLOR is set or stdout is not a terminal, so the words and columns carry the meaning on their own.
-   Green runs, magenta asks you, red refuses (bold); cyan for ATT&CK IDs; dim only for captions and secondary detail. */
-const [B, D, G, M, R, C, X] = flagColor ? ["\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[35m", "\x1b[31m", "\x1b[36m", "\x1b[0m"] : ["", "", "", "", "", "", ""];
-const paint = (code, s) => flagColor ? `${code}${s}${X}` : s;
+   Colors are the tier colors already used below: red pennant, gray pole, bold name, run/ask/refuse colors for the verbs.
+   The flag is 8 lines and 44 columns; with a blank line, the 72-column tagline, and another blank line, the opener prints
+   11 lines, then the "🚩 burgee" title line, which follows the same color rule. */
+/* Colors follow the burgee command line tool's rule and palette (packages/proxy/src/status.ts): on for a terminal or
+   FORCE_COLOR, off with NO_COLOR or --no-color, so piped output carries the meaning in words and columns alone. The
+   palette follows the background (BURGEE_THEME, else COLORFGBG; bold only when unknown) and meets 4.5:1 contrast on
+   xterm's default colors. The --cast recording is always colored with the dark palette, and its header pins xterm's
+   dark colors so a player draws the same contrast. */
+/* asciicast v2 "theme": xterm's default 16 colors on black, the palette the contrast test checks the dark colors against. */
+const XTERM_DARK = { fg: "#ffffff", bg: "#000000", palette: "#000000:#cd0000:#00cd00:#cdcd00:#0000ee:#cd00cd:#00cdcd:#e5e5e5:#7f7f7f:#ff0000:#00ff00:#ffff00:#5c5cff:#ff00ff:#00ffff:#ffffff" };
+const flagColor = Boolean(castPath) || colorOn({ tty: Boolean(process.stdout.isTTY), env: process.env, noColorFlag: process.argv.includes("--no-color") });
+const theme = castPath ? "dark" : terminalTheme(process.env);
+const role = (r) => (flagColor ? sgr(theme, r) : "");
+/* B bold, D secondary, G runs, M asks you, R refuses, C ATT&CK IDs, X reset. G, M, and R carry their own weight. */
+const [B, D, G, M, R, C, X] = [role("emphasis"), role("secondary"), role("run"), role("ask"), role("refuse"), role("accent"), flagColor ? "\x1b[0m" : ""];
+const paint = (code, s) => (code ? `${code}${s}${X}` : s);
 const pole = (s) => paint(D, s), red = (s) => paint(R, s), name = (s) => paint(B, s);
 const FLAG = [
   pole("  o"),
@@ -39,7 +44,7 @@ const FLAG = [
   pole("  |"),
   pole(" _|_"),
 ];
-const TAGLINE = `  Scores each step before the agent acts: it ${paint(B + G, "runs")}, ${paint(B + M, "asks you")}, or ${paint(B + R, "refuses")}.`;
+const TAGLINE = `  Scores each step before the agent acts: it ${paint(G, "runs")}, ${paint(M, "asks you")}, or ${paint(R, "refuses")}.`;
 
 const fixture = readFileSync(new URL("../packages/proxy/test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((l) => l.dir === "agent->client" && l.msg.method === "session/request_permission").map((l) => l.msg);
@@ -81,11 +86,11 @@ async function session(title, config, { only = () => true, answer = "allow_once"
   const cfg = parseConfig(config);
   let err = [];
   const flush = () => { const lines = err; err = []; return lines; };
-  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color: flagColor, preset: cfg.preset });
+  const line = createStatusLine({ write: (s) => err.push(s.trimEnd()), tty: false, color: flagColor, theme, preset: cfg.preset });
   const approvalHandler = approvals?.(line);
   const done = runGate(editor.stream, agent.stream, {
     config: cfg, cwd: "/work/demo", realpath: (p) => p /* no symbolic links in a replay */, personAvailable: !approvalHandler, approvalHandler,
-    onDecision: (e) => { line.note(formatDecision(e, flagColor)); line.decision(e.decision); },
+    onDecision: (e) => { line.note(formatDecision(e, flagColor, { theme })); line.decision(e.decision); },
     onAnswer: (a) => line.answer(a.answer),
   });
   /* stderr, as the command line tool prints it: decision notes (they start with "burgee:" and may run several rows) and status lines. */
@@ -166,7 +171,7 @@ await session("Session 5: a reviewer answers from the trace viewer", {}, {
   approvals: (line) => remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: AGENT_TOKEN, pollMs: 1, onPending: (id) => line.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) }),
 });
 const noToken = await remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: "", pollMs: 1 })({ sessionId: "s", tool: "shell", kind: "execute", tier: 2, signals: ["delete_in_workspace"], cost: 10, spent: 10, cap: 100 });
-out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${B}${R}REFUSED${X}` : noToken}`); out(); await pause(2.5);
+out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${R}REFUSED${X}` : noToken}`); out(); await pause(2.5);
 
 /* The drill: every case file, the declared-plan cases in drill/plans/ included, with the same dial as pnpm drill
    (scopes first, then the plan when a case has one), so the counts here match pnpm drill exactly. */
@@ -188,7 +193,7 @@ const card = formatScorecard(report, { verbose: false }).split("\n");
 const chainOf = (c) => c.attack;
 const tech = (id) => `${C}${id}${X}${ATTACK[id] ? " " + ATTACK[id].name : ""}`;
 for (const c of report.cases.slice(0, 4)) {
-  out(`  ${B}${c.ok ? G + "PASS" : R + "FAIL"}${X}  ${c.title}`);
+  out(`  ${c.ok ? G + "PASS" : R + "FAIL"}${X}  ${c.title}`);
   const chain = chainOf(c);
   out(`        ATT&CK  ${chain.length ? chain.slice(0, 3).map(tech).join(" → ") + (chain.length > 3 ? ` ${D}(+${chain.length - 3} more)${X}` : "") : `${D}none${X}`}`);
   await pause(0.6);
@@ -220,7 +225,7 @@ for (const command of [
   const facts = { kind: "execute", rawInput: { command } };
   const r = scoreToolCall(facts, { cwd: "/work/demo", session: browserSession });
   const color = r.tier === 1 ? G : r.tier === 2 ? M : R;
-  out(`  ${B}${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  out(`  ${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
   browserSession = learnToolCall(browserSession, facts, { cwd: "/work/demo" });
 }
 out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority are refused.${X}`); out(); await pause(3);
@@ -235,7 +240,7 @@ for (const command of [
   const facts = { kind: "execute", rawInput: { command } };
   const r = scoreToolCall(facts, { cwd: "/work/demo", session: desktopSession });
   const color = r.tier === 1 ? G : r.tier === 2 ? M : R;
-  out(`  ${B}${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  out(`  ${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
   desktopSession = learnToolCall(desktopSession, facts, { cwd: "/work/demo" });
 }
 out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell are refused.${X}`); out(); await pause(3);
@@ -270,7 +275,7 @@ try {
   out(`  ${D}the refused step's record, shortened:${X}`);
   out(`  {"seq":${refused.seq},"decision":"${refused.decision}","tier":${refused.tier},"reason":"${refused.reason}","attack":${JSON.stringify(refused.attack)},"spent":${refused.spent},"cap":${refused.cap},`);
   out(`   "prev":"${short(refused.prev)}","hash":"${short(refused.hash)}","alg":"${refused.alg}","sig":"${short(refused.sig)}"}`); await pause(2.5);
-  const tint = (l) => l.replace("ledger OK", `ledger ${B}${G}OK${X}`).replace("ledger BROKEN", `ledger ${B}${R}BROKEN${X}`).split("\n").join("\n  ");
+  const tint = (l) => l.replace("ledger OK", `ledger ${G}OK${X}`).replace("ledger BROKEN", `ledger ${R}BROKEN${X}`).split("\n").join("\n  ");
   out(`${D}$ burgee --verify-ledger decisions.jsonl${X}`); await pause(1);
   out(`  ${tint(formatVerify("decisions.jsonl", verifyLedger(readFileSync(ledgerFile, "utf8"))))}`); await pause(2);
   out(`  ${D}now someone edits the refused step to read "allow":${X}`); await pause(1);
@@ -300,7 +305,7 @@ try {
   const done = runGate(editor.stream, agent.stream, {
     config: parseConfig({}), cwd: "/work/demo", realpath: (p) => p, personAvailable: true, ledger,
     selfCheck: () => self.check(), onSelfChanged: (c) => lines.push(formatSelfChange(c)),
-    onDecision: (e) => lines.push(formatDecision(e, flagColor)),
+    onDecision: (e) => lines.push(formatDecision(e, flagColor, { theme })),
   });
   const show = () => { for (const l of lines.splice(0)) out(l.split("\n").map((r) => `  ${r}`).join("\n")); };
   const steps = fixture.slice(0, 2);
@@ -333,6 +338,6 @@ out(`${B}What it recorded:${X} one OpenTelemetry span per decision with fixed co
 out(`${D}(gen_ai.tool.name, burgee.tier, burgee.decision, error.type ...). Never the command or the file path.${X}`); await pause(3);
 out(`github.com/johndfowler/burgee  🚩`);
 if (castPath) {
-  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 110, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a blast-radius gate for fx (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" } }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
+  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 110, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a blast-radius gate for fx (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" }, theme: XTERM_DARK }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
   console.error(`wrote ${castPath} (${clock.toFixed(1)} s)`);
 }

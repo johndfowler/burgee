@@ -17,7 +17,7 @@ import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
 import { VERSION } from "./telemetry.js";
 import { agentEnv, httpEventSink, remoteApprovalHandler } from "./event-sink.js";
-import { formatDecision, lightBackground, noColor, quietFromEnv, statusLineFor } from "./status.js";
+import { colorOn, formatDecision, quietFromEnv, statusLineFor, terminalTheme } from "./status.js";
 
 const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
 
@@ -43,6 +43,7 @@ Options:
   --events-url <url>     Ship closed-set decision and notice events off the hot path
   --quiet                No status line and no decision notes on stderr
                          (same as "quiet": true in burgee.json, or BURGEE_QUIET=1)
+  --no-color             No colors (same as NO_COLOR=1)
   -h, --help             Show this help
   -v, --version          Show the version
 
@@ -59,8 +60,10 @@ Decision notes and status line (stderr only; stdout carries the protocol):
                     ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter
                     why     Downloads code and runs it.
   🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
-  Redrawn in place on a terminal, one plain line per change otherwise. Basic ANSI colors only, chosen for light
-  and dark themes; the words carry the meaning without them. NO_COLOR turns them off.
+  Redrawn in place on a terminal, one plain line per change otherwise. The words carry the meaning without colors.
+  Colors on a terminal only, or with FORCE_COLOR; NO_COLOR or --no-color turns them off. Basic ANSI colors only,
+  picked for 4.5:1 contrast on the background: set BURGEE_THEME=dark or light (or let the terminal's COLORFGBG say).
+  Without either, burgee uses bold only, no hue.
 `;
 
 const argv = process.argv.slice(2);
@@ -73,7 +76,7 @@ const { values } = parseArgs({
     config: { type: "string" }, remote: { type: "boolean" }, "no-person": { type: "boolean" },
     "trace-file": { type: "string" }, "approval-url": { type: "string" }, "events-url": { type: "string" },
     ledger: { type: "string" }, "verify-ledger": { type: "string" }, "ledger-key": { type: "string" },
-    quiet: { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
+    quiet: { type: "boolean" }, "no-color": { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
   strict: true,
 });
@@ -136,9 +139,10 @@ const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
-const color = Boolean(process.stderr.isTTY) && !noColor(process.env);
-const light = lightBackground(process.env);
-const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset });
+const noColorFlag = Boolean(values["no-color"]);
+const color = colorOn({ tty: Boolean(process.stderr.isTTY), env: process.env, noColorFlag });
+const theme = terminalTheme(process.env);
+const status = statusLineFor({ write: (s) => process.stderr.write(s), tty: Boolean(process.stderr.isTTY), env: process.env, quiet, preset: config.preset, noColorFlag });
 /* Optional WAG: a short-lived access token replaces BURGEE_AGENT_TOKEN for the approval and event URLs. */
 const wag = config.wag
   ? wagClient({ tokenEndpoint: config.wag.tokenEndpoint, resource: wagResourceOf(config)!, assertionEnv: config.wag.assertionEnv,
@@ -185,7 +189,7 @@ await runGate(client, agent, {
   onNotice: status ? (n) =>
     status.note(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
   onDecision: status ? (e) => {
-    status.note(formatDecision(e, color, { light }));
+    status.note(formatDecision(e, color, { theme }));
     status.decision(e.decision);
   } : undefined,
   onAnswer: status ? (a) => status.answer(a.answer) : undefined,

@@ -17,26 +17,57 @@ export const noColor = (env: Record<string, string | undefined>): boolean => (en
 /* BURGEE_QUIET=1 (or true, yes, on) works like --quiet. */
 export const quietFromEnv = (env: Record<string, string | undefined>): boolean => /^(1|true|yes|on)$/i.test(env.BURGEE_QUIET ?? "");
 
-/* Colors: only the basic ANSI foreground colors, which each terminal theme sets for its own background, chosen to read on
-   light and dark themes. Never 256-color or RGB, never a background, never white, black, or yellow text (yellow is
-   unreadable on a white background). Some default palettes still make one color faint on one background (green and cyan
-   on white, red on black), so every color is a cue, never the only signal: the words and the columns carry the meaning
-   when colors are off or faint. Dim only for secondary detail. */
-const SGR = { bold: "\x1b[1m", dim: "\x1b[2m", green: "\x1b[32m", magenta: "\x1b[35m", red: "\x1b[31m", cyan: "\x1b[36m", blue: "\x1b[34m", reset: "\x1b[0m" } as const;
-const paint = (color: boolean, code: keyof typeof SGR, s: string) => (color ? SGR[code] + s + SGR.reset : s);
-const verbPaint = (color: boolean, code: "green" | "magenta" | "red", s: string) => (color ? SGR.bold + SGR[code] + s + SGR.reset : s);
+/* FORCE_COLOR (https://force-color.org): set to anything but "", "0", or "false", colors stay on when the output is not a
+   terminal. NO_COLOR and --no-color still win: burgee never colors against an explicit "no". */
+export const forceColor = (env: Record<string, string | undefined>): boolean => !/^(|0|false)$/i.test(env.FORCE_COLOR ?? "");
+
+/* Colors on or off. Off with NO_COLOR or --no-color, whatever else is set. Otherwise on for a terminal, or with FORCE_COLOR. */
+export const colorOn = (o: { tty: boolean; env: Record<string, string | undefined>; noColorFlag?: boolean }): boolean =>
+  !noColor(o.env) && !o.noColorFlag && (o.tty || forceColor(o.env));
+
+/* The terminal's background, as far as burgee can tell. BURGEE_THEME=dark or light says it outright. Otherwise COLORFGBG
+   (set by some terminals, for example rxvt and iTerm2, as "foreground;background"): background 0 or 8 is dark, 7 or 15
+   is light. Anything else, or nothing, is "unknown". */
+export type Theme = "dark" | "light" | "unknown";
+export const terminalTheme = (env: Record<string, string | undefined>): Theme => {
+  const said = (env.BURGEE_THEME ?? "").toLowerCase();
+  if (said === "dark" || said === "light") return said;
+  const bg = Number((env.COLORFGBG ?? "").split(";").at(-1) || NaN);
+  return bg === 7 || bg === 15 ? "light" : bg === 0 || bg === 8 ? "dark" : "unknown";
+};
+
+/* Colors meet WCAG 2.2 SC 1.4.3 contrast (4.5:1 for normal text) on xterm's default 16-color palette, checked in
+   test/contrast.test.ts. No basic ANSI color reaches 4.5:1 on both a black and a white background, so the palette
+   follows the background:
+   - dark: the bright variants (90-97), which are the ones that read on black (red 31 and magenta 35 fall short).
+   - light: red 31, magenta 35, blue 34, never with bold (xterm draws bold 30-37 as the bright color, which is faint on
+     white). Green and cyan fall short on white in every variant, so RUNS is bold in the terminal's own foreground.
+   - unknown: no hue at all, only bold, so the text is the terminal's own foreground on its own background.
+   Never 256-color or RGB, never a background color, never dim (dim text falls short on one background or the other),
+   never yellow. Every color is a cue, never the only signal: the words and the columns carry the meaning without it.
+   Each value is the SGR parameter list; "" means the terminal's own foreground, normal weight. */
+export type ColorRole = "brand" | "emphasis" | "separator" | "secondary" | "waiting" | "blocked" | "run" | "ask" | "refuse" | "accent";
+export const PALETTES: Readonly<Record<Theme, Readonly<Record<ColorRole, string>>>> = {
+  dark: { brand: "1", emphasis: "1", separator: "90", secondary: "90", waiting: "95", blocked: "91", run: "1;92", ask: "1;95", refuse: "1;91", accent: "96" },
+  light: { brand: "1", emphasis: "1", separator: "", secondary: "", waiting: "35", blocked: "31", run: "1", ask: "35", refuse: "31", accent: "34" },
+  unknown: { brand: "1", emphasis: "1", separator: "", secondary: "", waiting: "1", blocked: "1", run: "1", ask: "1", refuse: "1", accent: "" },
+};
+/* The escape that starts a role's color, or "" when the role has none. */
+export const sgr = (theme: Theme, role: ColorRole): string => (PALETTES[theme][role] ? `\x1b[${PALETTES[theme][role]}m` : "");
+const RESET = "\x1b[0m";
+const paint = (color: boolean, theme: Theme, role: ColorRole, s: string) => (color && sgr(theme, role) ? sgr(theme, role) + s + RESET : s);
 
 /* 🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked */
-export function formatStatus(preset: Preset, c: StatusCounts, color = false): string {
-  const sep = paint(color, "dim", " · ");
+export function formatStatus(preset: Preset, c: StatusCounts, color = false, theme: Theme = "unknown"): string {
+  const sep = paint(color, theme, "separator", " · ");
   const waiting = `${c.waiting} waiting`;
   const blocked = `${c.blocked} blocked`;
   return [
-    paint(color, "bold", BRAND),
+    paint(color, theme, "brand", BRAND),
     preset,
     `${c.ran} ran`,
-    c.waiting > 0 ? paint(color, "magenta", waiting) : waiting,
-    c.blocked > 0 ? paint(color, "red", blocked) : blocked,
+    c.waiting > 0 ? paint(color, theme, "waiting", waiting) : waiting,
+    c.blocked > 0 ? paint(color, theme, "blocked", blocked) : blocked,
   ].join(sep);
 }
 
@@ -45,8 +76,10 @@ export type StatusLineOptions = {
   write: (s: string) => void;
   /* A terminal: redraw the line in place with a carriage return. Otherwise: one plain line per change. */
   tty: boolean;
-  /* Colors on. The command line tool turns them on only for a terminal, and never when NO_COLOR is set. */
+  /* Colors on. The command line tool turns them on for a terminal or FORCE_COLOR, and never with NO_COLOR or --no-color. */
   color: boolean;
+  /* The palette for the terminal's background (terminalTheme). Default "unknown": bold only, no hue. */
+  theme?: Theme;
   preset: Preset;
 };
 
@@ -73,7 +106,7 @@ export function createStatusLine(o: StatusLineOptions): StatusLine {
   let drawn = false;
   let last = "";
   const draw = () => {
-    const line = formatStatus(o.preset, c, o.color);
+    const line = formatStatus(o.preset, c, o.color, o.theme ?? "unknown");
     if (o.tty) { o.write(CLEAR + line); drawn = true; }
     else if (line !== last) o.write(line + "\n");
     last = line;
@@ -102,10 +135,10 @@ export function createStatusLine(o: StatusLineOptions): StatusLine {
 }
 
 /* How the command line tool picks the status line: none when quiet (the flag, the setting, or BURGEE_QUIET),
-   redrawn in place on a terminal, colors only on a terminal and only when NO_COLOR is not set. */
-export function statusLineFor(o: { write: (s: string) => void; tty: boolean; env: Record<string, string | undefined>; quiet: boolean; preset: Preset }): StatusLine | undefined {
+   redrawn in place on a terminal, colors as colorOn says, in the palette for terminalTheme. */
+export function statusLineFor(o: { write: (s: string) => void; tty: boolean; env: Record<string, string | undefined>; quiet: boolean; preset: Preset; noColorFlag?: boolean }): StatusLine | undefined {
   if (o.quiet || quietFromEnv(o.env)) return undefined;
-  return createStatusLine({ write: o.write, tty: o.tty, color: o.tty && !noColor(o.env), preset: o.preset });
+  return createStatusLine({ write: o.write, tty: o.tty, color: colorOn({ tty: o.tty, env: o.env, noColorFlag: o.noColorFlag }), theme: terminalTheme(o.env), preset: o.preset });
 }
 
 /* What a step is, in plain words, from its kind. */
@@ -174,7 +207,7 @@ export function approvalText(p: ApprovalTextInput): string {
    budget) stay for anyone who greps the log. Built from fixed codes only: never the command, a path, or the title. */
 
 export const VERBS = { allow: "RUNS", forward: "ASKS YOU", deny: "REFUSED" } as const;
-const VERB_COLOR = { allow: "green", forward: "magenta", deny: "red" } as const;
+const VERB_COLOR = { allow: "run", forward: "ask", deny: "refuse" } as const;
 export const DECISION_PREFIX = "burgee: ";
 const VERB_WIDTH = 10;
 const LABEL_WIDTH = 8;
@@ -196,17 +229,14 @@ export type DecisionNoteInput = {
   plan?: PlanCode;
 };
 
-/* COLORFGBG (set by some terminals, for example rxvt and iTerm2, as "foreground;background"): a background of 7 or 15 is
-   light. Optional: when it is missing, burgee assumes nothing and uses the defaults below. */
-export const lightBackground = (env: Record<string, string | undefined>): boolean => {
-  const bg = Number((env.COLORFGBG ?? "").split(";").at(-1));
-  return bg === 7 || bg === 15;
-};
+/* Kept for callers of 0.4: true when terminalTheme says the background is light. */
+export const lightBackground = (env: Record<string, string | undefined>): boolean => terminalTheme(env) === "light";
 
-/* One technique: "T1105 Ingress Tool Transfer", the ID in the accent color and the name in normal weight.
-   The accent is cyan, or blue when the terminal says its background is light (cyan is faint on white in several
-   default palettes; blue is faint on black). */
-const technique = (id: string, color: boolean, light = false) => paint(color, light ? "blue" : "cyan", id) + (ATTACK[id] ? " " + ATTACK[id]!.name : "");
+/* The theme from the older { light } option or a theme. */
+const themeOf = (t: Theme | boolean | undefined): Theme => (t === true ? "light" : t === false || t === undefined ? "unknown" : t);
+
+/* One technique: "T1105 Ingress Tool Transfer", the ID in the accent color and the name in normal weight. */
+const technique = (id: string, color: boolean, theme: Theme) => paint(color, theme, "accent", id) + (ATTACK[id] ? " " + ATTACK[id]!.name : "");
 
 /* Signals whose techniques happen one after the other, so they are shown as a chain with an arrow (download, then run).
    Every other signal lists techniques it can be evidence of, which are alternatives, so they are joined with commas. */
@@ -214,7 +244,7 @@ const SEQUENCE_SIGNALS: ReadonlySet<Signal> = new Set<Signal>(["remote_code"]);
 
 /* The ATT&CK line: "T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter". With signals, techniques
    follow the order the signals give them; without, the given order. Unknown IDs are shown bare. */
-export function attackLine(ids: readonly string[], color = false, signals: readonly Signal[] = [], light = false): string {
+export function attackLine(ids: readonly string[], color = false, signals: readonly Signal[] = [], theme: Theme | boolean = "unknown"): string {
   const want = new Set(ids);
   const groups: Array<{ ids: string[]; seq: boolean }> = [];
   const used = new Set<string>();
@@ -225,13 +255,13 @@ export function attackLine(ids: readonly string[], color = false, signals: reado
   }
   const rest = ids.filter((id) => !used.has(id));
   if (rest.length) groups.push({ ids: rest, seq: false });
-  return groups.map((g) => g.ids.map((id) => technique(id, color, light)).join(g.seq ? " → " : ", ")).join(", ");
+  return groups.map((g) => g.ids.map((id) => technique(id, color, themeOf(theme))).join(g.seq ? " → " : ", ")).join(", ");
 }
 
 /* The ATT&CK rows of a decision note: the line above, wrapped after a comma so no row runs past about 100 columns. */
-function attackRows(ids: readonly string[], color: boolean, signals: readonly Signal[], light: boolean): string[] {
+function attackRows(ids: readonly string[], color: boolean, signals: readonly Signal[], theme: Theme): string[] {
   const plain = attackLine(ids, false, signals);
-  const painted = attackLine(ids, color, signals, light);
+  const painted = attackLine(ids, color, signals, theme);
   const width = 100 - INDENT.length - LABEL_WIDTH;
   const pParts = plain.split(", "), cParts = painted.split(", ");
   const rows: string[] = [];
@@ -268,15 +298,16 @@ export function whatText(tool: string, kind: string): string {
 }
 
 /* The decision note, one string with one line per row (joined by "\n"). */
-export function formatDecision(e: DecisionNoteInput, color = false, opts: { light?: boolean } = {}): string {
+export function formatDecision(e: DecisionNoteInput, color = false, opts: { theme?: Theme; light?: boolean } = {}): string {
+  const theme = opts.theme ?? themeOf(opts.light);
   const verb = VERBS[e.decision];
-  const head = verbPaint(color, VERB_COLOR[e.decision], verb) + " ".repeat(VERB_WIDTH - verb.length);
+  const head = paint(color, theme, VERB_COLOR[e.decision], verb) + " ".repeat(VERB_WIDTH - verb.length);
   const tier = (e.tier ? `tier ${e.tier}` : "tier -").padEnd(LABEL_WIDTH);
   const what = whatText(e.tool, e.kind);
   const fields = [e.decision, e.reason, ...(e.scoped ? ["in scope"] : []), ...(e.plan && e.plan !== e.reason ? [e.plan] : []), `budget ${e.spent}/${e.cap}`].join(" · ");
-  const lines = [`${DECISION_PREFIX}${head}${tier}${what.padEnd(WHAT_WIDTH)}  ${paint(color, "dim", fields)}`];
+  const lines = [`${DECISION_PREFIX}${head}${tier}${what.padEnd(WHAT_WIDTH)}  ${paint(color, theme, "secondary", fields)}`];
   if (e.decision !== "allow") {
-    if (e.attack && e.attack.length > 0) attackRows(e.attack, color, e.signals ?? [], opts.light ?? false).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "ATT&CK" : "").padEnd(LABEL_WIDTH)}${r}`));
+    if (e.attack && e.attack.length > 0) attackRows(e.attack, color, e.signals ?? [], theme).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "ATT&CK" : "").padEnd(LABEL_WIDTH)}${r}`));
     const why = whyText(e.reason, e.signals);
     if (why) lines.push(`${INDENT}${"why".padEnd(LABEL_WIDTH)}${why}`);
   }

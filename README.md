@@ -336,6 +336,7 @@ Options:
 | `--ledger-key <file>` | With `--verify-ledger`: the public key to pin (`<ledger>.key.pub`). |
 | (no flag) | The [self-check](#self-check-burgee-watches-its-own-files) is on by default; `"selfCheck": false` in `burgee.json` turns it off. On exit with a ledger, burgee prints the ledger's head hash to copy off the machine. |
 | `--quiet` | No status line and no one-line notes on stderr. Same as `"quiet": true` in `burgee.json` or `BURGEE_QUIET=1`. |
+| `--no-color` | No colors on stderr. Same as `NO_COLOR=1`; wins over `FORCE_COLOR`. |
 
 burgee writes a short decision note per decision to stderr (see [Decision notes](#decision-notes)). stdout carries protocol messages only.
 
@@ -359,7 +360,15 @@ burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget
 
 Like every other burgee line on stderr, a note is built from fixed codes only: never the command, a path, or the agent's title. Your editor shows the command; a captured stderr log does not hold it.
 
-Colors are cues, never the only signal: bold green `RUNS`, bold magenta `ASKS YOU`, bold red `REFUSED`, cyan technique IDs with their names in normal weight, and dim trailing codes. Works on light and dark themes; `NO_COLOR` is supported. Only the 16 basic ANSI colors are used, which each terminal theme sets for its own background: no 256-color or RGB, no background colors, and no yellow, white, or black text. That is a choice, not a guarantee. In some default palettes a basic color is faint on one background (green and cyan on white in xterm and iTerm2's Light Background; red on black in Terminal.app's Pro), which is why the words and the columns carry the meaning on their own and read the same with colors off. If the terminal sets `COLORFGBG` to a light background, technique IDs use blue instead of cyan; nothing depends on it. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
+Colors are cues, never the only signal: the words and the columns carry the meaning and read the same with colors off. Only the 16 basic ANSI colors are used: no 256-color or RGB, no background colors, no dim, and no yellow. No basic color reaches 4.5:1 contrast on both a black and a white background, so the colors follow the background, and every one meets WCAG 2.2 SC 1.4.3 (4.5:1 for normal text) on xterm's default palette, checked by [`packages/proxy/test/contrast.test.ts`](packages/proxy/test/contrast.test.ts):
+
+| Background | `RUNS` | `ASKS YOU` | `REFUSED` | Technique IDs | Trailing codes |
+| --- | --- | --- | --- | --- | --- |
+| dark (`BURGEE_THEME=dark`, or `COLORFGBG` background 0 or 8) | bold bright green | bold bright magenta | bold bright red | bright cyan | gray |
+| light (`BURGEE_THEME=light`, or `COLORFGBG` background 7 or 15) | bold, your foreground | magenta | red | blue | your foreground |
+| unknown (neither set) | bold | bold | bold | your foreground | your foreground |
+
+Not every terminal sets `COLORFGBG`; without it and without `BURGEE_THEME`, you get bold only, in your terminal's own foreground. The check uses xterm's colors; your theme's palette may differ. Colors are on for a terminal or with `FORCE_COLOR`, and off with `NO_COLOR` or `--no-color`, which win over `FORCE_COLOR`. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
 
 Before this change the same refusal was one line: `burgee: deny shell tier 3 (tier_3) budget 12/100`.
 
@@ -371,7 +380,7 @@ burgee keeps one status line on stderr: the preset from the dial and what happen
 🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
 ```
 
-`ran` counts steps allowed by burgee or by you, `waiting` counts steps asking you right now, and `blocked` counts steps refused by burgee or by you. On a terminal the line is redrawn in place (a carriage return), and the decision notes print above it. When stderr is not a terminal (a log file, an editor's output panel), each change is a plain new line. Colors appear only on a terminal, and never when `NO_COLOR` is set; the flag emoji stays. The line uses the same basic colors as the decision notes (magenta `waiting`, red `blocked`), so it reads on light and dark themes. The line never goes to stdout. Turn it off with `--quiet`, `"quiet": true`, or `BURGEE_QUIET=1`.
+`ran` counts steps allowed by burgee or by you, `waiting` counts steps asking you right now, and `blocked` counts steps refused by burgee or by you. On a terminal the line is redrawn in place (a carriage return), and the decision notes print above it. When stderr is not a terminal (a log file, an editor's output panel), each change is a plain new line. Colors appear on a terminal or with `FORCE_COLOR`, and never with `NO_COLOR` or `--no-color`; the flag emoji stays. The line uses the same palette as the decision notes (`waiting` in the ask color, `blocked` in the refuse color, gray separators on a dark background). The line never goes to stdout. Turn it off with `--quiet`, `"quiet": true`, or `BURGEE_QUIET=1`.
 
 When a tier 2 step goes to you, the request your editor shows starts with burgee's words: what the step is, its tier, why, and whether a declared scope applied.
 
@@ -743,7 +752,7 @@ pnpm install && pnpm build
 pnpm demo
 ```
 
-The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`. Regenerate it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast`. The timestamp is fixed (2026-12-09 00:00 UTC, or `SOURCE_DATE_EPOCH`) and the clock is virtual, so the file is byte-identical on every run. Continuous integration runs the demo on every push.
+The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`. Regenerate it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast`. The timestamp is fixed (2026-12-09 00:00 UTC, or `SOURCE_DATE_EPOCH`) and the clock is virtual, so the file is byte-identical on every run. The recording uses the dark palette, and its header names xterm's default colors on black (asciicast `theme`), so a player that reads it draws the colors the contrast test checks. On a terminal, the demo follows the same color rules as burgee (`BURGEE_THEME`, `FORCE_COLOR`, `NO_COLOR`, `--no-color`); piped, it prints no escape codes. Continuous integration runs the demo on every push.
 
 The session itself was recorded by [`scripts/record-fx.mjs`](scripts/record-fx.mjs): it runs the real `fx acp --ask` against a small local server that sends fx scripted tool calls in the same format fx's own end-to-end tests use. No model, no network, no cost. Run it yourself with `FX_BIN=$(which fx) node scripts/record-fx.mjs out.jsonl`, and with `VIA_BURGEE=1` to send the same session through burgee.
 
