@@ -26,7 +26,8 @@
     "drill": "node scripts/drill.mjs",
     "heldout": "node scripts/heldout.mjs",
     "vercel:plan": "node --experimental-strip-types scripts/vercel-setup.ts --dry-run",
-    "fakes": "node scripts/fake-apis.mjs"
+    "fakes": "node scripts/fake-apis.mjs",
+    "image:context": "node scripts/image-context.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

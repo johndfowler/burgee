@@ -38,7 +38,7 @@ describe("workflow shape: release privileges", () => {
   const jobs = jobsOf(release);
 
   it("reads the release jobs", () => {
-    expect(jobs.map((j) => j.name)).toEqual(["build", "publish"]);
+    expect(jobs.map((j) => j.name)).toEqual(["build", "publish", "container", "npm"]);
   });
 
   it("grants nothing at the top level of release.yml", () => {
@@ -52,18 +52,68 @@ describe("workflow shape: release privileges", () => {
     }
   });
 
-  it("keeps signing and contents: write in the publish job only, which needs build", () => {
+  // Each job that can write or sign: exactly the scopes it needs, after build, with no checkout, no package manager
+  // beyond npm's own publish and view, and a checksum check on what build handed over.
+  const ALLOWED: Record<string, string[]> = {
+    publish: ["attestations", "contents", "id-token"],
+    container: ["attestations", "id-token", "packages"],
+    npm: ["id-token"],
+  };
+
+  it("keeps each write and signing scope in the one job that needs it, after build, with no checkout or install", () => {
     for (const job of jobs) {
-      const scopes = writeScopes(job);
-      if (job.name === "publish") {
-        expect(scopes.sort()).toEqual(["attestations", "contents", "id-token"]);
-        expect(job.text).toMatch(/^ {4}needs: build\s*$/m);
-        expect(job.text).not.toMatch(/actions\/checkout@|pnpm |npm |npx /);
-        expect(job.text).toMatch(/sha256sum -c SHA256SUMS/);
+      const scopes = writeScopes(job).sort();
+      const allowed = ALLOWED[job.name];
+      if (allowed) {
+        expect(scopes, job.name).toEqual(allowed);
+        expect(job.text, job.name).toMatch(/^ {4}needs: build\s*$/m);
+        expect(job.text, job.name).not.toMatch(/actions\/checkout@|setup-python@|pnpm\/action-setup@/);
+        // A command in command position (line start, after ; & | or $( or if/then): no pnpm, npx, or docker build, and
+        // npm only as npm publish, npm view, or npm --version.
+        const cmd = String.raw`(?:^\s*(?:-\s*)?(?:run:\s*)?|[;&|]\s*|\$\(\s*|\bif\s+|\bthen\s+)`;
+        const banned = new RegExp(`${cmd}(?:pnpm|npx|docker\\s+build)\\b|${cmd}npm\\s+(?!publish\\b|view\\b|--version\\b)`, "m");
+        for (const line of runLines(job.text)) expect(line, job.name).not.toMatch(banned);
+        expect(job.text, job.name).toMatch(/sha256sum -c (?:IMAGE\.)?SHA256SUMS/);
       } else {
-        expect(scopes.filter((s) => SIGNING.includes(s) || s === "contents"), job.name).toEqual([]);
+        expect(scopes, job.name).toEqual([]);
       }
     }
+  });
+
+  it("publishes to npm only with provenance, through trusted publishing, and only once it is switched on", () => {
+    const npm = jobs.find((j) => j.name === "npm")!;
+    expect(npm.text).toMatch(/^ {4}if: github\.repository == 'johndfowler\/burgee' && vars\.BURGEE_NPM_TRUSTED_PUBLISHING == 'true'\s*$/m);
+    expect(npm.text).toMatch(/npm publish "[^"]+" --provenance --access public/);
+    expect(npm.text).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN|registry-url|\$\{\{\s*secrets\./);
+    expect(release).not.toMatch(/\$\{\{\s*secrets\./);
+  });
+
+  it("pushes the image only to ghcr.io/johndfowler/burgee and attests the digest it pushed", () => {
+    const container = jobs.find((j) => j.name === "container")!;
+    expect(container.text).toMatch(/^ {4}if: github\.repository == 'johndfowler\/burgee'\s*$/m);
+    expect(container.text).toMatch(/IMAGE: ghcr\.io\/johndfowler\/burgee\s*$/m);
+    expect(container.text).toMatch(/skopeo copy --digestfile digest/);
+    expect(container.text).toMatch(/subject-digest: \$\{\{ steps\.push\.outputs\.digest \}\}/);
+    expect(container.text).toMatch(/push-to-registry: true/);
+  });
+
+  it("attaches the Homebrew formula to the release, listed in SHA256SUMS and attested", () => {
+    const build = jobs.find((j) => j.name === "build")!;
+    const publish = jobs.find((j) => j.name === "publish")!;
+    expect(build.text).toMatch(/gen-formula\.mjs --version "\$version" --dir release --out release\/burgee\.rb/);
+    expect(build.text).toMatch(/sha256sum -- \*\.tgz \*\.cdx\.json burgee\.rb > SHA256SUMS/);
+    expect(publish.text).toMatch(/release\/burgee\.rb/);
+    expect(publish.text).toMatch(/gh release (?:upload|create) "\$TAG" [^\n]*burgee\.rb/);
+  });
+
+  it("builds the image with no network in the release build and on every pull request", () => {
+    const build = jobs.find((j) => j.name === "build")!;
+    expect(build.text).toMatch(/docker build --network none/);
+    const ci = jobsOf(readFileSync(resolve(dir, "ci.yml"), "utf8")).find((j) => j.name === "image");
+    expect(ci, "ci.yml has an image job").toBeDefined();
+    expect(ci!.text).toMatch(/docker build --network none/);
+    expect(ci!.text).toMatch(/docker run --rm --network none/);
+    expect(ci!.text).not.toMatch(/docker push|skopeo|packages: write/);
   });
 
   it("gives no other workflow a signing scope except Scorecard's id-token for publishing results", () => {

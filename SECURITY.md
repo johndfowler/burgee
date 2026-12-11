@@ -49,6 +49,7 @@ If you think one of these limits is drawn in the wrong place, that is worth a pu
 
 - The only code is [github.com/johndfowler/burgee](https://github.com/johndfowler/burgee). Release files come only from its Releases page, with attestations.
 - burgee is not on npm yet. When it is, the packages will be `@johndfowler/burgee` and `@johndfowler/burgee-core`. **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command.
+- The container image, from the next release, is `ghcr.io/johndfowler/burgee` only, and the Homebrew tap is `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only.
 - There is no GitHub Pages site, Discord, app download, or binary anywhere else.
 - I never ask you to authorize an app, install a browser extension, or follow a link outside github.com, in an issue, a comment, or an email. A "security alert" that does is not from this project; please report it here privately.
 

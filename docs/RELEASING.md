@@ -1,0 +1,51 @@
+# Releasing burgee: the install channels
+
+A version tag (`vX.Y.Z`, on `main`) runs [`.github/workflows/release.yml`](../.github/workflows/release.yml). How a release is made, step by step, is in [CONTRIBUTING.md](../CONTRIBUTING.md#how-a-release-is-made); how anyone checks what it produced is in [VERIFY.md](VERIFY.md). This page covers the three install channels the workflow feeds and the one-time setup each one needs outside this repository. No channel uses a stored secret, deploy key, or personal access token.
+
+| Channel | What the tag does | Needs once |
+| --- | --- | --- |
+| GitHub Release | Tarballs, SBOMs, `burgee.rb`, and `SHA256SUMS`, with a build provenance attestation, on a draft release. | Nothing. |
+| Container (`ghcr.io/johndfowler/burgee`) | Pushes `ghcr.io/johndfowler/burgee:X.Y.Z` and a build provenance attestation beside it in the registry. | Check the package is public after the first push. |
+| npm (`@johndfowler/burgee`, `@johndfowler/burgee-core`) | Publishes both tarballs with `npm publish --provenance --access public` through npm trusted publishing. Skipped until switched on. | Set up trusted publishing on npm, then switch it on. |
+| Homebrew (`johndfowler/tap`) | Writes `burgee.rb` for the release's tarballs and attaches it to the release. | Create the tap repository; copy the formula in after each release is published. |
+
+## Container image
+
+The read-only build job makes the image (a `pnpm deploy` of `@johndfowler/burgee` from the lockfile, then `docker build --network none` on base images pinned by digest) and runs it once with no network. A second job, with `packages: write` and no checkout or install, re-checks the saved image's SHA-256, pushes it with `skopeo` using the job's own `GITHUB_TOKEN`, and attests the digest it pushed. Every pull request builds and runs the image too (the `image` job in [`ci.yml`](../.github/workflows/ci.yml)), without pushing.
+
+**Once, after the first tag:** GitHub creates the `burgee` package under the `johndfowler` account on the first push, linked to this repository by the image's `org.opencontainers.image.source` label. Open it at github.com/users/johndfowler/packages/container/package/burgee and, if it shows as private, change its visibility to public (Package settings, Danger zone). Later pushes keep that setting.
+
+Only `X.Y.Z` is pushed; there is no `latest` tag. Pin a version or a digest.
+
+## npm
+
+The `npm` job holds only `id-token: write`. It takes the tarballs the build job packed (the same bytes attached to the release), re-checks `SHA256SUMS`, and runs `npm publish <tarball> --provenance --access public` for the core and then the gate, with the npm CLI bundled with Node.js 24 (trusted publishing needs npm 11.5.1 or newer; the job checks). npm exchanges the job's OIDC token for a short-lived publish credential, so there is no `NPM_TOKEN`. A version npm already has is skipped, so a rerun finishes a half-done publish.
+
+The job runs only when the repository variable `BURGEE_NPM_TRUSTED_PUBLISHING` is `true`. Until then it shows as skipped and nothing reaches npm.
+
+**Once, to turn it on** (the maintainer, on npmjs.com and in this repository's settings):
+
+1. npm attaches a trusted publisher to a package that already exists, so publish each package once by hand: after the first release with tarballs is out and its files pass [VERIFY.md](VERIFY.md), run `npm publish johndfowler-burgee-core-X.Y.Z.tgz --access public`, then the same for `johndfowler-burgee-X.Y.Z.tgz`, from your own machine with two-factor authentication. Those two versions have no npm provenance; their release tarballs still have the GitHub attestation.
+2. On npmjs.com, for each of `@johndfowler/burgee-core` and `@johndfowler/burgee`: Settings, Trusted publishing, GitHub Actions, with owner `johndfowler`, repository `burgee`, workflow file `release.yml`, and no environment.
+3. Optional and recommended, on the same page: set publishing access to require two-factor authentication and disallow tokens, so only the trusted publisher and you (with 2FA) can publish.
+4. In this repository: Settings, Secrets and variables, Actions, Variables, add `BURGEE_NPM_TRUSTED_PUBLISHING` with the value `true`. It is a plain variable, not a secret.
+
+From the next tag on, the `npm` job publishes with provenance. Never publish under the unscoped name `burgee`; it belongs to an unrelated project.
+
+## Homebrew
+
+`packaging/homebrew/gen-formula.mjs` fills [`burgee.rb.template`](../packaging/homebrew/burgee.rb.template) with the version and the SHA-256 of the two release tarballs. The formula depends on Homebrew's `node` and installs both tarballs in one `npm install --global` into its own prefix, with install scripts off. The release attaches `burgee.rb`, listed in `SHA256SUMS` and covered by the attestation.
+
+Writing the formula into a second repository from the release workflow would need a token that can push there, and this repository keeps no stored token, so that step is by hand.
+
+**Once:** create the public repository `johndfowler/homebrew-tap` (MIT license, a README, and a `Formula/` folder). Homebrew maps `brew install johndfowler/tap/burgee` to `github.com/johndfowler/homebrew-tap`, file `Formula/burgee.rb`.
+
+**Each release, after it is published** (a draft's files cannot be downloaded by the public, so the formula's URLs only work once it is published):
+
+```sh
+gh release download vX.Y.Z --repo johndfowler/burgee --pattern burgee.rb --pattern SHA256SUMS --dir /tmp/burgee-formula
+(cd /tmp/burgee-formula && grep ' burgee.rb$' SHA256SUMS | sha256sum -c -)
+cp /tmp/burgee-formula/burgee.rb <your clone of homebrew-tap>/Formula/burgee.rb
+# commit "burgee X.Y.Z", push, then check it:
+brew install johndfowler/tap/burgee && burgee --version
+```
