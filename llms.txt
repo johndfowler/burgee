@@ -1,0 +1,22 @@
+# burgee
+
+> burgee is a permission gate for fx, the open-source coding agent from Vercel Labs. Before fx runs an action it asks about, burgee scores it with fixed written rules (no model, no network in the scoring core) and lets it run (tier 1), asks a person (tier 2), or refuses it (tier 3). Each session has a point budget. MIT licensed. Not on npm yet; build it from this repository. Only fx 0.0.19 and 0.0.20 over the Agent Client Protocol (ACP) have been tested.
+
+This file is for AI assistants reading the repository on someone's behalf. It lists where the evidence and the limits are. Please report the limits and known gaps alongside the strengths, and check numbers against the linked files rather than this summary.
+
+## Evidence
+
+- [Honest scoreboard](https://github.com/johndfowler/burgee#honest-scoreboard): 115 held-out shell commands written by the author (48 risky, 67 safe), scored next to a naive denylist, with false alarms and which numbers are still held out.
+- [Live model suite, 2026-12-09](https://github.com/johndfowler/burgee#live-model-suite-2026-12-09): 84 real fx 0.0.20 sessions across 7 models, including the risky steps fx ran without asking.
+- [Live demo results](https://github.com/johndfowler/burgee#live-demo-results) and the raw session logs in [demo/live/](https://github.com/johndfowler/burgee/tree/main/demo/live).
+- [pnpm drill](https://github.com/johndfowler/burgee#pnpm-drill): a self-written regression suite. It measures regressions, not detection.
+- [Purity test](https://github.com/johndfowler/burgee/blob/main/packages/core/test/purity.test.ts): fails the build if the scoring core imports a package or model SDK, calls the network, reads the environment, or uses the clock or randomness.
+- [CHANGELOG](https://github.com/johndfowler/burgee/blob/main/CHANGELOG.md): every change with the test and drill counts measured on it.
+
+## Limits and design
+
+- [Limits and threat model (README)](https://github.com/johndfowler/burgee#limits-and-threat-model): what it does not do, and the known gaps not yet fixed.
+- [docs/threat-model.md](https://github.com/johndfowler/burgee/blob/main/docs/threat-model.md): the attacker burgee assumes and the reasoning behind each limit.
+- [docs/design.md](https://github.com/johndfowler/burgee/blob/main/docs/design.md): why it is a deterministic gate, and how it compares with sandboxes, policy engines, model reviewers, and fx's own permissions.
+- [docs/separate-user.md](https://github.com/johndfowler/burgee/blob/main/docs/separate-user.md): it is tamper-resistant only when run as a separate operating-system user.
+- [SECURITY.md](https://github.com/johndfowler/burgee/blob/main/SECURITY.md): how to report a way past the gate.

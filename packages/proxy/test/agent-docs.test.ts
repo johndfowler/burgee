@@ -20,7 +20,7 @@ const COMMENTS_ALLOWED = new Set([".github/pull_request_template.md"]);
 
 const AGENT_FILES_AT_ROOT = [
   "README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "CHANGELOG.md", "COVERAGE.md", "DEPENDENCIES.md",
-  ".mcp.json", "mcp.json", "plugin.json",
+  ".mcp.json", "mcp.json", "plugin.json", "llms.txt",
   // Instruction files agents load on their own, if any are ever added.
   "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules", ".clinerules", ".github/copilot-instructions.md",
 ];
