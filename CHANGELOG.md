@@ -4,6 +4,14 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Security: a test that keeps hidden text out of the files agents read, and pins the MCP URL (2026-12-11)
+
+- **Test** ([`packages/proxy/test/agent-docs.test.ts`](packages/proxy/test/agent-docs.test.ts)): fails on invisible or direction-changing Unicode (zero-width characters, bidirectional controls, the byte order mark, Unicode tag characters, soft hyphen) and on HTML comments in the files a coding agent reads here: README, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, COVERAGE, DEPENDENCIES, `docs/`, `skills/`, `.github/` (HTML comments allowed only in the pull request template), `plugin.json`, `.claude-plugin/`, `.mcp.json`, `mcp.json`, package and example READMEs, the scorer's agent instructions, and `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.cursor/`, or `.github/copilot-instructions.md` if one is ever added. The drill corpora are left out on purpose (they hold attack strings). Each finding names the file, line, and code point.
+- **MCP URL pinned:** `.mcp.json` and `mcp.json` must each hold exactly one server, `burgee-blast-radius`, over HTTP at `https://mcp.johndfowler.com/mcp`, with no `command`; both plugin manifests must point at those files; every mention of the `mcp.johndfowler.com` host in an agent-facing file must be that exact URL.
+- Self-test with the shapes from published attacks (a zero-width space, a right-to-left override, a phrase spelled in tag characters, a leading byte order mark, a "maintainer bot" HTML comment); checked by hand that a zero-width space and comment in `docs/` and a changed URL in `mcp.json` fail it. Today's files pass unchanged.
+- **Docs:** [docs/threat-model.md](docs/threat-model.md) (with the limit: issue and pull request text lives on GitHub, so agents that triage the repository must treat it as data and strip comments and hidden characters first), CONTRIBUTING ("What a change must meet").
+- **Numbers**, measured on this change: `pnpm drill` unchanged. Tests: core 893 (unchanged), proxy 373 → 380 (7 in `agent-docs.test.ts`). No dependency change.
+
 ### Added: a Code of Conduct (2026-12-11)
 
 - [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md): the Contributor Covenant 2.1, verbatim, with conduct@burgee.dev as the private enforcement contact. Linked from the README and [CONTRIBUTING.md](CONTRIBUTING.md). Not added to any package; no code, tests, or demo output changed; `DEPENDENCIES.md` unchanged.
