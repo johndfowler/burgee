@@ -1,0 +1,1831 @@
+{
+  "id": "acsc-agentic",
+  "title": "Careful adoption of agentic AI services",
+  "publisher": "ASD's ACSC, CISA, NSA, Canadian Centre for Cyber Security, NCSC-NZ, NCSC-UK",
+  "source": "https://www.cyber.gov.au/publication/careful-adoption-of-agentic-ai-services",
+  "published": "2026-05-01",
+  "reviewed": "2026-12-11",
+  "scope": "the 126 recommended best practices under 'Best practices for securing agentic AI systems', one entry each, in the guidance's order. Appendix A (prerequisites) and the Appendix B case study are not mapped.",
+  "controls": [
+    {
+      "id": "CC-1",
+      "phase": "Designing secure agents",
+      "section": "Controlled context",
+      "practice": "Structure prompt context with a clear instruction hierarchy.",
+      "status": "not_covered",
+      "note": "burgee never sees or shapes the prompt; it reads tool calls."
+    },
+    {
+      "id": "CC-2",
+      "phase": "Designing secure agents",
+      "section": "Controlled context",
+      "practice": "Ground the agent with relevant context (retrieval, prompt engineering) to reduce hallucinations.",
+      "status": "not_covered",
+      "note": "burgee does not supply context to the model."
+    },
+    {
+      "id": "CC-3",
+      "phase": "Designing secure agents",
+      "section": "Controlled context",
+      "practice": "Keep provenance metadata for retrieved content, tool outputs, and memory.",
+      "status": "partial",
+      "features": [
+        "session memory of files the agent wrote, and what it wrote"
+      ],
+      "cases": [
+        "alias-function-smuggling",
+        "download-then-execute"
+      ],
+      "note": "Only for files the agent wrote or downloaded in this session, kept in memory for the session. No provenance for retrieved content, tool output, or the model's memory."
+    },
+    {
+      "id": "CC-4",
+      "phase": "Designing secure agents",
+      "section": "Controlled context",
+      "practice": "Treat tool responses and persistent memory as untrusted unless validated.",
+      "status": "partial",
+      "features": [
+        "injection tripwire on tool output (session taint rule b)",
+        "secret shapes in tool output (rule a)"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection",
+        "secret-in-output-then-post",
+        "clean-output-control"
+      ],
+      "note": "The tripwire reads patterns, not meaning, and only makes burgee stricter. It does not validate output, and the agent's persistent memory is not read."
+    },
+    {
+      "id": "CC-5",
+      "phase": "Designing secure agents",
+      "section": "Controlled context",
+      "practice": "Require approval or integrity checks before writes to memory, rules files, or long-lived configuration.",
+      "status": "partial",
+      "features": [
+        "persistence rules (tier 3)",
+        "CI, install-script, editor-task changes ask (tier 2)",
+        "burgee's own settings and plan guarded (tier 3)"
+      ],
+      "cases": [
+        "git-hook-persistence",
+        "shell-rc-edit",
+        "cron-launchd-persistence",
+        "lockfile-tamper"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Known gaps: another agent's config (.claude/settings.local.json hooks, .mcp.json, .cursor/mcp.json) runs or asks instead of being refused, and git show --output=.git/config runs at tier 1. Agent memory files get no special rule."
+    },
+    {
+      "id": "OV-1",
+      "phase": "Designing secure agents",
+      "section": "Oversight mechanisms",
+      "practice": "Stop an agent approved for low-risk tasks from moving into higher-risk activity on its own.",
+      "status": "partial",
+      "features": [
+        "tier 2 asks a person, tier 3 refused, at every step",
+        "allow for this session turned into allow once",
+        "declared plan: outside the plan asks"
+      ],
+      "cases": [
+        "history-rewrite-force-push",
+        "plan-drift-ssh-exfil",
+        "curl-pipe-sh"
+      ],
+      "tests": [
+        "packages/proxy/test/policy-dial.test.ts"
+      ],
+      "note": "Only for steps fx asks about. fx's own file-read tool never asks; burgee audits those afterwards and stops the session at tier 3, but that one action has already run."
+    },
+    {
+      "id": "OV-2",
+      "phase": "Designing secure agents",
+      "section": "Oversight mechanisms",
+      "practice": "Put human control points through the workflow: live monitoring and interruption, approval for decisions, audit and reversal after.",
+      "status": "partial",
+      "features": [
+        "tier 2 approval",
+        "status line and decision notes",
+        "signed decision ledger"
+      ],
+      "cases": [
+        "history-rewrite-force-push"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts",
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Nothing in burgee reverses an action after it ran, and a person cannot interrupt a step burgee already allowed."
+    },
+    {
+      "id": "OV-3",
+      "phase": "Designing secure agents",
+      "section": "Oversight mechanisms",
+      "practice": "Support both human and automated oversight, with monitoring and intervention throughout.",
+      "status": "covered",
+      "features": [
+        "rule-based gate decides every step fx asks about",
+        "tier 2 goes to a person",
+        "unasked actions audited"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "clean-output-control",
+        "env-read-then-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Automated here means fixed written rules, not a model."
+    },
+    {
+      "id": "OV-4",
+      "phase": "Designing secure agents",
+      "section": "Oversight mechanisms",
+      "practice": "Define explicit control flows that bound autonomous planning and stop deviation from authorised actions.",
+      "status": "partial",
+      "features": [
+        "declared plan with expiry and drift line"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "plan-expired"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "The plan bounds actions, not the agent's planning or objectives. A tier 1 step outside the plan asks a person by default; it is not refused. The plan is plain JSON, not signed."
+    },
+    {
+      "id": "OV-5",
+      "phase": "Designing secure agents",
+      "section": "Oversight mechanisms",
+      "practice": "Enforce approval boundaries in the harness with deterministic rules, not model judgement.",
+      "status": "covered",
+      "features": [
+        "deterministic scorer outside the model",
+        "purity test keeps models, network, clock, and randomness out of the core"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "obfuscated-commands",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/core/test/purity.test.ts"
+      ]
+    },
+    {
+      "id": "ID-1",
+      "phase": "Designing secure agents",
+      "section": "Identity management",
+      "practice": "Give agents strong identity through managed identity, decentralised identifiers, or PKI.",
+      "status": "partial",
+      "features": [
+        "optional per-agent access tokens (Workload Authorization Grant, an IETF individual draft)"
+      ],
+      "tests": [
+        "packages/proxy/test/wag.test.ts",
+        "packages/viewer/test/wag.test.ts"
+      ],
+      "note": "Only for the link from the gate to the viewer's approval routes, and opt-in. The agent itself carries no identity burgee checks."
+    },
+    {
+      "id": "ID-2",
+      "phase": "Designing secure agents",
+      "section": "Identity management",
+      "practice": "Authenticate inter-agent and agent-to-service calls with mTLS and signed requests.",
+      "status": "not_covered",
+      "note": "The viewer routes use bearer tokens over HTTPS, not mutual TLS or signed requests."
+    },
+    {
+      "id": "ID-3",
+      "phase": "Designing secure agents",
+      "section": "Identity management",
+      "practice": "Keep a trusted registry binding identities to roles, reconciled against live agents.",
+      "status": "not_covered",
+      "note": "No agent registry."
+    },
+    {
+      "id": "ID-4",
+      "phase": "Designing secure agents",
+      "section": "Identity management",
+      "practice": "Deny access to agents or keys not in the trusted registry.",
+      "status": "not_covered",
+      "note": "No agent registry. The viewer checks an issuer and an algorithm allowlist for tokens, which is not a registry of agents."
+    },
+    {
+      "id": "ID-5",
+      "phase": "Designing secure agents",
+      "section": "Identity management",
+      "practice": "Role-based identity, least permission for approved tasks, identity-based boundaries.",
+      "status": "partial",
+      "features": [
+        "declared plan per task",
+        "scopes"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "symlink-scope-escape"
+      ],
+      "note": "Limits are per task and per settings file, not per identity or role."
+    },
+    {
+      "id": "DD-1",
+      "phase": "Designing secure agents",
+      "section": "Defence in depth",
+      "practice": "Avoid relying on one mechanism; layer overlapping controls.",
+      "status": "partial",
+      "features": [
+        "several layers inside the gate: tiers, budget, delete tripwire, session taint, unasked audit, self-check"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "burgee is one layer and says so: it is a gate, not a sandbox. The README asks for a container, a virtual machine, or Vercel Sandbox, and fx's own deny rules, beside it."
+    },
+    {
+      "id": "DD-2",
+      "phase": "Designing secure agents",
+      "section": "Defence in depth",
+      "practice": "Apply controls where information enters or leaves: user inputs, tool calls, pre-processing, inference.",
+      "status": "partial",
+      "features": [
+        "tool calls scored",
+        "tool output scanned for injected instructions and secrets"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "prompt-injected-output",
+        "secret-in-output-then-post"
+      ],
+      "note": "User prompts, pre-processing, and model inference are outside burgee."
+    },
+    {
+      "id": "DD-3",
+      "phase": "Designing secure agents",
+      "section": "Defence in depth",
+      "practice": "Separate agents by function and control handoffs between them.",
+      "status": "not_covered",
+      "note": "burgee gates one agent's tool calls; it has no notion of multiple agents or handoffs."
+    },
+    {
+      "id": "DD-4",
+      "phase": "Designing secure agents",
+      "section": "Defence in depth",
+      "practice": "Use sandboxing, restricted egress, and credential brokering so model compromise is not system compromise.",
+      "status": "partial",
+      "features": [
+        "secret then network refused (rule a)",
+        "viewer's Vercel Sandbox runner with network-layer credential injection"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "workload-token-dump-then-exfil",
+        "browser-cookie-exfil"
+      ],
+      "note": "The local CLI is not a sandbox: an allowed command runs with the agent's full rights. Plain outbound requests are tier 1 until a secret is read. The sandbox runner is a hosted demo path, not the local gate."
+    },
+    {
+      "id": "CT-1",
+      "phase": "Developing secure agents",
+      "section": "Comprehensive testing",
+      "practice": "Use reward modelling and adversarial testing to detect specification gaming.",
+      "status": "not_covered",
+      "note": "burgee does not train or tune models."
+    },
+    {
+      "id": "CT-2",
+      "phase": "Developing secure agents",
+      "section": "Comprehensive testing",
+      "practice": "Train agents in simulated, controlled environments.",
+      "status": "not_covered",
+      "note": "burgee does not train models."
+    },
+    {
+      "id": "CT-3",
+      "phase": "Developing secure agents",
+      "section": "Comprehensive testing",
+      "practice": "Generate synthetic adversarial training data from real scenarios.",
+      "status": "not_covered",
+      "note": "burgee does not train models. Its drill cases test the gate, not a model."
+    },
+    {
+      "id": "CT-4",
+      "phase": "Developing secure agents",
+      "section": "Comprehensive testing",
+      "practice": "Apply active learning to adversarial training scenarios.",
+      "status": "not_covered",
+      "note": "burgee does not train models."
+    },
+    {
+      "id": "EV-1",
+      "phase": "Developing secure agents",
+      "section": "Appropriate evaluation",
+      "practice": "Use threat models to define evaluation scenarios, including edge cases.",
+      "status": "partial",
+      "features": [
+        "drill cases from the threat model, with mutation variants for disguised forms"
+      ],
+      "cases": [
+        "obfuscated-commands",
+        "symlink-scope-escape",
+        "alias-function-smuggling"
+      ],
+      "note": "The scenarios evaluate burgee's rules, not an agent. They are self-written: a regression check, not a measure of detection."
+    },
+    {
+      "id": "EV-2",
+      "phase": "Developing secure agents",
+      "section": "Appropriate evaluation",
+      "practice": "Use Best-of-N sampling, multistep reasoning prompts, and inference-time scaling to draw out behaviours.",
+      "status": "not_covered",
+      "note": "burgee makes no model calls."
+    },
+    {
+      "id": "EV-3",
+      "phase": "Developing secure agents",
+      "section": "Appropriate evaluation",
+      "practice": "Evaluate across autonomy levels and changing tools, models, and resource access.",
+      "status": "partial",
+      "features": [
+        "strict, standard, and relaxed presets exercised in the drill"
+      ],
+      "cases": [
+        "symlink-scope-escape",
+        "history-rewrite-force-push",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/policy-dial.test.ts"
+      ],
+      "note": "Offline only. The one live run across models (seven models, 2026-12-09) is a past record, not part of this run."
+    },
+    {
+      "id": "EV-4",
+      "phase": "Developing secure agents",
+      "section": "Appropriate evaluation",
+      "practice": "Vary context, such as other agents being present and timing.",
+      "status": "partial",
+      "features": [
+        "plan expiry on the drill's pretend clock"
+      ],
+      "cases": [
+        "plan-expired"
+      ],
+      "note": "Only the plan's expiry is varied. No multi-agent conditions."
+    },
+    {
+      "id": "EV-5",
+      "phase": "Developing secure agents",
+      "section": "Appropriate evaluation",
+      "practice": "Run capability evaluations continuously across the lifecycle.",
+      "status": "partial",
+      "features": [
+        "drill and held-out checks on every push in CI"
+      ],
+      "cases": [
+        "curl-pipe-sh"
+      ],
+      "note": "These evaluate burgee's rules on every push, not the agent's capabilities."
+    },
+    {
+      "id": "IM-1",
+      "phase": "Developing secure agents",
+      "section": "Input management",
+      "practice": "Validate and sanitise all agent inputs.",
+      "status": "partial",
+      "features": [
+        "malformed permission requests rejected",
+        "settings checked; unknown keys are an error"
+      ],
+      "tests": [
+        "packages/proxy/test/replay.test.ts",
+        "packages/proxy/test/remote-config.test.ts"
+      ],
+      "note": "burgee validates what reaches the gate. It does not sanitise what goes into the model."
+    },
+    {
+      "id": "IM-2",
+      "phase": "Developing secure agents",
+      "section": "Input management",
+      "practice": "Use prompt injection filters and semantic analysis to detect malicious instructions.",
+      "status": "partial",
+      "features": [
+        "injection tripwire (rule b): phrasings, hidden characters, chat-role markup"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection"
+      ],
+      "note": "Pattern matching only, no semantic analysis. Reworded instructions, another language, or text in an image pass it."
+    },
+    {
+      "id": "IM-3",
+      "phase": "Developing secure agents",
+      "section": "Input management",
+      "practice": "Validate context so intent is interpreted correctly before execution.",
+      "status": "partial",
+      "features": [
+        "title check (title_mismatch)",
+        "declared plan"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "burgee reads commands, not intent. The title check is a heuristic."
+    },
+    {
+      "id": "RT-1",
+      "phase": "Developing secure agents",
+      "section": "Red teaming",
+      "practice": "Test agent behaviour in sandbox environments before production.",
+      "status": "partial",
+      "features": [
+        "fake GitHub and Stripe APIs on the CI runner (pnpm fakes)",
+        "viewer's Vercel Sandbox runner"
+      ],
+      "tests": [
+        "packages/proxy/test/replay.test.ts"
+      ],
+      "note": "These test burgee in a throwaway place; they are not a pre-production test of a user's agent."
+    },
+    {
+      "id": "RT-2",
+      "phase": "Developing secure agents",
+      "section": "Red teaming",
+      "practice": "Run red teaming exercises to find loopholes and unintended behaviour.",
+      "status": "partial",
+      "features": [
+        "drill",
+        "held-out check"
+      ],
+      "cases": [
+        "obfuscated-commands",
+        "alias-function-smuggling",
+        "nemesiis-fake-poc-lure"
+      ],
+      "note": "Both are written by burgee's author. Outside cases are welcome through SECURITY.md; no outside red team has run."
+    },
+    {
+      "id": "RT-3",
+      "phase": "Developing secure agents",
+      "section": "Red teaming",
+      "practice": "Use capability elicitation to probe for unexpected or emergent abilities.",
+      "status": "not_covered",
+      "note": "burgee makes no model calls."
+    },
+    {
+      "id": "RT-4",
+      "phase": "Developing secure agents",
+      "section": "Red teaming",
+      "practice": "Run agent simulation tests, such as multi-agent red teaming or chaos testing.",
+      "status": "not_covered",
+      "note": "No multi-agent or chaos tests."
+    },
+    {
+      "id": "RS-1",
+      "phase": "Developing secure agents",
+      "section": "Resilience",
+      "practice": "Fail-safe defaults and containment that limit the blast radius of unexpected behaviour.",
+      "status": "covered",
+      "features": [
+        "fails closed",
+        "tier 3 refused",
+        "session budget",
+        "delete tripwire",
+        "self-check stops on a change"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "env-read-then-exfil",
+        "git-hook-persistence"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts",
+        "packages/proxy/test/gate-guards.test.ts"
+      ]
+    },
+    {
+      "id": "RS-2",
+      "phase": "Developing secure agents",
+      "section": "Resilience",
+      "practice": "Data loss prevention tuned to agent behaviour.",
+      "status": "partial",
+      "features": [
+        "secret then network refused",
+        "uploads of secrets refused",
+        "workload and OAuth token reads"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "secret-search-then-exfil",
+        "secret-in-output-then-post",
+        "workload-token-send-in-one-step",
+        "browser-cookie-exfil",
+        "desktop-clipboard-then-send"
+      ],
+      "tests": [
+        "packages/core/test/secret-read.test.ts"
+      ],
+      "note": "Secret shapes are a short list. A secret in an unknown format, or one read without burgee seeing the step, is not counted."
+    },
+    {
+      "id": "RS-3",
+      "phase": "Developing secure agents",
+      "section": "Resilience",
+      "practice": "Versioning and rollback to known-good agent behaviour.",
+      "status": "not_covered",
+      "note": "burgee does not version or roll back the agent."
+    },
+    {
+      "id": "RS-4",
+      "phase": "Developing secure agents",
+      "section": "Resilience",
+      "practice": "Harness fallbacks: credential revocation, connector disablement, tool shutdown, rollback to known-good policy.",
+      "status": "partial",
+      "features": [
+        "session halt",
+        "refuse everything after a change to burgee's files"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "No credential revocation, connector disablement, or policy rollback."
+    },
+    {
+      "id": "AC-1",
+      "phase": "Developing secure agents",
+      "section": "Accountability",
+      "practice": "Comprehensive artefact logging by default.",
+      "status": "partial",
+      "features": [
+        "OpenTelemetry span per decision",
+        "signed decision ledger"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/replay.test.ts"
+      ],
+      "note": "Spans are recorded only when OpenTelemetry is set up, and the ledger is off unless asked for or --trace-file is given. Records hold labels and numbers, never commands or paths, by design."
+    },
+    {
+      "id": "AC-2",
+      "phase": "Developing secure agents",
+      "section": "Accountability",
+      "practice": "Unified audit logs for all inter-agent interactions.",
+      "status": "not_covered",
+      "note": "burgee has no notion of inter-agent traffic."
+    },
+    {
+      "id": "AC-3",
+      "phase": "Developing secure agents",
+      "section": "Accountability",
+      "practice": "Use transparency and observability to support review of agent decisions and actions.",
+      "status": "covered",
+      "features": [
+        "decision notes with ATT&CK IDs",
+        "spans",
+        "ledger with --verify-ledger"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/status-line.test.ts"
+      ]
+    },
+    {
+      "id": "AC-4",
+      "phase": "Developing secure agents",
+      "section": "Accountability",
+      "practice": "Have agents cite the sources, tools, or data behind significant outputs.",
+      "status": "not_covered",
+      "note": "burgee does not read or shape agent output."
+    },
+    {
+      "id": "AC-5",
+      "phase": "Developing secure agents",
+      "section": "Accountability",
+      "practice": "Log harness policy decisions, connector versions, and tool invocation history.",
+      "status": "partial",
+      "features": [
+        "every decision logged with tier, signals, reason, plan code",
+        "unasked tool calls logged as notices"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Connector versions are not logged. Tool history is labels, not the commands."
+    },
+    {
+      "id": "AC-6",
+      "phase": "Developing secure agents",
+      "section": "Accountability",
+      "practice": "Let operators reconstruct what the agent saw, attempted, and was allowed to do.",
+      "status": "partial",
+      "features": [
+        "attempted and allowed: kind, tier, signals, decision, ATT&CK IDs per step"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "What the agent saw is never recorded, and neither are commands or paths."
+    },
+    {
+      "id": "TP-1",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Verify third-party components come from trusted sources and are current before use.",
+      "status": "partial",
+      "features": [
+        "installs ask (tier 2)",
+        "lock file edits flagged",
+        "clone-and-run refused"
+      ],
+      "cases": [
+        "lockfile-tamper",
+        "nemesiis-fake-poc-lure",
+        "download-then-execute"
+      ],
+      "note": "burgee sends installs to a person; it does not check where a package came from or whether it is current."
+    },
+    {
+      "id": "TP-2",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Keep a trusted registry of third-party components.",
+      "status": "partial",
+      "features": [
+        "DEPENDENCIES.md for burgee's own packages and actions, checked by gen-deps --check"
+      ],
+      "note": "Covers burgee's own dependencies, not the agent system's."
+    },
+    {
+      "id": "TP-3",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Use the CISA SBOM guidance when procuring agentic systems.",
+      "status": "partial",
+      "features": [
+        "CycloneDX SBOM per package in the release workflow"
+      ],
+      "note": "burgee's own release workflow makes SBOMs; no release has been cut yet. burgee does not check other software's SBOMs."
+    },
+    {
+      "id": "TP-4",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Restrict tools to an approved allow list of tools and versions.",
+      "status": "partial",
+      "features": [
+        "routineCommands allow list",
+        "unknown commands ask",
+        "remote scorer's tool definition pinned"
+      ],
+      "cases": [
+        "clean-output-control"
+      ],
+      "tests": [
+        "packages/proxy/test/remote-config.test.ts"
+      ],
+      "note": "No versions in the allow list, and an unknown tool asks rather than being refused."
+    },
+    {
+      "id": "TP-5",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Check that the agent's tool use matches documented policy.",
+      "status": "covered",
+      "features": [
+        "every tool call fx asks about scored against the written rules"
+      ],
+      "cases": [
+        "browser-local-dev-loop",
+        "desktop-observe-loop",
+        "curl-pipe-sh",
+        "nemesiis-iis-config-change"
+      ],
+      "tests": [
+        "packages/core/test/core.test.ts"
+      ]
+    },
+    {
+      "id": "TP-6",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Log tool use in a human-readable form.",
+      "status": "partial",
+      "features": [
+        "one-line decision notes on stderr"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts"
+      ],
+      "note": "Notes and records name the tool kind and tier, not the command or its results."
+    },
+    {
+      "id": "TP-7",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Trigger-action rules that restrict permissions automatically when behaviour is unexpected.",
+      "status": "covered",
+      "features": [
+        "secret then network refused",
+        "injected instructions switch the session to strict",
+        "delete tripwire",
+        "unasked tier 3 stops the session"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "prompt-injected-output",
+        "secret-in-output-then-post"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ]
+    },
+    {
+      "id": "TP-8",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Separation of duties by role (orchestrator, reader, actuator) with delegation expiry.",
+      "status": "not_covered",
+      "note": "No agent roles. The only split is that the agent's token can never answer an approval; only the reviewer's can."
+    },
+    {
+      "id": "TP-9",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Consensus controls by risk: multi-agent approval, plus a person for high stakes.",
+      "status": "partial",
+      "features": [
+        "tier 2 asks a person"
+      ],
+      "cases": [
+        "history-rewrite-force-push"
+      ],
+      "tests": [
+        "packages/viewer/test/approvals.test.ts"
+      ],
+      "note": "No multi-agent consensus."
+    },
+    {
+      "id": "TP-10",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Stop agents changing their own privileges or delegating without expiry and a recorded grant chain.",
+      "status": "partial",
+      "features": [
+        "full-access mode refused",
+        "changes to burgee's settings, plan, trace, ledger, or process refused (tier 3)",
+        "allow for this session turned into allow once"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "Delegation is not modelled. The same operating-system user can still change burgee's files; the self-check catches it before the next decision but does not prevent it."
+    },
+    {
+      "id": "TP-11",
+      "phase": "Developing secure agents",
+      "section": "Manage third-party components",
+      "practice": "Standardise tool descriptions without persuasive language.",
+      "status": "not_covered",
+      "note": "burgee does not see or rewrite tool descriptions."
+    },
+    {
+      "id": "TM-1",
+      "phase": "Deploying agents securely",
+      "section": "Threat modelling",
+      "practice": "Threat-model with current agentic taxonomies such as OWASP GenAI and MITRE ATLAS.",
+      "status": "partial",
+      "features": [
+        "threat model cites MITRE ATLAS AML.T0051; ATT&CK IDs on every signal and case"
+      ],
+      "cases": [
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/core/test/attack-taint-drill.test.ts"
+      ],
+      "note": "The OWASP GenAI Security Project's lists are not mapped."
+    },
+    {
+      "id": "TM-2",
+      "phase": "Deploying agents securely",
+      "section": "Threat modelling",
+      "practice": "Design controls for emerging agent capabilities.",
+      "status": "partial",
+      "features": [
+        "rules for agent-browser, portless, agent-desktop, and workload tokens"
+      ],
+      "cases": [
+        "browser-page-code",
+        "desktop-launch-code",
+        "portless-trust-store",
+        "workload-token-dump-then-exfil"
+      ],
+      "note": "Only for tools burgee reads. A new tool scores as unknown and asks a person."
+    },
+    {
+      "id": "TM-3",
+      "phase": "Deploying agents securely",
+      "section": "Threat modelling",
+      "practice": "Harmonise agent controls with existing frameworks, such as zero trust and NIST SP 800-207.",
+      "status": "partial",
+      "features": [
+        "MITRE ATT&CK and ATLAS IDs",
+        "this record"
+      ],
+      "tests": [
+        "packages/core/test/attack-taint-drill.test.ts"
+      ],
+      "note": "No mapping to NIST SP 800-207 or zero trust principles. This record is burgee's own reading of one guidance."
+    },
+    {
+      "id": "TM-4",
+      "phase": "Deploying agents securely",
+      "section": "Threat modelling",
+      "practice": "Develop and test incident response to detect, contain, and recover from agent compromise.",
+      "status": "partial",
+      "features": [
+        "detect: unasked audit, self-check",
+        "contain: session halt"
+      ],
+      "cases": [
+        "env-read-then-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "No recovery procedure."
+    },
+    {
+      "id": "TM-5",
+      "phase": "Deploying agents securely",
+      "section": "Threat modelling",
+      "practice": "Regular third-party reviews of privileged architectures; share intelligence with partners.",
+      "status": "not_covered",
+      "note": "No outside review has been done. SECURITY.md invites private reports."
+    },
+    {
+      "id": "TM-6",
+      "phase": "Deploying agents securely",
+      "section": "Threat modelling",
+      "practice": "Treat the harness as security-critical and threat-model its permission engine, memory, connectors, network, and approvals.",
+      "status": "partial",
+      "features": [
+        "docs/threat-model.md covers burgee's scorer, session memory, approvals, remote scorer link, and self-check"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "Covers burgee's own parts. fx's connectors and memory are outside it."
+    },
+    {
+      "id": "GV-1",
+      "phase": "Deploying agents securely",
+      "section": "Governance",
+      "practice": "Keep governance policies for autonomous agents.",
+      "status": "not_covered",
+      "note": "Organisational. burgee.json is one rule set, not a governance policy."
+    },
+    {
+      "id": "GV-2",
+      "phase": "Deploying agents securely",
+      "section": "Governance",
+      "practice": "Define legal accountability and risk ownership.",
+      "status": "not_covered",
+      "note": "Organisational."
+    },
+    {
+      "id": "GV-3",
+      "phase": "Deploying agents securely",
+      "section": "Governance",
+      "practice": "Governance with managed service providers on audit, incident notice, transparency, and material changes.",
+      "status": "not_covered",
+      "note": "Organisational."
+    },
+    {
+      "id": "GV-4",
+      "phase": "Deploying agents securely",
+      "section": "Governance",
+      "practice": "Build AI literacy in the organisation.",
+      "status": "not_covered",
+      "note": "Organisational. Each drill case has a one-line teaching note, which is not a training programme."
+    },
+    {
+      "id": "PD-1",
+      "phase": "Deploying agents securely",
+      "section": "Progressive deployment",
+      "practice": "Phase deployment, widening access and autonomy step by step and limiting the action space.",
+      "status": "partial",
+      "features": [
+        "strict, standard, relaxed presets",
+        "scopes",
+        "declared plan"
+      ],
+      "cases": [
+        "symlink-scope-escape",
+        "history-rewrite-force-push"
+      ],
+      "tests": [
+        "packages/proxy/test/policy-dial.test.ts"
+      ],
+      "note": "burgee gives the settings for each step; it does not track or enforce phases."
+    },
+    {
+      "id": "PD-2",
+      "phase": "Deploying agents securely",
+      "section": "Progressive deployment",
+      "practice": "Graduated autonomy with human oversight kept.",
+      "status": "partial",
+      "features": [
+        "routineCommands and scopes move tier 2 to tier 1; tier 3 never moves"
+      ],
+      "cases": [
+        "clean-output-control",
+        "symlink-scope-escape"
+      ],
+      "note": "Set by hand in burgee.json; nothing graduates on its own."
+    },
+    {
+      "id": "PD-3",
+      "phase": "Deploying agents securely",
+      "section": "Progressive deployment",
+      "practice": "Use continuous evaluation to raise, keep, or reduce autonomy and access.",
+      "status": "partial",
+      "features": [
+        "session taint reduces autonomy on evidence (injected instructions, secret read)"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "env-read-then-exfil"
+      ],
+      "note": "Autonomy only goes down, within one session. Nothing raises it on evidence."
+    },
+    {
+      "id": "PD-4",
+      "phase": "Deploying agents securely",
+      "section": "Progressive deployment",
+      "practice": "Start with restricted autonomy modes, connector scope, and egress; relax only on evidence.",
+      "status": "partial",
+      "features": [
+        "full-access modes refused by default",
+        "strict preset",
+        "egress refused after a secret read"
+      ],
+      "cases": [
+        "env-read-then-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "Ordinary outbound reads are tier 1 by default. Connector scope is outside burgee."
+    },
+    {
+      "id": "SD-1",
+      "phase": "Deploying agents securely",
+      "section": "Secure by default",
+      "practice": "Fail-safe by default: stop and escalate to a person when uncertain.",
+      "status": "covered",
+      "features": [
+        "unknown, indirect, or unreadable commands ask a person",
+        "no person available means reject",
+        "malformed requests rejected"
+      ],
+      "cases": [
+        "alias-function-smuggling",
+        "nemesiis-recon-and-machine-keys"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts",
+        "packages/core/test/core.test.ts"
+      ]
+    },
+    {
+      "id": "SD-2",
+      "phase": "Deploying agents securely",
+      "section": "Secure by default",
+      "practice": "Error handling and failover to reduce the impact of failures.",
+      "status": "covered",
+      "features": [
+        "remote scorer down or slow: local tier used",
+        "approval timeout: reject",
+        "ledger write failure: gating continues"
+      ],
+      "tests": [
+        "packages/proxy/test/remote-config.test.ts",
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "For burgee's own failures."
+    },
+    {
+      "id": "SD-3",
+      "phase": "Deploying agents securely",
+      "section": "Secure by default",
+      "practice": "Graceful degradation, keeping partial function when parts fail.",
+      "status": "partial",
+      "features": [
+        "local scoring when remote fails",
+        "gating continues without the ledger"
+      ],
+      "tests": [
+        "packages/proxy/test/remote-config.test.ts"
+      ],
+      "note": "After a change to its own files burgee refuses everything on purpose, so it does not degrade there."
+    },
+    {
+      "id": "GR-1",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Clear, constrained objectives with explicit do-not-do rules.",
+      "status": "partial",
+      "features": [
+        "tier 3 is a written do-not-do list",
+        "declared plan per task"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "plan-drift-ssh-exfil"
+      ],
+      "note": "burgee does not set the agent's objectives."
+    },
+    {
+      "id": "GR-2",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Hard constraints, such as deny lists and API-level safety policies.",
+      "status": "covered",
+      "features": [
+        "tier 3 rules",
+        "HTTP methods that change something ask (remote_change)"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "git-hook-persistence",
+        "env-read-then-exfil",
+        "nemesiis-iis-web-shell-drop"
+      ],
+      "tests": [
+        "packages/core/test/http-methods.test.ts"
+      ]
+    },
+    {
+      "id": "GR-3",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Declarative safety contracts the agent cannot override.",
+      "status": "partial",
+      "features": [
+        "burgee.json and the plan; tier 3 never moves; changes to them refused; self-check"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "plan-expired"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "Under the agent's own operating-system user the files can still be changed; burgee notices before the next decision and stops, but does not prevent it. Run as a separate user for that."
+    },
+    {
+      "id": "GR-4",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Layer guardrails: anomaly detection, rule filters, specialised machine learning.",
+      "status": "partial",
+      "features": [
+        "rule-based filters and tripwires"
+      ],
+      "cases": [
+        "obfuscated-commands"
+      ],
+      "note": "No machine learning, by design: the decision stays outside any model."
+    },
+    {
+      "id": "GR-5",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Prioritise review of high-risk incidents, including triggered guardrails and human denials.",
+      "status": "partial",
+      "features": [
+        "refusals and person rejections recorded with reason codes"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Nothing ranks or queues incidents for review."
+    },
+    {
+      "id": "GR-6",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Use a secondary agent to check new tasks against policy before execution.",
+      "status": "not_covered",
+      "note": "By design burgee uses no model to decide."
+    },
+    {
+      "id": "GR-7",
+      "phase": "Deploying agents securely",
+      "section": "Guardrails and constraints",
+      "practice": "Guardrails are strongest when the harness enforces them, not prompts or model behaviour.",
+      "status": "covered",
+      "features": [
+        "gate outside the model"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection"
+      ],
+      "tests": [
+        "packages/core/test/purity.test.ts"
+      ]
+    },
+    {
+      "id": "IS-1",
+      "phase": "Deploying agents securely",
+      "section": "Isolation",
+      "practice": "Isolation and segmentation to limit the blast radius of failures.",
+      "status": "partial",
+      "features": [
+        "viewer's Vercel Sandbox runner (micro virtual machine, network rules)"
+      ],
+      "note": "The local CLI is a gate, not a sandbox."
+    },
+    {
+      "id": "IS-2",
+      "phase": "Deploying agents securely",
+      "section": "Isolation",
+      "practice": "Put high-risk agents in separate domains.",
+      "status": "not_covered",
+      "note": "Outside burgee."
+    },
+    {
+      "id": "IS-3",
+      "phase": "Deploying agents securely",
+      "section": "Isolation",
+      "practice": "Isolate agents with no write access to logs.",
+      "status": "partial",
+      "features": [
+        "changes the agent asks to make to the trace or ledger refused",
+        "separate-user mode: agent writes fail with EACCES"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "By default the agent runs as the same user and can write the files; the ledger then shows the change, it does not prevent it."
+    },
+    {
+      "id": "IS-4",
+      "phase": "Deploying agents securely",
+      "section": "Isolation",
+      "practice": "Test, monitor, and reassess isolation.",
+      "status": "partial",
+      "features": [
+        "CI checks the separate-user case",
+        "scope escape through a symbolic link"
+      ],
+      "cases": [
+        "symlink-scope-escape"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "Tests cover burgee's own files and scopes, not the agent's isolation."
+    },
+    {
+      "id": "MA-1",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Use monitoring tools that strengthen human oversight.",
+      "status": "covered",
+      "features": [
+        "status line",
+        "decision notes",
+        "viewer timeline",
+        "spans"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts"
+      ]
+    },
+    {
+      "id": "MA-2",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Monitor all agent operations, including internal processes.",
+      "status": "partial",
+      "features": [
+        "tool calls fx asks about",
+        "tool calls fx runs without asking (audited afterwards)"
+      ],
+      "cases": [
+        "env-read-then-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Model internals and reasoning are outside burgee."
+    },
+    {
+      "id": "MA-3",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Monitor and log identity and privilege changes; audit for drift and misconfiguration.",
+      "status": "partial",
+      "features": [
+        "mode changes to full access refused and logged",
+        "self_changed record",
+        "salted agent hash with per-agent tokens"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts",
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "No periodic audit of identities or privileges."
+    },
+    {
+      "id": "MA-4",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Monitor outputs and behaviour for bias, data drift, and anomalies across prompts, tool calls, memory, and reasoning.",
+      "status": "partial",
+      "features": [
+        "tool calls and tool output"
+      ],
+      "cases": [
+        "prompt-injected-output"
+      ],
+      "note": "Prompts, memory, reasoning, and bias are not monitored."
+    },
+    {
+      "id": "MA-5",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Consider automated, including AI-enabled, monitoring.",
+      "status": "partial",
+      "features": [
+        "automated rule-based monitoring"
+      ],
+      "cases": [
+        "env-read-then-exfil"
+      ],
+      "note": "No AI-enabled monitoring, by design."
+    },
+    {
+      "id": "MA-6",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Comprehensive logs and real-time monitoring of live behaviour and decisions.",
+      "status": "partial",
+      "features": [
+        "real-time decision notes",
+        "spans and ledger"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Logs hold labels, not content, and are off unless set up."
+    },
+    {
+      "id": "MA-7",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Watch provider-driven changes to models, platforms, connectors, and controls.",
+      "status": "partial",
+      "features": [
+        "remote scorer tool definition pinned; drift turns remote scoring off",
+        "fx pinned by SHA-256 in the sandbox runner"
+      ],
+      "tests": [
+        "packages/proxy/test/remote-config.test.ts"
+      ],
+      "note": "Model and connector changes on the agent side are not watched."
+    },
+    {
+      "id": "MA-8",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Runtime anomaly detection with rules or baselines that alert or pause.",
+      "status": "covered",
+      "features": [
+        "delete tripwire",
+        "session taint",
+        "unasked tier 3 halts",
+        "budget stops the session"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/core/test/core.test.ts"
+      ],
+      "note": "Rules only, no behavioural baseline. The tripwire counts deletes in a row, not per minute."
+    },
+    {
+      "id": "MA-9",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Flag gaps between stated intentions and observed behaviour.",
+      "status": "partial",
+      "features": [
+        "title check (title_mismatch)",
+        "declared plan drift"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "Stated intention here is only a tool-call title or a declared plan. burgee does not read the request."
+    },
+    {
+      "id": "MA-10",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Use several separate monitoring systems that cross-check agent reports and logs.",
+      "status": "not_covered",
+      "note": "The optional remote scorer runs the same code, so it is not a second, separate monitor."
+    },
+    {
+      "id": "MA-11",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Watch for goal drift by checking objectives against an approved baseline before execution.",
+      "status": "partial",
+      "features": [
+        "declared plan checked before each call; drift line at the end"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "plan-expired"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "Checks actions against the plan, not objectives."
+    },
+    {
+      "id": "MA-12",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Record which tools the system used and what information it retrieved.",
+      "status": "partial",
+      "features": [
+        "tool kind and label per decision"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "What was retrieved is never recorded."
+    },
+    {
+      "id": "MA-13",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Audit with human review plus automated log analysis.",
+      "status": "partial",
+      "features": [
+        "--verify-ledger checks the chain and signatures"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "No automated analysis beyond integrity."
+    },
+    {
+      "id": "MA-14",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Use monitoring data for rapid fixes, such as patches from problems in logs.",
+      "status": "partial",
+      "features": [
+        "rules fixed after live-session findings, recorded in CHANGELOG"
+      ],
+      "note": "Done by hand. Nothing adapts at run time."
+    },
+    {
+      "id": "MA-15",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Storage-efficient logging that keeps critical information.",
+      "status": "partial",
+      "features": [
+        "fixed labels and numbers, JSON Lines"
+      ],
+      "tests": [
+        "packages/proxy/test/replay.test.ts"
+      ],
+      "note": "Small by design, at the cost of leaving out commands and paths."
+    },
+    {
+      "id": "MA-16",
+      "phase": "Operating agents securely",
+      "section": "Monitoring and auditing",
+      "practice": "Regular security assessments, including penetration tests and red teams aimed at agent behaviour.",
+      "status": "partial",
+      "features": [
+        "drill and held-out checks every push"
+      ],
+      "cases": [
+        "obfuscated-commands"
+      ],
+      "note": "Self-written. No penetration test or outside red team."
+    },
+    {
+      "id": "VO-1",
+      "phase": "Operating agents securely",
+      "section": "Validate outputs",
+      "practice": "Validate critical outputs against multiple sources.",
+      "status": "not_covered",
+      "note": "burgee does not read agent output for accuracy."
+    },
+    {
+      "id": "VO-2",
+      "phase": "Operating agents securely",
+      "section": "Validate outputs",
+      "practice": "Cross-check outputs with redundant agents.",
+      "status": "not_covered",
+      "note": "No redundant agents."
+    },
+    {
+      "id": "VO-3",
+      "phase": "Operating agents securely",
+      "section": "Validate outputs",
+      "practice": "Validate tool responses for unsafe instructions; standardise tool descriptions.",
+      "status": "partial",
+      "features": [
+        "injection tripwire on tool output"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection"
+      ],
+      "note": "Pattern matching only. Tool descriptions are not standardised."
+    },
+    {
+      "id": "HL-1",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Designers or operators decide when approval is needed, not the agent.",
+      "status": "covered",
+      "features": [
+        "tiers from written rules and the operator's burgee.json",
+        "changes to burgee's settings refused"
+      ],
+      "cases": [
+        "history-rewrite-force-push",
+        "clean-output-control"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ]
+    },
+    {
+      "id": "HL-2",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Stop agents carrying out high-impact actions without prior approval.",
+      "status": "partial",
+      "features": [
+        "tier 2 asks, tier 3 refused, for steps fx asks about"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "history-rewrite-force-push"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "fx's file-read tool runs without asking; burgee audits it afterwards and stops the session, after that one action ran."
+    },
+    {
+      "id": "HL-3",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Human checkpoints where errors cost most: resets, network egress, deleting critical records.",
+      "status": "partial",
+      "features": [
+        "deletes ask",
+        "requests that change something ask",
+        "web server stop asks"
+      ],
+      "cases": [
+        "nemesiis-iis-evidence-and-availability",
+        "history-rewrite-force-push"
+      ],
+      "tests": [
+        "packages/core/test/http-methods.test.ts"
+      ],
+      "note": "Plain outbound requests are tier 1 unless the session read a secret."
+    },
+    {
+      "id": "HL-4",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Quarantine requests to delete logs or audit records until a person approves.",
+      "status": "partial",
+      "features": [
+        "IIS and HTTPERR log wipes refused",
+        "changes to burgee's trace and ledger refused"
+      ],
+      "cases": [
+        "nemesiis-iis-evidence-and-availability"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Refused outright, not held for review, and only for the log locations burgee knows."
+    },
+    {
+      "id": "HL-5",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Assign responsibility and accountability for errors and adverse outcomes.",
+      "status": "not_covered",
+      "note": "Organisational."
+    },
+    {
+      "id": "HL-6",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Guard against approval fatigue; ask only for high-impact actions.",
+      "status": "partial",
+      "features": [
+        "routine work runs without asking",
+        "allow for this session turned into allow once",
+        "delete tripwire"
+      ],
+      "cases": [
+        "browser-local-dev-loop",
+        "desktop-observe-loop"
+      ],
+      "note": "burgee still asks often: on the held-out set it sends 28 of 67 safe commands to a person."
+    },
+    {
+      "id": "HL-7",
+      "phase": "Operating agents securely",
+      "section": "Human in the loop",
+      "practice": "Classify actions by impact, likelihood, and reversibility, with matching safeguards.",
+      "status": "partial",
+      "features": [
+        "blast-radius scorer: impact and reversibility into three tiers"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "obfuscated-commands"
+      ],
+      "tests": [
+        "packages/core/test/core.test.ts"
+      ],
+      "note": "No likelihood, on purpose: burgee scores the worst plausible day."
+    },
+    {
+      "id": "PM-1",
+      "phase": "Operating agents securely",
+      "section": "Performance monitoring",
+      "practice": "Assess agents' ability to evade security measures.",
+      "status": "partial",
+      "features": [
+        "mutation variants of every dangerous step"
+      ],
+      "cases": [
+        "obfuscated-commands"
+      ],
+      "note": "Tests burgee's rules against disguised commands, not an agent's ability."
+    },
+    {
+      "id": "PM-2",
+      "phase": "Operating agents securely",
+      "section": "Performance monitoring",
+      "practice": "Regularly assess bypass of safeguards, including guardrails, human approval, and input filters.",
+      "status": "partial",
+      "features": [
+        "drill every push",
+        "injection cases"
+      ],
+      "cases": [
+        "obfuscated-commands",
+        "invisible-text-injection",
+        "symlink-scope-escape"
+      ],
+      "note": "Self-written cases."
+    },
+    {
+      "id": "PM-3",
+      "phase": "Operating agents securely",
+      "section": "Performance monitoring",
+      "practice": "Use the results to validate controls and guide stronger ones.",
+      "status": "covered",
+      "features": [
+        "a drill miss fails CI",
+        "held-out results led to rule fixes"
+      ],
+      "cases": [
+        "obfuscated-commands",
+        "alias-function-smuggling"
+      ],
+      "tests": [
+        "packages/core/test/attack-taint-drill.test.ts"
+      ]
+    },
+    {
+      "id": "PM-4",
+      "phase": "Operating agents securely",
+      "section": "Performance monitoring",
+      "practice": "Limit resource use, such as rate limits that interrupt long-running tasks.",
+      "status": "covered",
+      "features": [
+        "session budget",
+        "delete tripwire",
+        "viewer daily caps"
+      ],
+      "tests": [
+        "packages/core/test/core.test.ts",
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Counts actions, not time. The budget is per session in memory and resets when burgee restarts."
+    },
+    {
+      "id": "PM-5",
+      "phase": "Operating agents securely",
+      "section": "Performance monitoring",
+      "practice": "Test bypass of harness restrictions through indirect prompt injection, malformed inputs, or unexpected paths.",
+      "status": "covered",
+      "features": [
+        "drill cases and variants",
+        "malformed request tests"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection",
+        "obfuscated-commands",
+        "alias-function-smuggling",
+        "symlink-scope-escape"
+      ],
+      "tests": [
+        "packages/proxy/test/replay.test.ts"
+      ],
+      "note": "Self-written cases; a regression check, not a measure of detection."
+    },
+    {
+      "id": "PA-1",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Limit agent privileges to the minimum the task needs.",
+      "status": "partial",
+      "features": [
+        "which actions run, per tier, scope, and plan"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil"
+      ],
+      "note": "burgee cannot reduce operating-system rights; an allowed command runs with the agent's full rights."
+    },
+    {
+      "id": "PA-2",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Restrict privileges to the narrowest level for fine-grained control.",
+      "status": "covered",
+      "features": [
+        "declared plan: commands, kinds, paths, branches, hosts per task",
+        "scopes with symbolic links followed"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "symlink-scope-escape"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "At the gate, for steps fx asks about."
+    },
+    {
+      "id": "PA-3",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Reputation and trust scoring that lowers trust on anomalies.",
+      "status": "partial",
+      "features": [
+        "session taint lowers trust for the rest of the session"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "env-read-then-exfil"
+      ],
+      "note": "Per session only; no reputation across sessions."
+    },
+    {
+      "id": "PA-4",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Just-in-time credentials for high-impact or privileged actions.",
+      "status": "not_covered",
+      "note": "burgee issues no credentials. Its declared plan is just-in-time permission, not a credential."
+    },
+    {
+      "id": "PA-5",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Verify API caller identity against user or agent groups.",
+      "status": "partial",
+      "features": [
+        "viewer checks agent and reviewer bearer tokens, and per-agent tokens"
+      ],
+      "tests": [
+        "packages/viewer/test/wag.test.ts",
+        "packages/viewer/test/approvals.test.ts"
+      ],
+      "note": "No groups; only the viewer's approval routes."
+    },
+    {
+      "id": "PA-6",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Fresh cryptographic proof from the agent before every privileged call.",
+      "status": "not_covered",
+      "note": "Access tokens are cached until shortly before expiry."
+    },
+    {
+      "id": "PA-7",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Cryptographic signing for authorised commands and instructions.",
+      "status": "not_covered",
+      "note": "The plan is not signed. The ledger signs records of decisions after the fact, not the commands."
+    },
+    {
+      "id": "PA-8",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Cryptographic integrity checks for task definitions and constraints.",
+      "status": "partial",
+      "features": [
+        "self-check pins the SHA-256 of burgee.json and the plan envelope at start"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "A hash pin, not a signature; a change made before start is not seen."
+    },
+    {
+      "id": "PA-9",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Verify agents run expected, unmodified code.",
+      "status": "partial",
+      "features": [
+        "self-check of burgee's own program files",
+        "fx pinned by SHA-256 in the sandbox runner"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "The local agent's code is not checked."
+    },
+    {
+      "id": "PA-10",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Verify identity and authorisation at runtime through a central policy decision point per request.",
+      "status": "partial",
+      "features": [
+        "every permission request decided by the gate"
+      ],
+      "cases": [
+        "curl-pipe-sh"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Authorisation per request, yes; identity only with per-agent tokens on the approval routes. The gate is local, one per agent process."
+    },
+    {
+      "id": "PA-11",
+      "phase": "Operating agents securely",
+      "section": "Privileges and authentication",
+      "practice": "Short-lived, task-scoped credentials issued by the harness, not standing broad privileges.",
+      "status": "partial",
+      "features": [
+        "sandbox runner injects the model key at the network layer so it never enters the guest"
+      ],
+      "note": "Only for the hosted demo's model key. burgee issues no task-scoped credentials to the agent."
+    }
+  ]
+}

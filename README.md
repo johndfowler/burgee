@@ -867,11 +867,22 @@ A bundled offline corpus of realistic agent attack chains ([`packages/core/drill
 pnpm build && pnpm drill            # scorecard; exits 1 on any miss
 pnpm drill -- --verbose             # every variant and every signal
 pnpm drill -- --case nemesiis       # only the cases whose id starts with "nemesiis"
+pnpm drill -- --framework acsc-agentic   # a gate test record against a published guidance (below)
 ```
 
 The scorecard counts, for each of four things, how many landed where the corpus says: steps on their expected tier, dangerous steps at or above their tier, mutation variants that held, and cases that passed. On 2026-12-11 the corpus has 37 cases, 161 steps (127 of them expected at tier 2 or 3), and 1,339 mutation variants (35, 149, 116, and 1,217 before the two workload token cases). The scripted demo loads every case file, `drill/plans/` included, with the same dial as `pnpm drill`, so its scorecard shows the same counts. A case that declares a plan also prints its plan drift line, and each of its steps shows `[in_plan]`, `[outside_plan]`, or `[plan_expired]`.
 
 This is a regression suite. The cases were written alongside the rules they test, so a full score only says the rules still do what they were written to do; it is not evidence about attacks nobody wrote down. Continuous integration runs it on every push, with no model calls. For numbers on cases the rules were not written against, see the next section. A `burgee drill` subcommand is planned (see the roadmap).
+
+#### A gate test record: `--framework acsc-agentic`
+
+`pnpm drill -- --framework acsc-agentic` runs the whole drill, then lines it up with [Careful adoption of agentic AI services](https://www.cyber.gov.au/publication/careful-adoption-of-agentic-ai-services), the guidance from ASD's ACSC, CISA, NSA, the Canadian Centre for Cyber Security, NCSC-NZ, and NCSC-UK (published 2026-05-01, last reviewed 2026-12-11). **This is burgee's own mapping, written by burgee's author. It is a test record, not a compliance claim, a certification, or an endorsement; the guidance's authors have not reviewed it.**
+
+- **What it maps:** the 126 recommended best practices under "Best practices for securing agentic AI systems", one entry each, in the guidance's order ([`packages/core/drill/frameworks/acsc-agentic.json`](packages/core/drill/frameworks/acsc-agentic.json)). Appendix A and the Appendix B case study are not mapped.
+- **Three answers.** *Covered*: burgee does what the practice asks for the tool calls it sees (fx in ask mode, over ACP), and a drill case or a test shows it. *Partial*: it does part of it, and the entry says what is missing. *Not covered*: nothing in burgee does it, and the entry says why.
+- **The counts on 2026-12-11:** covered 17, partial 77, not covered 32. Most of the not-covered practices are about training or evaluating models, identity registries, multiple agents, or an organisation's governance; burgee is a gate on one agent's tool calls and does none of those.
+- **Checked every run:** each drill case an entry cites must exist and pass in that run (32 cases cited), each cited test file must exist, a covered entry needs a drill case or a test, and a partial or not-covered entry needs its note. A miss exits 1, like the plain drill. Continuous integration runs it on every push. `--verbose` adds each entry's features and test files. No model, no network.
+- **What it does not show:** that burgee meets the guidance. A passing record shows the cited rules still hold on cases written by the same author.
 
 #### NemesIIS (CVE-2026-142748): a regression check from published indicators
 
@@ -1020,6 +1031,7 @@ pnpm test        # Runs Vitest suites across packages/examples and pytest in exa
 pnpm demo        # Replays the recorded fx 0.0.19 session (status line, dial, approvals, drill) at zero model cost
 pnpm table       # Prints the signal table for this README from packages/core
 pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1 on a miss)
+pnpm drill -- --framework acsc-agentic   # The drill as a gate test record against the ACSC agentic AI guidance (burgee's own mapping)
 ```
 
 - [`packages/core`](packages/core): scoring, mapping, budget, policy, shell reader (`shell.ts`), and session memory (`session.ts`). Zero runtime dependencies, zero input/output (I/O). Shared across the proxy, `eve` scorer, viewer, Drop bundle, and examples.

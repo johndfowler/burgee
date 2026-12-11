@@ -33,6 +33,7 @@ jobs:
           # Runs the separate-user self-check tests (root owns burgee's files; chattr +i) on the runner's passwordless sudo.
           BURGEE_SUDO_TESTS: "1"
       - run: pnpm drill
+      - run: pnpm drill -- --framework acsc-agentic
       - run: pnpm heldout
       - run: pnpm heldout -- --cases desktop-cases.tsv
       - run: pnpm heldout -- --cases http-method-cases.tsv
