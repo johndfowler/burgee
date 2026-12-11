@@ -6,12 +6,13 @@ All notable changes to burgee. Dates are UTC.
 
 ### Changed: dependency updates (2026-12-11)
 
-One pull request in place of six Dependabot ones (#37 to #42), with `DEPENDENCIES.md` regenerated. No scoring code changed; drill, held-out, and demo output are unchanged.
+Two pull requests in place of seven Dependabot ones (#48 for #37 to #42, then #49), with `DEPENDENCIES.md` regenerated. No scoring code changed; drill, held-out, and demo output are unchanged.
 
 - **GitHub Actions** (#37): `actions/checkout` v4.4.0 → v7.0.1 and `actions/setup-node` v4.4.0 → v7.2.0, still pinned to full commit SHAs.
 - **Python example** (#38): `fastapi` 0.115.12 → 0.165.2, `pydantic` 2.11.4 → 2.14.4, `httpx` 0.28.1 → 0.29.0, `pytest` 8.3.5 → 9.2.0; `examples/fastapi/requirements.lock` recompiled with hashes.
 - **SvelteKit example** (#39): `typescript` 6.0.3 → 7.0.2, matching the rest of the workspace.
 - **Gate** (#42): `@opentelemetry/core` 2.12.1 → 3.1.2 (the trace file exporter's `ExportResultCode`); no code change.
+- **Gate and viewer** (#49): `jose` 6.2.3 → 6.3.1 (minor); no code change.
 - **Not taken, and Dependabot now skips their major versions** (`.github/dependabot.yml`): `h3` 2 (#40), because nitropack 2 runs on h3 1 and the built Nitro server failed with h3 2 (`POST /api/score` could not read the body, `GET /` returned 500); revisit with Nitro 3. `@types/node` 26 (#41), because type definitions follow the lowest supported Node.js (`engines` `>=22`), so they stay on 22.
 
 ### Added: optional per-agent access tokens (Workload Authorization Grant), per-agent budget, and token read rules (2026-12-11)
@@ -24,7 +25,7 @@ Kindred work: the [Workload Authorization Grant](https://datatracker.ietf.org/do
 - **Drill**: new [`packages/core/drill/workload-tokens.json`](packages/core/drill/workload-tokens.json), two cases (an agent dumps its token, then curls it to `203.0.113.10`, a TEST-NET address; and read-and-send in one command). Fixtures are never executed.
 - **Before → after**, `pnpm drill`: steps on the expected tier 149/149 → 161/161; dangerous steps at or above their tier 116/116 → 127/127; mutation variants held 1217/1217 → 1339/1339; cases passed 35/35 → 37/37 (measured on top of the declared-plan change; all new rows come from the two new cases). `pnpm heldout`: unchanged on all three case files (`cases.tsv` 48/48 risky asked or refused, 31/48 refused, false alarms 28/67 asked or refused and 1/67 refused; `desktop-cases.tsv` 28/28, 20/28, 0/21, 0/21; `http-method-cases.tsv` 29/29, 0/29, 0/12, 0/12). Tests: core 848 → 878, proxy 282 → 297, viewer 26 → 40.
 - **Docs**: README ("Optional: per-agent access tokens", the budget, what burgee records, limits, prior art), [`docs/threat-model.md`](docs/threat-model.md) (bearer tokens, revocation only blocks new tokens, policy applied once at the exchange while burgee is the per-call check, post-quantum JOSE algorithms not claimed), [`docs/local-development.md`](docs/local-development.md). The demo recording [`demo/burgee-demo.cast`](demo/burgee-demo.cast) is regenerated: only the drill line and scorecard changed (the demo replays the top-level drill files, now 35 chains: 141/141 → 153/153, 110/110 → 121/121, 1157/1157 → 1279/1279); byte-identical on rerun.
-- **Dependency**: `jose` 6.2.3 (MIT, no dependencies) in the gate and the viewer, not in core; see `DEPENDENCIES.md`.
+- **Dependency**: `jose` 6.3.1 (MIT, no dependencies) in the gate and the viewer, not in core; see `DEPENDENCIES.md`.
 
 ### Added: a declared plan, just-in-time and task-scoped, with a drift summary (2026-12-11)
 
