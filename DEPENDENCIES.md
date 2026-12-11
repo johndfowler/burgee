@@ -197,3 +197,17 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 | `github/codeql-action/upload-sarif` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `scorecard.yml` | Uploads Scorecard findings to code scanning. |
 | `ossf/scorecard-action` | `23f22cd43608bae7a1f1fa2603d7314dee9538a5` | v2.6.0 | Apache-2.0 | `scorecard.yml` | OpenSSF Scorecard: checks supply-chain practices and publishes the README badge result. |
 | `pnpm/action-setup` | `73e46992e05b19abd31f2f3c20e0e7370d762115` | v6.1.1 | MIT | `ci.yml`, `release.yml` | Installs pnpm (version from package.json packageManager). |
+
+## Security overrides (`pnpm-workspace.yaml`)
+
+Each override forces a fixed version past a parent that pins a vulnerable one, and is scoped to that parent only (`parent>child`). Remove an override once the parent moves past the pin. `packages/proxy/test/lockfile-floors.test.ts` fails if a flagged version returns to `pnpm-lock.yaml`.
+
+| Override | Forced range | Why |
+| --- | --- | --- |
+| `@mapbox/node-pre-gyp>tar` | ^8.0.2 | Fixes the tar advisories that need 8.0.2 or later (GHSA-7c32-79xj-j3jp and others). node-pre-gyp 2.0.3, its newest release, still declares tar ^7.4.0. Reached only through @vercel/nft in the Nitro and SvelteKit example builds, which load node-pre-gyp's find helper and never its tar commands. |
+| `@vercel/routing-utils>path-to-regexp` | ^6.3.0 | Fixes GHSA-9wv6-86v2-598j (needs 6.3.0). routing-utils 6.6.2, its newest release, still pins 6.1.0 exactly. Viewer only (via @vercel/config); not in a published package. |
+| `@vercel/cli-auth>zod` | ^4.6.7 | Fixes GHSA-mrhx-c7xc-m3w5 (needs 4.6.6). cli-auth 0.0.1 pins zod 4.1.11 exactly and @workflow/cli 5.4.4, its newest release, still pins cli-auth 0.0.1. Viewer only. |
+| `@vercel/cli-config>zod` | ^4.6.7 | Fixes GHSA-mrhx-c7xc-m3w5 (needs 4.6.6). cli-config 0.3.1 pins zod 4.1.11 exactly, reached through the same @workflow/cli chain. Viewer only. |
+| `@oclif/core>minimatch` | ^11.0.12 | Fixes GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249 (need 11.0.8). @oclif/core 4.11.4 pins minimatch 10.2.6 exactly and @workflow/cli 5.4.4 still pins that @oclif/core. It calls only minimatch(path, pattern), which 11 keeps. Viewer only. |
+| `@vercel/queue>minimatch` | ^11.0.12 | Same minimatch advisories. @vercel/queue 0.11.1 and 0.12.0 both pin minimatch 10.x. It calls only minimatch(path, pattern), which 11 keeps. Viewer only. |
+| `readdir-glob>minimatch` | ^11.0.12 | Same minimatch advisories. readdir-glob 3.0.0 (via archiver 8.0.0, its newest release) pins minimatch 10.x. It uses new Minimatch(...).match(), which 11 keeps. Example builds only. |
