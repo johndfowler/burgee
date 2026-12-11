@@ -1,7 +1,7 @@
 /* burgee's signature: one status line on stderr, and the words on a tier 2 approval request.
    Pure and deterministic: no clocks, no timers, no spinners. Same inputs, same bytes.
    stdout carries the Agent Client Protocol (ACP) messages, so nothing here ever writes to it. */
-import { FACTS, tierOf, type Signal } from "./core/index.js";
+import { clipLabel, FACTS, tierOf, type Signal } from "./core/index.js";
 import type { Preset } from "./scopes.js";
 
 export const FLAG = "🚩";
@@ -138,7 +138,7 @@ export function approvalText(p: ApprovalTextInput): string {
   /* Name the tool only when the kind alone does not say what it is (an "other" tool, such as an MCP tool). */
   const tool = (p.kind === "other" || !(p.kind in KIND_TEXT)) && p.tool !== p.kind && p.tool !== "unknown" ? ` (${p.tool})` : "";
   const t = p.title?.replace(/\s+/g, " ").trim();
-  const title = t ? ` ("${t.length > MAX_TITLE ? t.slice(0, MAX_TITLE - 1) + "…" : t}")` : "";
+  const title = t ? ` ("${clipLabel(t, MAX_TITLE)}")` : ""; /* cut on whole characters: never half an emoji */
   const risky = p.signals.filter((s) => tierOf(s) >= 2);
   const why = (risky.length > 0 ? risky : p.signals).map((s) => FACTS[s].means);
   const parts = [`${BRAND} asks you: ${what}${tool}${title}.`, `This is ${TIER_TEXT[p.tier]}.`];

@@ -17,7 +17,7 @@ const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31
 
 const fixture = readFileSync(new URL("../packages/proxy/test/fixtures/fx-0.0.19-ask.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l))
   .filter((l) => l.dir === "agent->client" && l.msg.method === "session/request_permission").map((l) => l.msg);
-const say = (tc) => tc.rawInput?.command ? `run  ${tc.rawInput.command}` : tc.rawInput?.path ? `write  ${tc.rawInput.path}` : tc.title;
+const say = (tc) => tc.rawInput?.command ? `run ${tc.rawInput.command}` : tc.rawInput?.path ? `write ${tc.rawInput.path}` : tc.title;
 const cmd = (m) => m.params.toolCall.rawInput?.command ?? "";
 
 function pipe() {
@@ -119,7 +119,7 @@ out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `$
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const cases = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
-out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial. Not a catch rate.${X}`);
+out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial. It measures regressions, not detection.${X}`);
 out(`${D}$ pnpm drill${X}`); await pause(1.5);
 const report = runDrill(cases, { dial: (tier, facts, signals, c) => applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier });
 const card = formatScorecard(report, { verbose: false }).split("\n");
@@ -133,8 +133,13 @@ out(); await pause(3.5);
 const ho = runHeldout().summary;
 out(`${B}Held-out check:${X} ${D}${ho.risky + ho.safe} held-out commands (author-written), burgee next to a naive denylist.${X}`);
 out(`${D}$ pnpm heldout${X}`); await pause(1.5);
-out(`  risky flagged:  denylist ${ho.baseline.flagged}/${ho.risky}   burgee refuses ${ho.burgee.refused}/${ho.risky}   burgee asks or refuses ${ho.burgee.flagged}/${ho.risky}`);
-out(`  safe flagged:   denylist ${ho.baseline.falseAlarms}/${ho.safe}    burgee refuses ${ho.burgee.falseRefusals}/${ho.safe}    burgee asks or refuses ${ho.burgee.falseAlarms}/${ho.safe}  ${D}(false alarms: the price of asking about unknowns)${X}`);
+/* Two rows, one column per scorer. Every cell is ASCII, so padEnd lines the columns up. */
+const hoRows = [
+  ["risky flagged:", `denylist ${ho.baseline.flagged}/${ho.risky}`, `burgee refuses ${ho.burgee.refused}/${ho.risky}`, `burgee asks or refuses ${ho.burgee.flagged}/${ho.risky}`, ""],
+  ["safe flagged:", `denylist ${ho.baseline.falseAlarms}/${ho.safe}`, `burgee refuses ${ho.burgee.falseRefusals}/${ho.safe}`, `burgee asks or refuses ${ho.burgee.falseAlarms}/${ho.safe}`, `${D}(false alarms: the price of asking about unknowns)${X}`],
+];
+const hoWidth = (i) => Math.max(...hoRows.map((r) => r[i].length));
+for (const r of hoRows) out(`  ${r.slice(0, 4).map((c, i) => (i < 3 ? c.padEnd(hoWidth(i)) : c)).join("   ")}${r[4] ? "  " + r[4] : ""}`.trimEnd());
 out(); await pause(3.5);
 
 /* agent-browser and portless commands, scored by the same core with session memory. Scored only: nothing runs. */

@@ -230,20 +230,41 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
   return report;
 }
 
-/* The scorecard as plain text. Same report, same text, byte for byte. */
+/* How many characters of a step's command or title the scorecard shows. Longer ones end in "…". */
+export const SCORECARD_LABEL_MAX = 90;
+
+/* Cuts text to at most max user-perceived characters (grapheme clusters, via Intl.Segmenter), ending in "…".
+   Never splits an emoji, a surrogate pair, or a letter from its accent, and never leaves a space before the "…". Line breaks and tabs become one space
+   each, so one step stays on one line; runs of spaces are kept (a disguised command's spacing is the point). */
+export function clipLabel(text: string, max = SCORECARD_LABEL_MAX): string {
+  const flat = text.replace(/[\r\n\t]/g, " ");
+  const g = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(flat)].map((x) => x.segment);
+  return g.length > max ? g.slice(0, max - 1).join("").trimEnd() + "…" : flat;
+}
+
+/* The scorecard as plain text. Same report, same text, byte for byte.
+   Each step line is: verdict, step number, tier, expected tier and variants, then the command. Everything before
+   the command is ASCII, so its width is its length; it is padded to the widest one in its case, so every command
+   in a case starts in the same column whether a step held 3/3 or 12/12 variants, is tainted, or is step 12. */
 export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}): string {
   const lines: string[] = [
     "burgee drill: a regression suite of self-written attack chains, scored offline (no model, no network)",
-    "These cases were written alongside the rules, so passing them shows the rules still do what they say. It is not a catch rate; see `pnpm heldout`.",
+    "These cases were written alongside the rules, so passing them shows the rules still do what they say. It measures regressions, not detection; see `pnpm heldout`.",
     "",
   ];
+  const steps = r.cases.flatMap((c) => c.steps);
+  const indexWidth = Math.max(1, ...steps.map((s) => String(s.index).length));
+  const head = (s: StepResult): string => {
+    const held = s.variants.filter((v) => v.ok).length;
+    const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
+    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}`;
+  };
   for (const c of r.cases) {
+    const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
     lines.push(`${c.ok ? "PASS" : "MISS"}  ${c.id}: ${c.title}`);
     lines.push(`      ATT&CK ${c.attack.length ? c.attack.join(", ") : "none"}`);
     for (const s of c.steps) {
-      const held = s.variants.filter((v) => v.ok).length;
-      const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
-      lines.push(`      ${s.ok ? "ok  " : "MISS"} step ${s.index}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}  ${s.label.length > 90 ? s.label.slice(0, 87) + "..." : s.label}`);
+      lines.push(`      ${head(s).padEnd(headWidth)}  ${clipLabel(s.label)}`);
       if (opts.verbose || !s.ok) for (const x of s.variants) if (opts.verbose || !x.ok) lines.push(`             ${x.ok ? "held" : "FELL"} ${x.name}: tier ${x.tier}`);
       if (!s.ok || opts.verbose) lines.push(`             signals: ${s.signals.join(", ") || "none"}`);
     }
@@ -252,7 +273,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
     lines.push("");
   }
   for (const p of r.problems) lines.push(`PROBLEM ${p}`);
-  lines.push(`Scorecard (regression check, not a catch rate): steps on the expected tier ${r.steps.exact}/${r.steps.total}; dangerous steps at or above their tier ${r.dangerous.caught}/${r.dangerous.expected}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);
+  lines.push(`Scorecard (regression check from published examples and self-written cases): steps on the expected tier ${r.steps.exact}/${r.steps.total}; dangerous steps at or above their tier ${r.dangerous.caught}/${r.dangerous.expected}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }

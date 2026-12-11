@@ -276,3 +276,37 @@ describe("the burgee command line tool", () => {
     expect(quiet.stdout).toBe(loud.stdout);
   });
 });
+
+/* Exact bytes of burgee's line, colors and all, so a doubled space, a missing separator, or a cut emoji fails here. */
+describe("status line golden output", () => {
+  it("colored: bold flag and name, dim separators, yellow waiting, red blocked, single spaces around each ·", () => {
+    expect(formatStatus("standard", { ran: 3, waiting: 1, blocked: 2 }, true)).toBe(
+      "\x1b[1m🚩 burgee\x1b[0m\x1b[2m · \x1b[0mstandard\x1b[2m · \x1b[0m3 ran\x1b[2m · \x1b[0m\x1b[33m1 waiting\x1b[0m\x1b[2m · \x1b[0m\x1b[31m2 blocked\x1b[0m",
+    );
+    expect(formatStatus("strict", { ran: 1234, waiting: 0, blocked: 0 })).toBe("🚩 burgee · strict · 1234 ran · 0 waiting · 0 blocked");
+    expect(formatStatus("standard", { ran: 0, waiting: 0, blocked: 0 })).not.toMatch(/ {2}|· ·|^ | $/);
+  });
+
+  it("a note about a long Windows command goes above the line, and the line is redrawn whole under it", () => {
+    const s = sink();
+    const line = createStatusLine({ write: s.write, tty: true, color: false, preset: "standard" });
+    line.decision("deny");
+    line.note("burgee: deny shell tier 3 (tier_3) budget 0/100");
+    line.end();
+    expect(s.out).toEqual([
+      "\r\x1b[2K🚩 burgee · standard · 0 ran · 0 waiting · 1 blocked",
+      "\r\x1b[2Kburgee: deny shell tier 3 (tier_3) budget 0/100\n",
+      "\r\x1b[2K🚩 burgee · standard · 0 ran · 0 waiting · 1 blocked",
+      "\n",
+    ]);
+  });
+
+  it("approval text cuts a long Windows command title on whole characters, never half a 🚩", () => {
+    const title = String.raw`C:\Windows\System32\cmd.exe /c (echo NEMESIIStzfn900&findstr /s /i /c:machineKey C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Config\machine.config) `;
+    const t = approvalText({ tool: "shell", kind: "execute", tier: 3, signals: [], preset: "standard", title: title + "🚩".repeat(40) });
+    const quoted = t.match(/\("([^"]*)"\)/)![1]!;
+    expect(quoted).toBe(title + "🚩".repeat(159 - [...title].length) + "…");
+    expect(t).toBe(`🚩 burgee asks you: run a shell command ("${quoted}"). This is tier 3 of 3 (never allowed).`);
+    expect(quoted).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+});
