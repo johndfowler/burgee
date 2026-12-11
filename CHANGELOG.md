@@ -4,6 +4,18 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Added: `pnpm drill -- --framework attack-enterprise`, drills for every MITRE ATT&CK Enterprise technique, with pressure points (2026-12-11)
+
+- **What it is:** burgee's own mapping of MITRE ATT&CK Enterprise v20.1, one entry for each of its 706 techniques and sub-techniques that are neither revoked nor deprecated, each covered, partial, not covered, or not command-observable, plus a ranked **Pressure points** section: the entries with a command form that burgee lets run or gates only in part. MITRE has not reviewed or endorsed it; it is a test record, not a coverage claim or a detection rate. Folded into `pnpm drill`; no new command.
+- **Built on the groundwork below:** the vendored, pinned ATT&CK list and the hand-written forms; nothing reads ATT&CK from the network at run time.
+- **Forms and drills:** [`packages/core/drill/attack/forms.json`](packages/core/drill/attack/forms.json) (hand-written: command forms per technique, local and remote, Linux, macOS, Windows, cloud and container CLIs, SaaS CLIs, file writes; or why none exists; defanged to documentation addresses and example names). [`scripts/attack-map.mjs`](scripts/attack-map.mjs) scores them with the real scorer and dial and writes 491 drill cases (614 steps, 6,527 mutation variants) in [`packages/core/drill/attack-enterprise/`](packages/core/drill/attack-enterprise/), one file per tactic, and [`packages/core/drill/frameworks/attack-enterprise.json`](packages/core/drill/frameworks/attack-enterprise.json). Each step pins today's tier; `--check` fails when they are stale. Plain `pnpm drill` is unchanged.
+- **Counts on 2026-12-11:** covered 99, partial 441, not covered 36, not command-observable 130; 393 pressure points (not covered 35, partial 358). Top five: T1048.001, T1187, T1552.005, T1556.004, T1001.003. Listed as roadmap items; the scorer is not changed in this change.
+- **Drill script** ([`scripts/drill.mjs`](scripts/drill.mjs)): `--case attack-` reaches the ATT&CK drills; a map's `corpus` folder is loaded only under its `--framework`.
+- **CI:** `pnpm drill -- --framework attack-enterprise` and `node scripts/attack-map.mjs --check`. A test runs both with `fetch`, sockets, TLS, UDP, DNS, and HTTP refused.
+- **Docs:** README (drill section and Development), [docs/threat-model.md](docs/threat-model.md), [docs/ROADMAP.md](docs/ROADMAP.md) (two pressure-point items), DEPENDENCIES.md (the vendored data and its terms).
+- **Numbers**, measured on this change: `pnpm drill` unchanged (161/161, 127/127, 1339/1339, 37/37); ACSC record unchanged. Tests (on top of the groundwork): core 931 → 937 (6 in `attack-enterprise.test.ts`), proxy 433 → 439 (6 in `drill-framework.test.ts`). The demo loads only the core corpus, so `demo/burgee-demo.cast` is unchanged.
+- **Dependencies**: none added.
+
 ### Security: nine scoring patterns in `mapping.ts` rewritten to run in linear time (ReDoS) (2026-12-11)
 
 - **What CodeQL found** (`js/polynomial-redos`, high, open on `main`): patterns in [`packages/core/src/mapping.ts`](packages/core/src/mapping.ts) whose time grew with the square of the input on crafted commands or titles: the redirect target (`>` then many spaces), the IIS web root check (a word of repeated `/inetpub/wwwroot/`), `git … clone` (`git ` then repeated `-&git `), the run-after-clone check (many newlines), the title verb and fx's `(risk: …)` note (many spaces, repeated ` (risk:`), and the shell function definition reader (`A()` then many spaces, repeated `a(){{`).

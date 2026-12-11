@@ -34,6 +34,8 @@ jobs:
           BURGEE_SUDO_TESTS: "1"
       - run: pnpm drill
       - run: pnpm drill -- --framework acsc-agentic
+      - run: pnpm drill -- --framework attack-enterprise
+      - run: node scripts/attack-map.mjs --check
       - run: pnpm heldout
       - run: pnpm heldout -- --cases desktop-cases.tsv
       - run: pnpm heldout -- --cases http-method-cases.tsv

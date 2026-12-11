@@ -7,7 +7,12 @@
 //   pnpm drill -- --framework acsc-agentic   (a gate test record: burgee's own mapping of a published guidance to
 //                                             its features and drill cases; not a compliance claim. Maps live in
 //                                             packages/core/drill/frameworks/. Runs every case; exits 1 on a miss.)
-// Everything here reads files in this repository. No model, no network.
+//   pnpm drill -- --framework attack-enterprise   (burgee's own mapping of every MITRE ATT&CK Enterprise technique and
+//                                             sub-technique to a status, plus its drills in drill/attack-enterprise/
+//                                             and a ranked list of pressure points. Not MITRE-reviewed; not a coverage
+//                                             or detection claim. Reads the vendored, pinned ATT&CK list; never fetches.)
+//   pnpm drill -- --case attack-t1003         (only the ATT&CK drills whose id starts with this)
+// Everything here reads files in this repository. No model, no network: a test runs it with fetch and sockets refused.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
 import { applyScopes, planStep } from "../packages/proxy/dist/index.js";
@@ -27,6 +32,8 @@ if (framework && only) { process.stderr.write("burgee drill: --framework runs ev
 const map = framework ? JSON.parse(readFileSync(new URL(`${framework}.json`, frameworks), "utf8")) : undefined;
 /* A map may add a drill folder of its own (the ATT&CK drills); plain `pnpm drill` stays the core corpus. */
 if (map?.corpus) all.push(...load(new URL(`${map.corpus}/`, dir)));
+/* --case reaches the ATT&CK drills too: pnpm drill -- --case attack-t1003 */
+else if (only?.startsWith("attack-")) all.push(...load(new URL("attack-enterprise/", dir)));
 const cases = only ? all.filter((c) => c.id.startsWith(only)) : all;
 if (only && !cases.length) { process.stderr.write(`burgee drill: no case id starts with "${only}"\n`); process.exit(2); }
 /* Scopes first, then the declared plan when a case has one: the same order as the gate. */

@@ -1,14 +1,20 @@
-/* The ATT&CK Enterprise groundwork: the vendored technique list and the hand-written forms, and the fixtures' hygiene.
-   Everything here reads files in the repository; nothing fetches. The drills and the map that use them come next. */
-import { readFileSync } from "node:fs";
+/* The ATT&CK Enterprise drills: the vendored technique list, the hand-written forms, the generated map, and the
+   fixtures' hygiene. Everything here reads files in the repository; nothing fetches. The map is burgee's own reading
+   of ATT&CK, not MITRE's; these tests keep it honest about what it cites and what it says. */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ATTACK, ATTACK_VERSION, ATTACK_ENTERPRISE_IDS, ATTACK_ENTERPRISE_VERSION, checkCorpus } from "../src/index.js";
+import { ATTACK, ATTACK_VERSION, ATTACK_ENTERPRISE_IDS, ATTACK_ENTERPRISE_VERSION, checkCorpus, checkFramework, type DrillCase, type FrameworkMap } from "../src/index.js";
 
 const drill = new URL("../drill/", import.meta.url);
 const read = (u: URL) => JSON.parse(readFileSync(u, "utf8"));
+const root = new URL("../../../", import.meta.url);
+const load = (d: URL): DrillCase[] => readdirSync(d).filter((f) => f.endsWith(".json")).sort().flatMap((f) => read(new URL(f, d)));
 type Technique = { id: string; name: string; parent?: string; tactics: string[]; platforms: string[] };
 const attack: { version: string; source: { commit: string; sha256: string; repository: string }; copyright: string; license: string; tactics: unknown[]; techniques: Technique[] } = read(new URL("attack/enterprise-attack.json", drill));
 const forms: Record<string, { forms?: unknown[]; not_command_observable?: string }> = read(new URL("attack/forms.json", drill)).techniques;
+const map: FrameworkMap = read(new URL("frameworks/attack-enterprise.json", drill));
+const attackCases = load(new URL("attack-enterprise/", drill));
+const corpus = [...load(drill), ...load(new URL("plans/", drill)), ...attackCases];
 const ids = attack.techniques.map((t) => t.id);
 const parents = new Set(attack.techniques.flatMap((t) => (t.parent ? [t.parent] : [])));
 
@@ -69,5 +75,42 @@ describe("forms.json, the hand-written assessment", () => {
     expect(hosts.length).toBeGreaterThan(50);
     const allowed = (h: string) => /(^|\.)example\.(com|net|org)$/.test(h) || /\.(test|invalid|example)$/.test(h) || /^(localhost|metadata\.google\.internal|www\.w3\.org)$/.test(h) || /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$/.test(h) || /^(127\.0\.0\.1|169\.254\.169\.254)$/.test(h);
     for (const h of hosts) expect(allowed(h), h).toBe(true);
+  });
+});
+
+describe("the ATT&CK map (attack-enterprise)", () => {
+  it("has one entry per technique and sub-technique, in the release", () => {
+    expect(map.controls.map((c) => c.id).sort()).toEqual([...ids].sort());
+  });
+  it("checks clean against the corpus with its own drills", () => {
+    expect(checkFramework(map, corpus.map((c) => c.id), { testExists: (p) => existsSync(new URL(p, root)) })).toEqual([]);
+    expect(checkCorpus(corpus)).toEqual([]);
+  });
+  it("pins the counts, so a change shows up in review", () => {
+    const n = (s: string) => map.controls.filter((c) => c.status === s).length;
+    expect({ covered: n("covered"), partial: n("partial"), not_covered: n("not_covered"), not_command_observable: n("not_command_observable") })
+      .toEqual({ covered: 99, partial: 441, not_covered: 36, not_command_observable: 130 });
+    expect(attackCases).toHaveLength(491);
+  });
+  it("lists every pressure point with what is missing, and only techniques that have a command form", () => {
+    for (const c of map.controls.filter((x) => x.pressure !== undefined)) {
+      expect(["partial", "not_covered"], c.id).toContain(c.status);
+      expect(c.gaps?.length, c.id).toBe(1);
+      expect(forms[c.id]?.forms, c.id).toBeTruthy();
+      expect(c.note, c.id).toMatch(/Runs at tier 1|Asks only because/);
+    }
+  });
+  it("says it is burgee's own mapping, not MITRE's, and makes no coverage or detection claim", () => {
+    expect(map.notice?.join(" ")).toContain("MITRE has not reviewed or endorsed it");
+    expect(map.notice?.join(" ")).toContain("not a coverage claim or a detection rate");
+    const text = JSON.stringify(map);
+    expect(text).not.toMatch(/100%|catch rate|all caught|\bcompliant\b|\bcertified\b|tamper-proof|any agent|\bblind\b|\bindependent(ly)? test/i);
+  });
+  it("its drills pin each form's tier, cite their own technique, and never set a tier by hand", () => {
+    for (const c of attackCases) {
+      expect(c.id).toMatch(/^attack-t\d{4}(-\d{3})?$/);
+      expect(c.attack).toHaveLength(1);
+      expect(c.steps.length).toBe((forms[c.attack[0]!]?.forms ?? []).length);
+    }
   });
 });
