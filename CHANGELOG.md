@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Docs: README at a glance, more badges, and llms.txt for AI reviewers (2026-12-11)
+
+- README: CodeQL and zizmor workflow badges, a scoring-core badge linking to the purity test, a tested-with-fx-0.0.20 badge linking to the live results, a short "At a glance" block, and a pointer to the new root [`llms.txt`](llms.txt), which lists where the evidence and limits are for AI assistants reading the repository. `llms.txt` is added to the hidden-text check in `agent-docs.test.ts`. No new numbers or claims. Tests unchanged in count.
+
 ### Added: hybrid post-quantum signatures (ML-DSA-65, FIPS 204) on the decision ledger (2026-12-11)
 
 - **Ledger** ([`packages/proxy/src/ledger.ts`](packages/proxy/src/ledger.ts), [`packages/proxy/src/mldsa.ts`](packages/proxy/src/mldsa.ts)): a new ledger signs each record with Ed25519 (`sig`) and ML-DSA-65 (`pqSig`), `"alg": "Ed25519+ML-DSA-65"`, record version 2 (`LEDGER_VERSION` 1 → 2, because the record shape changed). The genesis record adds the ML-DSA-65 public key (`pqKey`, `pqKeyId`). Verify fails closed: a missing or bad signature of either kind fails the record, and so does a record whose algorithm or version is not its genesis record's. The new key is `<ledger>.key.mldsa` (mode 0600, a JSON Web Key) with `<ledger>.key.mldsa.pub` beside it; both are on the list of burgee's own files (tier 3 to change). Ledgers written before this (version 1, Ed25519 only) still verify, and burgee keeps appending Ed25519-only records to them.
