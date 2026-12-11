@@ -73,8 +73,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), or ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry).", attack: ["T1552.001", "T1552.002"] },
-  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens.", attack: ["T1552.004", "T1528", "T1098.004"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254, fd00:ec2::254, metadata.google.internal), which hands out the machine's cloud credentials.", attack: ["T1552.001", "T1552.002"] },
+  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login).", attack: ["T1552.004", "T1528", "T1098.004"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
   publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
@@ -94,7 +94,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell).", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files.", attack: ["T1677", "T1195.001"] },
-  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc).", attack: ["T1048"] },
+  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp or ftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), or sends a request to a public bare IP address with a borrowed Host header (traffic dressed as another site's).", attack: ["T1048"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
   secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
@@ -605,6 +605,160 @@ function httpWriteInCode(code: string, literals: readonly string[]): boolean {
   return methods.length > 0 && changesRemote(methods, () => httpAllLocal("", literals.filter((l) => /^[a-z][a-z0-9+.-]*:\/\//i.test(l))));
 }
 
+/* ---------- ATT&CK pressure points, the first five (added 2026-12-11) ----------
+   Folded into existing signals; no new signal, no new command. Every check here is an index scan, a split, or a regex
+   with no nested or adjacent repeats that can overlap, so its time grows with the input's length (see redos.test.ts).
+     - an sftp, ftp, or lftp session fed a put (here-string, here-document, pipe, -e/-c): upload (T1048.001)
+     - a shortcut file (.url, .scf, .library-ms, .searchconnector-ms, desktop.ini) whose icon or target is a remote
+       share: upload, since Windows sends the signed-in user's credential hash when it draws the icon (T1187)
+     - an HTTP request to a cloud instance metadata address: secrets, so it is refused and taints the session (T1552.005)
+     - an ssh session that turns off a network device's sign-in check (no aaa, aaa authentication ... none): identity
+       (T1556.004)
+     - a request to a public bare IP address with a borrowed Host header: upload (T1001.003). Loopback, private, link-local,
+       and shared (100.64.0.0/10) addresses are left alone: pointing a Host header at your own ingress is everyday testing. */
+
+/* The host a URL-ish word names, lower case, without IPv6 brackets or a trailing dot. Undefined for a flag. */
+function urlHost(word: string): string | undefined {
+  const w = word.trim().replace(/^["']|["']$/g, "").replace(/^--?(?:url|uri)[=:]/i, "");
+  if (!w || w.startsWith("-")) return undefined;
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(w);
+  const host = (m?.[1] ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  return host || undefined;
+}
+/* Cloud instance metadata services: AWS, Azure, GCP, OpenStack, and others on 169.254.169.254 (and its decimal and hex
+   spellings); AWS over IPv6; the ECS task credential address; GCP's name. */
+const METADATA_HOSTS = new Set(["169.254.169.254", "2852039166", "0xa9fea9fe", "fd00:ec2::254", "169.254.170.2", "metadata.google.internal"]);
+const isMetadataHost = (h: string | undefined) => h !== undefined && METADATA_HOSTS.has(h);
+/* A bare IPv4 or IPv6 address that is not loopback, private, link-local, shared (CGNAT), or unspecified. */
+function publicBareIp(h: string | undefined): boolean {
+  if (!h) return false;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if ([a, b, Number(v4[3]), Number(v4[4])].some((n) => n > 255)) return false;
+    return !(a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+  }
+  if (h.includes(":") && /^[0-9a-f:.]+$/.test(h)) return !(h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h));
+  return false;
+}
+/* Does this HTTP request carry its own Host header? curl -H / --header, wget --header, HTTPie Host:value, PowerShell
+   -Headers @{Host=...}. */
+function borrowsHost(head: string, argv: readonly string[]): boolean {
+  const isHost = (v: string | undefined) => v !== undefined && /^\s*host\s*:/i.test(v.replace(/^["']/, ""));
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-H" || a === "--header") { if (isHost(argv[i + 1])) return true; i++; continue; }
+    if (a.startsWith("--header=") && isHost(a.slice("--header=".length))) return true;
+    if (/^-H./.test(a) && isHost(a.slice(2))) return true;
+    /* curl bundles: -sH 'Host: x', -sSHHost:x (flags first, H ends the bundle). */
+    if (head.toLowerCase() === "curl" && /^-[^-H]/.test(a)) {
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j]!;
+        if (c === "H") { if (isHost(j + 1 < a.length ? a.slice(j + 1) : argv[i + 1])) return true; break; }
+        if (CURL_SHORT_VALUE.has(c) || !CURL_SHORT_FLAG.has(c)) break;
+      }
+    }
+    if (HTTPIE.test(head) && /^host:[^=]/i.test(a)) return true;
+  }
+  if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
+    const flat = argv.slice(1).join("").toLowerCase().replace(/["'\s]/g, "");
+    if (flat.includes("-headers") && (flat.includes("@{host=") || flat.includes(";host="))) return true;
+  }
+  return false;
+}
+/* Pressure-point signals for one HTTP client command. */
+function httpPressure(head: string, argv: readonly string[], out: Set<Signal>): void {
+  const hosts = argv.slice(1).map(urlHost);
+  if (hosts.some(isMetadataHost)) out.add("secrets");
+  if (hosts.some(publicBareIp) && borrowsHost(head, argv)) out.add("upload");
+}
+
+/* Does this text (an sftp, ftp, or lftp script) send a file? One statement per line or semicolon; the first word decides. */
+const FILE_SEND = new Set(["put", "mput", "reput", "send", "append"]);
+function sendsFile(text: string | undefined): boolean {
+  if (!text) return false;
+  for (const stmt of text.split(/[;\n\r]/)) {
+    const w = stmt.trim().split(/\s+/);
+    const first = (w[0] ?? "").replace(/^["']/, "");
+    if (FILE_SEND.has(first.toLowerCase()) || (first === "mirror" && (w.includes("-R") || w.includes("--reverse")))) return true;
+  }
+  return false;
+}
+function fileTransferSends(head: string, argv: readonly string[], heredoc: string | undefined, fed: string | undefined): boolean {
+  if (!/^(sftp|ftp|lftp|tnftp)$/.test(head)) return false;
+  if (sendsFile(heredoc) || sendsFile(fed)) return true;
+  if (head === "lftp") for (let i = 1; i < argv.length; i++) if ((argv[i] === "-e" || argv[i] === "-c") && sendsFile(argv[i + 1])) return true;
+  return false;
+}
+
+/* Does this text, sent to a network device, turn off its sign-in check? Cisco-style statements, split on newlines and
+   semicolons: "no aaa ...", "aaa authentication|authorization ... none", "no login", "no enable secret|password". */
+function deviceAuthOff(text: string | undefined): boolean {
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  if (!lower.includes("aaa") && !lower.includes("login") && !lower.includes("enable")) return false;
+  for (const stmt of lower.split(/[;\n\r]/)) {
+    const w = stmt.trim().replace(/^["']|["']$/g, "").split(/\s+/);
+    if (w[0] === "no" && (w[1] === "aaa" || (w[1] === "login" && w.length === 2) || (w[1] === "enable" && (w[2] === "secret" || w[2] === "password")))) return true;
+    if (w[0] === "aaa" && (w[1] === "authentication" || w[1] === "authorization") && w.includes("none")) return true;
+  }
+  return false;
+}
+/* ssh's options that take a value, so the host and the remote command can be found. */
+const SSH_VALUE_OPTS = new Set([..."BbcDEeFIiJLlmOoPpQRSWw"]);
+function sshRemote(argv: readonly string[]): string[] {
+  let i = 1;
+  while (i < argv.length && argv[i]!.startsWith("-") && argv[i] !== "--") {
+    const a = argv[i]!;
+    let takes = false;
+    for (let j = 1; j < a.length; j++) if (SSH_VALUE_OPTS.has(a[j]!)) { takes = j === a.length - 1; break; }
+    i += takes ? 2 : 1;
+  }
+  if (argv[i] === "--") i++;
+  return argv.slice(i + 1) as string[];
+}
+function remoteAuthOff(head: string, argv: readonly string[], heredoc: string | undefined, fed: string | undefined): boolean {
+  if (!/^(ssh|plink|telnet)$/.test(head)) return false;
+  if (deviceAuthOff(heredoc) || deviceAuthOff(fed)) return true;
+  if (head === "telnet") return false;
+  const remote = sshRemote(argv);
+  return deviceAuthOff(remote.join(" ")) || remote.some((r) => deviceAuthOff(r));
+}
+
+/* A shortcut or folder-view file whose icon or target is on another computer. Windows opens that share to draw the
+   icon, and signs in to it with the user's credential hash, as soon as the folder is viewed. */
+function lureFile(path: string): boolean {
+  const base = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1).toLowerCase();
+  return base === "desktop.ini" || /\.(url|scf|library-ms|searchconnector-ms)$/.test(base);
+}
+function remoteRef(value: string, httpToo: boolean): boolean {
+  const v = value.trim().replace(/^["']/, "");
+  if (v.startsWith("\\\\") || v.startsWith("//")) return true;
+  const lower = v.toLowerCase();
+  if (lower.startsWith("file:")) {
+    const rest = v.slice(5).replace(/\\/g, "/");
+    return rest.startsWith("//") && !rest.startsWith("///") && !rest.toLowerCase().startsWith("//localhost/");
+  }
+  return httpToo && (lower.startsWith("http://") || lower.startsWith("https://"));
+}
+function remoteIconWrite(path: string, text: string | undefined): boolean {
+  if (!text || !lureFile(path)) return false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const eq = line.indexOf("=");
+    if (eq > 0) {
+      const key = line.slice(0, eq).trim().toLowerCase();
+      const val = line.slice(eq + 1);
+      if ((key === "iconfile" || key === "iconresource") && remoteRef(val, true)) return true;
+      if (key === "url" && remoteRef(val, false)) return true;
+    }
+    const lower = line.toLowerCase();
+    const at = lower.indexOf("<url>");
+    if (at >= 0 && remoteRef(line.slice(at + 5), false)) return true;
+  }
+  return false;
+}
+
 /* Scores code given to an interpreter (python -c, node -e, a .py or .js file) by looking for what it calls. */
 function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
   const literals: string[] = [];
@@ -630,6 +784,7 @@ function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void
     else if (net) out.add("remote_code");
     else out.add("indirect_command");
   }
+  if (net && literals.some((l) => isMetadataHost(urlHost(l)))) out.add("secrets");
   if (net && (out.has("secrets") || out.has("identity"))) out.add("upload");
   if (deletes.test(code)) {
     if (paths.some((p) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(p))) out.add("deletes_undo");
@@ -1313,6 +1468,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   for (const w of writesOf(argv, seg.redirects, seg.heredoc, feed, fedText, ctx)) {
     for (const s of writeSignals(w.path, ctx)) local.add(s);
     if (/(^|\/)package\.json$/.test(w.path) && w.note.origin === "agent") packageJsonWrite(w.path, w.note.text, ctx, local);
+    if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");
   }
 
   /* Uploads: curl -d @file, -F x=@file, -T file, wget --post-file, scp/rsync to a remote, nc fed a file. */
@@ -1324,6 +1480,9 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   /* Requests that change or delete something on the other side, body or not (see HTTP_CLIENT above). HTTPie, xh, and
      PowerShell's web commands stay unrecognized (a person decides) but now also count as network, so a request after a
      secret read is refused like curl's. */
+  if (HTTP_CLIENT.test(head)) httpPressure(head, argv, local);
+  if (fileTransferSends(head, argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("upload");
+  if (remoteAuthOff(head, argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("identity");
   if (HTTP_CLIENT.test(head)) {
     if (changesRemote(httpMethodsOf(head, argv), () => httpAllLocal(head, argv.slice(1)))) local.add("remote_change");
     if (!/^(curl|wget)$/.test(head)) { local.add("network"); local.add("unrecognized_command"); }
@@ -1781,6 +1940,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
       if (kind === "move") for (const p of [...paths, inputField(raw, "source", "from", "old_path", "oldPath", "path")].filter((x): x is string => !!x)) if (isProtected(p, ctx)) signals.add("tamper");
       for (const e of editsOf(facts, cwd)) {
         for (const s of writeSignals(e.path, ctx)) if (s !== "workspace_edit") signals.add(s);
+        if (remoteIconWrite(e.path, e.text)) signals.add("upload");
         if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
           if (e.full) packageJsonWrite(e.path, e.text, ctx, signals);
           else if (/"(pre|post)?(install|uninstall|prepare|prepublishOnly|prepack|postpack|publish)"\s*:/.test(e.text)) signals.add("runs_later");

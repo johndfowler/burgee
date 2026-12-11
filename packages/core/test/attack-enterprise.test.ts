@@ -89,7 +89,7 @@ describe("the ATT&CK map (attack-enterprise)", () => {
   it("pins the counts, so a change shows up in review", () => {
     const n = (s: string) => map.controls.filter((c) => c.status === s).length;
     expect({ covered: n("covered"), partial: n("partial"), not_covered: n("not_covered"), not_command_observable: n("not_command_observable") })
-      .toEqual({ covered: 99, partial: 441, not_covered: 36, not_command_observable: 130 });
+      .toEqual({ covered: 106, partial: 439, not_covered: 31, not_command_observable: 130 });
     expect(attackCases).toHaveLength(491);
   });
   it("lists every pressure point with what is missing, and only techniques that have a command form", () => {

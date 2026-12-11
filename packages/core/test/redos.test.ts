@@ -39,6 +39,34 @@ describe("ReDoS: long adversarial inputs finish in a tight bound", () => {
   });
 });
 
+describe("ReDoS: the pressure-point checks (2026-12-11) finish in a tight bound on long inputs", () => {
+  const write = (path: string, content: string) => mapToolCall({ kind: "edit", name: "write_file", rawInput: { path, content } });
+  it("sftp, ftp, lftp scripts: many statements, many separators, one huge statement", () => {
+    expect(timed(() => exec("sftp h <<< '" + "get a;".repeat(N / 6) + "'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("sftp h <<< '" + ";".repeat(N) + "put'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("lftp -e '" + "x ".repeat(N / 2) + "' h"))).toBeLessThan(BOUND_MS);
+  });
+  it("shortcut files: many '=' lines, many '<url>' and '\\\\' repeats, one long line", () => {
+    expect(timed(() => write("a.url", "IconFile=".repeat(N / 9)))).toBeLessThan(BOUND_MS);
+    expect(timed(() => write("a.url", "<url>".repeat(N / 5)))).toBeLessThan(BOUND_MS);
+    expect(timed(() => write("a.url", "a=\n".repeat(N / 3)))).toBeLessThan(BOUND_MS);
+    expect(timed(() => write("a.url", "URL=file:" + "/".repeat(N)))).toBeLessThan(BOUND_MS);
+  });
+  it("metadata and bare-IP hosts: long URLs, many '@', many brackets, many dots", () => {
+    expect(timed(() => exec("curl http://" + "@".repeat(N) + "169.254.169.254/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl 'http://" + ":".repeat(N) + "/'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl -H 'Host: a' http://" + "1.".repeat(N / 2) + "1/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl -H '" + " ".repeat(N) + "host:' http://203.0.113.10/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("iwr http://203.0.113.10/ -Headers " + "@{".repeat(N / 2)))).toBeLessThan(BOUND_MS);
+  });
+  it("network device statements: many 'aaa authentication' repeats with no 'none', many ';'", () => {
+    expect(timed(() => exec("ssh r1 '" + "aaa authentication ".repeat(N / 19) + "'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh r1 '" + "no ".repeat(N / 3) + "'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh r1 <<EOF\n" + "aaa\n".repeat(N / 4) + "EOF"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh " + "-o ".repeat(N / 3) + "r1 x"))).toBeLessThan(BOUND_MS);
+  });
+});
+
 describe("the rewritten checks keep their meaning", () => {
   const signals = (c: string) => exec(c).signals;
   it("web root writes: a script under wwwroot by redirect, writer, or copy destination; not a copy out, not a text file", () => {
