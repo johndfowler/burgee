@@ -1,7 +1,8 @@
 /* burgee.json: validated with Zod, strict (unknown keys are an error, so a typo never silently loosens the gate). */
 import { readFileSync, existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { z } from "zod";
-import { DEFAULT_BUDGET, isFullAccessMode, type BudgetConfig, type PolicyConfig } from "./core/index.js";
+import { DEFAULT_BUDGET, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type Plan, type PolicyConfig } from "./core/index.js";
 
 export const DEFAULT_REMOTE_URL = "https://mcp.johndfowler.com/mcp";
 
@@ -26,6 +27,34 @@ const branchGlob = z.string().min(1).max(200).refine((g) => !/^[*?[{]/.test(g) &
 /* A host name or address matched exactly (no wildcards). */
 const hostName = z.string().min(1).max(253).regex(/^(\[?[0-9a-fA-F:]+\]?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$/, "must be a host name or address, without wildcards");
 
+/* A command prefix in a plan: plain words, no shell operators or expansions (a prefix is matched word by word). */
+const commandPrefix = z.string().min(1).max(200).refine((c) => c.trim().length > 0 && !/[;&|<>()$`\\'"*?[\]{}~\n]/.test(c),
+  "must be plain words, such as \"rm -rf\" or \"npm test\": no quotes, operators, wildcards, or $");
+
+/* One allowed action in a declared plan. At least one of kinds or commands. */
+export const PlanActionSchema = z.strictObject({
+  kinds: z.array(z.enum(TOOL_KINDS)).max(16).optional(),
+  commands: z.array(commandPrefix).max(100).optional(),
+  paths: z.array(scratchGlob).max(100).optional(),
+  branches: z.array(branchGlob).max(100).optional(),
+  hosts: z.array(hostName).max(100).optional(),
+}).refine((a) => (a.kinds?.length ?? 0) + (a.commands?.length ?? 0) > 0, "a plan action needs kinds or commands");
+
+/* An ISO 8601 date and time with a zone (2026-12-11T18:00:00Z or 2026-12-11T13:00:00-05:00). */
+const isoWithZone = z.iso.datetime({ offset: true });
+
+/* A plan envelope file, written by a translation step outside burgee (a person, a script, or a model) for one task.
+   Plain JSON in this version: burgee checks its shape, not who wrote it. Signed intent tokens are a next step. */
+export const PlanEnvelopeSchema = z.strictObject({
+  typ: z.literal("burgee-plan+json"),
+  /* A short label for the task, for the person reading the file. burgee never sends it anywhere. */
+  task: z.string().max(500).optional(),
+  /* When the plan stops counting. Like the exp claim of an intent token: bound it to how long the task should take. */
+  expires_at: isoWithZone.optional(),
+  actions: z.array(PlanActionSchema).min(1).max(200),
+});
+export type PlanEnvelope = z.infer<typeof PlanEnvelopeSchema>;
+
 export const PRESETS = ["strict", "standard", "relaxed"] as const;
 
 export const ConfigSchema = z.strictObject({
@@ -46,6 +75,17 @@ export const ConfigSchema = z.strictObject({
     branches: z.array(branchGlob).max(100).default([]),
     hosts: z.array(hostName).max(100).default([]),
   }).default({ paths: [], branches: [], hosts: [] }),
+  /* A declared plan for one task (just-in-time, task-scoped permission). Inline actions, or an envelope file (relative to
+     burgee.json), not both. Inside the plan a tier 2 step may drop to tier 1 like a scope; outside it a tier 1 step asks
+     a person (outside: "ask") or is only marked (outside: "note"). Tier 3 never moves. Off when absent. */
+  plan: z.strictObject({
+    actions: z.array(PlanActionSchema).max(200).optional(),
+    envelope: z.string().min(1).max(500).optional(),
+    expiresAt: isoWithZone.optional(),
+    outside: z.enum(["ask", "note"]).default("ask"),
+  }).refine((p) => (p.actions !== undefined) !== (p.envelope !== undefined), "plan needs actions or envelope, not both")
+    .refine((p) => p.envelope === undefined || p.expiresAt === undefined, "with an envelope, the expiry comes from the envelope's expires_at")
+    .optional(),
   /* Let the agent run in a mode that skips permission questions (full access, yolo, bypass). Off by default: burgee refuses. */
   allowFullAccess: z.boolean().default(false),
   /* No status line and no one-line notes on stderr. Same as --quiet or BURGEE_QUIET=1. */
@@ -79,11 +119,46 @@ export function parseConfig(input: unknown): GateConfig {
   return ConfigSchema.parse(input ?? {});
 }
 
-/* Reads a config file. A missing file means defaults; a bad file is an error (fail closed, never fail open). */
+/* Reads a config file. A missing file means defaults; a bad file is an error (fail closed, never fail open).
+   A plan envelope is read here, relative to the config file, and folded into plan.actions and plan.expiresAt. */
 export function loadConfig(path?: string): GateConfig {
   if (!path) return parseConfig({});
   if (!existsSync(path)) throw new Error(`burgee: config file not found: ${path}`);
-  return parseConfig(JSON.parse(readFileSync(path, "utf8")));
+  const cfg = parseConfig(JSON.parse(readFileSync(path, "utf8")));
+  if (cfg.plan?.envelope !== undefined) {
+    const file = envelopeFileOf(path, cfg.plan.envelope);
+    const env = loadPlanEnvelope(file);
+    cfg.plan = { outside: cfg.plan.outside, actions: env.actions, ...(env.expires_at ? { expiresAt: env.expires_at } : {}) };
+  }
+  return cfg;
+}
+
+/* Where a plan envelope named in burgee.json lives: relative to the settings file. */
+export const envelopeFileOf = (configPath: string, envelope: string): string => resolve(dirname(configPath), envelope);
+
+/* The envelope file a settings file names, or undefined. The command line tool guards it like burgee.json (tier 3 to change). */
+export function planEnvelopePath(configPath: string | undefined): string | undefined {
+  if (!configPath || !existsSync(configPath)) return undefined;
+  const raw = JSON.parse(readFileSync(configPath, "utf8")) as { plan?: { envelope?: unknown } } | null;
+  const e = raw?.plan?.envelope;
+  return typeof e === "string" && e.length > 0 ? envelopeFileOf(configPath, e) : undefined;
+}
+
+/* Reads and checks a plan envelope file. A missing or malformed file is an error (fail closed). */
+export function loadPlanEnvelope(file: string): PlanEnvelope {
+  if (!existsSync(file)) throw new Error(`burgee: plan envelope not found: ${file}`);
+  return PlanEnvelopeSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+}
+
+/* The plan the gate checks, or undefined when none is declared. An envelope must be loaded first (loadConfig does it). */
+export function planOf(c: GateConfig): Plan | undefined {
+  if (!c.plan) return undefined;
+  if (c.plan.envelope !== undefined) throw new Error("burgee: plan.envelope was not loaded; read the settings with loadConfig");
+  return {
+    actions: c.plan.actions ?? [],
+    outside: c.plan.outside,
+    ...(c.plan.expiresAt ? { expiresAt: Date.parse(c.plan.expiresAt) } : {}),
+  };
 }
 
 export function budgetOf(c: GateConfig): BudgetConfig {

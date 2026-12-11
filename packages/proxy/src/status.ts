@@ -1,7 +1,7 @@
 /* burgee's signature: one status line on stderr, and the words on a tier 2 approval request.
    Pure and deterministic: no clocks, no timers, no spinners. Same inputs, same bytes.
    stdout carries the Agent Client Protocol (ACP) messages, so nothing here ever writes to it. */
-import { clipLabel, FACTS, tierOf, type Signal } from "./core/index.js";
+import { clipLabel, FACTS, tierOf, type PlanCode, type Signal } from "./core/index.js";
 import type { Preset } from "./scopes.js";
 
 export const FLAG = "🚩";
@@ -127,6 +127,8 @@ export type ApprovalTextInput = {
   scopesDeclared?: boolean;
   /* The agent's own title for the step. Shown to the person in the editor; left out of anything sent off the machine. */
   title?: string;
+  /* With a declared plan: whether the step was inside it. */
+  plan?: PlanCode;
 };
 
 const MAX_TITLE = 160;
@@ -146,5 +148,7 @@ export function approvalText(p: ApprovalTextInput): string {
   if (p.scoped) parts.push("In scope: a declared scope covers every target, so it counts as tier 1.");
   else if (p.scopesDeclared && p.preset === "strict") parts.push("The strict preset ignores declared scopes.");
   else if (p.scopesDeclared) parts.push("Not in scope: declared scopes do not cover every target.");
+  if (p.plan === "outside_plan") parts.push("Outside the plan: no action in the declared plan for this task covers it.");
+  else if (p.plan === "plan_expired") parts.push("The declared plan for this task has expired, so nothing counts as in plan.");
   return parts.join(" ");
 }

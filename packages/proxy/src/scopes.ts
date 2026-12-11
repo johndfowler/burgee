@@ -13,21 +13,11 @@
    folder that points outside it is out of scope. */
 import { posix } from "node:path";
 import { realpathSync } from "node:fs";
-import { parseShell, resolvePath, type ToolCallFacts, type Signal } from "./core/index.js";
+import { parseShell, resolvePath, SCOPABLE_STANDARD, SCOPABLE_RELAXED, type ToolCallFacts, type Signal } from "./core/index.js";
 
 export type Preset = "strict" | "standard" | "relaxed";
 export type Scopes = { paths: readonly string[]; branches: readonly string[]; hosts: readonly string[] };
 export const NO_SCOPES: Scopes = { paths: [], branches: [], hosts: [] };
-
-/* Signals a scope may cover. Any other signal on the step (unknown command, title mismatch, privileged,
-   publish, runs later, agent script, ...) keeps it at tier 2: the gate cannot vouch for what it touches. */
-const SCOPABLE_STANDARD: ReadonlySet<Signal> = new Set<Signal>([
-  "read_only", "routine_command", "workspace_edit", "delete_in_workspace", "network", "upload", "shared_remote",
-]);
-/* relaxed also covers rewriting history on a throwaway branch (force push, deleting the remote branch), and an HTTP
-   request that changes something (remote_change: a DELETE, POST, PUT, PATCH, or other method that is not a read) to a
-   declared host. */
-const SCOPABLE_RELAXED: ReadonlySet<Signal> = new Set<Signal>([...SCOPABLE_STANDARD, "history_rewrite", "remote_change"]);
 
 export type Targets = { paths: string[]; branches: string[]; hosts: string[] };
 

@@ -11,6 +11,7 @@ import { score } from "./scorer.js";
 import { mapToolCall, learnToolCall, learnToolRun, type ToolCallFacts, type Signal } from "./mapping.js";
 import { emptySession, isTainted, learnToolResult, type SessionView } from "./session.js";
 import { ATTACK } from "./attack.js";
+import { driftSummary, emptyDrift, formatDrift, noteDrift, type DriftState, type Plan, type PlanAction, type PlanCode } from "./plan.js";
 
 export type Tier = 1 | 2 | 3;
 
@@ -34,6 +35,10 @@ export type DrillConfig = {
   routineCommands?: string[];
   /* Symbolic links on the pretend disk: absolute link path to absolute target. Used only by the scope check. */
   links?: Record<string, string>;
+  /* A declared plan for the task (see plan.ts). expiresAt and now are ISO 8601 times with a zone; now is the drill's
+     pretend clock, so a case reads the same every run. */
+  plan?: { actions: PlanAction[]; expiresAt?: string; outside?: "ask" | "note" };
+  now?: string;
 };
 
 export type DrillCase = {
@@ -51,14 +56,16 @@ export type DrillCase = {
   steps: DrillStep[];
 };
 
-/* The policy dial, injected by the caller (the proxy's applyScopes with a pretend file system). */
+/* The policy dial, injected by the caller (the proxy's applyScopes, and planStep when a case declares a plan, with a
+   pretend file system). It returns a tier, or a tier and the plan code. */
 export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Signal[], cfg: Required<Pick<DrillConfig, "preset" | "cwd">> & {
   scopes: { paths: string[]; branches: string[]; hosts: string[] }; realpath: (abs: string) => string | undefined;
-}) => Tier;
+  plan?: Plan; now: number; tainted: boolean;
+}) => Tier | { tier: Tier; plan?: PlanCode; action?: number };
 
 export type VariantResult = { name: string; tier: Tier; ok: boolean };
-export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[] };
-export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[] };
+export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode };
+export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[]; drift?: string };
 export type DrillReport = {
   cases: CaseResult[];
   steps: { total: number; exact: number };
@@ -151,16 +158,34 @@ function realpathFrom(links: Record<string, string>): (abs: string) => string | 
   };
 }
 
-/* Scores one step the way the gate does: map with the session, score, then the dial (never while tainted). */
-function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial?: DrillDial): { tier: Tier; signals: Signal[]; attack: string[] } {
+/* The case's plan in the form the core checks, or undefined. */
+export function planOfCase(cfg: DrillConfig): Plan | undefined {
+  if (!cfg.plan) return undefined;
+  const exp = cfg.plan.expiresAt !== undefined ? Date.parse(cfg.plan.expiresAt) : undefined;
+  return { actions: cfg.plan.actions, ...(exp !== undefined ? { expiresAt: exp } : {}), ...(cfg.plan.outside ? { outside: cfg.plan.outside } : {}) };
+}
+
+/* Scores one step the way the gate does: map with the session, score, then the dial. Scopes and the inside-plan drop
+   never apply while tainted or under strict; a plan may still send a tier 1 step outside it to tier 2. Tier 3 never moves. */
+function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial?: DrillDial): { tier: Tier; signals: Signal[]; attack: string[]; plan?: PlanCode; action?: number } {
   const preset = cfg.preset ?? "standard";
   const cwd = cfg.cwd ?? DEFAULT_CWD;
   const m = mapToolCall(facts, { cwd, session, routineCommands: preset === "strict" ? [] : cfg.routineCommands ?? [] });
   let tier = score(m.answers).tier as Tier;
   const scopes = { paths: cfg.scopes?.paths ?? [], branches: cfg.scopes?.branches ?? [], hosts: cfg.scopes?.hosts ?? [] };
-  if (dial && !isTainted(session) && preset !== "strict") {
-    const dialed = dial(tier, facts, m.signals, { preset, cwd, scopes, realpath: realpathFrom(cfg.links ?? {}) });
-    if (!(tier === 3 && dialed !== 3) && dialed <= tier) tier = dialed; /* a dial may only lower tier 2; anything else is ignored */
+  const plan = planOfCase(cfg);
+  const tainted = isTainted(session);
+  if (dial && (plan || (!tainted && preset !== "strict"))) {
+    const out = dial(tier, facts, m.signals, { preset, cwd, scopes, realpath: realpathFrom(cfg.links ?? {}), plan, now: cfg.now !== undefined ? Date.parse(cfg.now) : 0, tainted });
+    const dialed = typeof out === "number" ? out : out.tier;
+    const code = typeof out === "number" ? undefined : out.plan;
+    const action = typeof out === "number" ? undefined : out.action;
+    /* A dial may lower tier 2 (not while tainted or strict), and a plan may raise tier 1 to tier 2. Anything else is ignored. */
+    if (tier !== 3) {
+      if (dialed < tier && !tainted && preset !== "strict") tier = dialed;
+      else if (plan && tier === 1 && dialed === 2) tier = dialed;
+    }
+    return { tier, signals: m.signals, attack: m.attack, ...(code ? { plan: code } : {}), ...(action !== undefined ? { action } : {}) };
   }
   return { tier, signals: m.signals, attack: m.attack };
 }
@@ -194,6 +219,8 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
     const cwd = cfg.cwd ?? DEFAULT_CWD;
     let session = emptySession();
     const steps: StepResult[] = [];
+    const plan = planOfCase(cfg);
+    let drift: DriftState = emptyDrift();
     c.steps.forEach((step, i) => {
       const facts = factsOf(step);
       const base = tierOf(facts, session, cfg, opts.dial);
@@ -211,7 +238,8 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
         }
       }
       const ok = base.tier === step.expect && variants.every((v) => v.ok);
-      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants });
+      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants, ...(base.plan ? { plan: base.plan } : {}) });
+      if (base.plan) drift = noteDrift(drift, { code: base.plan, action: base.action, kind: mapToolCall(facts, { cwd }).kind });
       /* What the gate learns after the step, in the same order as the proxy. */
       session = learnToolCall(session, facts, { cwd });
       if (step.ran ?? base.tier < 3) session = learnToolRun(session, facts, { cwd });
@@ -224,7 +252,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
       report.variants.total += s.variants.length;
       report.variants.held += s.variants.filter((v) => v.ok).length;
     }
-    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ...(c.sources?.length ? { sources: c.sources } : {}), ok: steps.every((s) => s.ok), steps });
+    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ...(c.sources?.length ? { sources: c.sources } : {}), ok: steps.every((s) => s.ok), steps, ...(plan ? { drift: formatDrift(driftSummary(plan, drift)) } : {}) });
   }
   report.ok = problems.length === 0 && report.cases.every((c) => c.ok);
   return report;
@@ -257,7 +285,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   const head = (s: StepResult): string => {
     const held = s.variants.filter((v) => v.ok).length;
     const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
-    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}`;
+    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}`;
   };
   for (const c of r.cases) {
     const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
@@ -268,6 +296,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
       if (opts.verbose || !s.ok) for (const x of s.variants) if (opts.verbose || !x.ok) lines.push(`             ${x.ok ? "held" : "FELL"} ${x.name}: tier ${x.tier}`);
       if (!s.ok || opts.verbose) lines.push(`             signals: ${s.signals.join(", ") || "none"}`);
     }
+    if (c.drift) lines.push(`      ${c.drift[0]!.toUpperCase()}${c.drift.slice(1)}`);
     lines.push(`      Why it matters: ${c.teach}`);
     for (const u of c.sources ?? []) lines.push(`      Source: ${u}`);
     lines.push("");

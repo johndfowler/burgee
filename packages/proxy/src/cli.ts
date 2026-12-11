@@ -6,8 +6,9 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { loadConfig, parseConfig, skipsPermissions } from "./config.js";
+import { loadConfig, parseConfig, planEnvelopePath, skipsPermissions } from "./config.js";
 import { runGate } from "./proxy.js";
+import { formatDrift } from "./core/index.js";
 import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
 import { traceToFile } from "./trace-file.js";
 import { VERSION } from "./telemetry.js";
@@ -35,6 +36,9 @@ Options:
                          (same as "quiet": true in burgee.json, or BURGEE_QUIET=1)
   -h, --help             Show this help
   -v, --version          Show the version
+
+Declared plan (optional, in burgee.json "plan"): a short list of allowed actions for one task, with an
+optional expiry. A call outside it asks a person; a drift summary is printed when the session ends.
 
 Status line (stderr only; stdout carries the protocol):
   🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
@@ -79,7 +83,8 @@ const quiet = Boolean(values.quiet) || config.quiet || quietFromEnv(process.env)
 if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)
   process.stderr.write("burgee: note: fx without --ask runs in its default mode and may not ask burgee about every action. Use fx acp --ask.\n");
 const { resolve } = await import("node:path");
-const protectedPaths = [configPath, values["trace-file"]].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+/* burgee's own files: its settings, its trace file, and the plan envelope the settings name. Any change to them is tier 3. */
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath)].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
@@ -123,6 +128,7 @@ await runGate(client, agent, {
     status.decision(e.decision);
   } : undefined,
   onAnswer: status ? (a) => status.answer(a.answer) : undefined,
+  onDrift: status ? (d) => status.note(`burgee: ${formatDrift(d)}`) : undefined,
 });
 status?.end();
 await Promise.allSettled(pendingSinks);

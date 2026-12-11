@@ -7,7 +7,7 @@ import type { Signal } from "./mapping.js";
 export type Decision = "allow" | "forward" | "deny";
 /* Fixed reason codes. Telemetry records these as error.type on a deny. */
 export type Reason = "tier_1" | "tier_2" | "tier_3" | "budget_exhausted" | "no_person" | "malformed_request" | "no_option"
-  | "delete_tripwire" | "session_halted" | "full_access_mode";
+  | "delete_tripwire" | "session_halted" | "full_access_mode" | "outside_plan" | "plan_expired";
 
 export type PolicyConfig = {
   budget: BudgetConfig;
@@ -47,4 +47,6 @@ export const REASON_TEXT: Record<Reason, string> = {
   delete_tripwire: "Too many deletes in a row. burgee stopped deleting for this session; do something else first, or start a new session.",
   session_halted: "burgee stopped this session because the agent did something risky without asking. Start a new session.",
   full_access_mode: "The agent is in a mode that skips permission questions (full access). burgee refuses to run it that way. Use ask mode.",
+  outside_plan: "Outside the declared plan for this task. Sent to you for a yes or no.",
+  plan_expired: "The declared plan for this task has expired. Sent to you for a yes or no.",
 };

@@ -1,6 +1,6 @@
 # Design: why burgee is built this way
 
-This page explains the four choices that shape burgee, the reasons behind them, and how burgee compares with the other ways to keep a coding agent in bounds. The detailed records are in [`docs/adr/`](adr/); this page is the overview.
+This page explains the five choices that shape burgee, the reasons behind them, and how burgee compares with the other ways to keep a coding agent in bounds. The detailed records are in [`docs/adr/`](adr/); this page is the overview.
 
 ## The problem in one paragraph
 
@@ -44,6 +44,20 @@ burgee is the gate. For machine-level isolation, run the agent in a container, a
 
 burgee remembers, for one session and only in memory, what the agent wrote into files, the aliases and functions it defined, whether a secret was read, and whether a tool's output carried instructions aimed at the agent. That is how a two-step attack (write a script, then run it; read a secret, then post it) is scored as what it is. What burgee records in its traces is fixed labels and numbers, never the command, the path, or the output, so the audit trail cannot leak what it audits. See [ADR 0004](adr/0004-telemetry-records-labels-not-content.md) and [ADR 0009](adr/0009-attack-ids-session-taint-and-drill.md).
 
+## Decision 5: check drift from a declared plan, never guess intent
+
+burgee can be given a short list of what the agent may do for one task, with an optional expiry: a declared plan. It checks each call against that list and nothing else. This is just-in-time, task-scoped permission in plain words: the permission exists for one task, for a short time, and only for the actions written down. When the time is up, it is gone.
+
+- **Inside the plan**, a tier 2 step that a scope could cover may run as tier 1 (the same rule as scopes; `strict` ignores it).
+- **Outside the plan**, nothing gets easier: a tier 1 step asks a person, and the call is marked `outside_plan`.
+- **After the expiry**, every call is treated as outside the plan (`plan_expired`).
+- **Tier 3 never moves.**
+- At the end of a session burgee reports planned versus actual: how many planned actions were used, and how many calls fell outside the plan. Counts and fixed codes only.
+
+Why: blast radius says how bad a step could be, not whether it belongs to the task. Asking a model "does this call serve the request?" would bring back everything Decision 1 rules out. A list someone approved before the task started can be checked by set membership, the same way every time, and the gap between the plan and what the agent did becomes something you can audit instead of a black box.
+
+**burgee checks drift from a declared plan, not intent itself.** Turning a request into a plan is a translation step outside burgee. It may be a person, a script, or a model; whether the plan matches what the person meant is settled before burgee runs, by whoever writes or approves it. This version reads a plain JSON plan file and checks its shape, not its author; signed intent tokens, verified outside the core with a maintained library, are the next step. Kindred work, for comparison: the IETF individual draft draft-chen-oauth-agent-intent-token-05 (a signed `intent+jwt` with an upper-bound envelope of allowed actions, an expiry bounded to the task, and step-up actions; a work in progress with no formal standing), Microsoft agent-governance-toolkit's intent-based authorization (declare, check, verify, drift), IndyKite Intent Agent and AuthZEN, AARM's requirement that a call serve the stated request, and just-in-time access in identity and access management. See [ADR 0015](adr/0015-declared-plan-and-drift.md).
+
 ## How burgee compares
 
 None of these is a competitor. They sit at different points, and a careful setup uses more than one.
@@ -53,6 +67,7 @@ None of these is a competitor. They sit at different points, and a careful setup
 | **Sandbox** (container, VM, Vercel Sandbox) | Isolation: what the process can reach | Limiting damage from anything that runs, including things no gate saw | Cannot ask a person; cannot tell a safe action from a harmful one inside the box | Complementary. Run the agent in one, with burgee in front. |
 | **Policy engine** (allow and deny lists, rule files, OPA-style policies) | Rules you write per command or path | Predictable, auditable, fast | Usually matches command text, so quoting and wrappers can dodge it; no built-in sense of how bad an action is | burgee is a policy engine with a fixed scoring model, a shell reader in front of it, and session memory. |
 | **Model-based reviewer** (a second model judges each action) | Another model's judgment | Understands intent and unusual commands no rule anticipated | Varies between runs; reads the same untrusted text as the agent; costs tokens per review | burgee answers by rule instead. A reviewer could still sit behind burgee on tier 2, as advice to a person. |
+| **Intent or plan checks** (signed intent tokens, intent-based authorization) | A declared list of allowed actions for one task | Showing drift: calls that do not belong to the task, even harmless ones | Only as good as the plan; turning a request into a plan is a separate step, often a model | burgee checks a declared plan by set membership (Decision 5) on top of blast radius. It does not write the plan or verify a signature yet. |
 | **fx's own permissions** ([fx docs](https://fx.sh/docs/configure-fx/permissions)) | Modes, allow rules (chaining-aware), and in auto mode a reviewer model with a quote check and a second review | Built in, well integrated, already careful | Allow rules apply before any outside gate; in auto mode the reviewer is a model | burgee runs with fx in ask mode, so fx's reviewer is not called and burgee answers instead. fx's allow rules still apply first. |
 
 ## What would change these decisions
@@ -60,3 +75,4 @@ None of these is a competitor. They sit at different points, and a careful setup
 - Evidence that a specific rule is wrong (an action that lands too low or too high). Report it; it becomes a test and a drill case.
 - An agent besides fx (0.0.19, 0.0.20) tested end to end. Until then burgee claims only what was tested.
 - A way to see inside running programs cheaply. Until then, "allowed once, run once" is the limit.
+- A settled standard for signed intent or plan tokens. burgee would verify it outside the core and keep the same set-membership check.
