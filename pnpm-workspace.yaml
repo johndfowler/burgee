@@ -1,6 +1,44 @@
 packages:
   - "packages/*"
   - "examples/*"
+# Supply-chain settings, set explicitly so they are strict and visible (pnpm-settings test pins them):
+# - minimumReleaseAge: a version must be at least a day old (1440 minutes) before pnpm resolves it. pnpm's default is the
+#   same number, but it is not strict; a value written here is strict, so a too-new version fails instead of falling back.
+# - trustPolicy no-downgrade: refuse a version published with weaker trust evidence (no provenance, no trusted
+#   publisher) than an earlier version of the same package had, which can mean a stolen publish token.
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+# Exact versions that were already in pnpm-lock.yaml when trustPolicy was turned on (2026-12-11) and that pnpm flags
+# as published with weaker trust evidence than an earlier release of the same package. They are the versions CI has
+# installed all along; listing them keeps the install working without trusting any other version. Exact versions only
+# (the pnpm-settings test refuses a bare name or a pattern). Prune removes an entry once the lockfile moves past it.
+trustPolicyExcludePrune: true
+trustPolicyExclude:
+  - '@swc/core-darwin-arm64@1.15.3'
+  - '@swc/core-darwin-x64@1.15.3'
+  - '@swc/core-linux-arm-gnueabihf@1.15.3'
+  - '@swc/core-linux-arm64-gnu@1.15.3'
+  - '@swc/core-linux-arm64-musl@1.15.3'
+  - '@swc/core-linux-x64-gnu@1.15.3'
+  - '@swc/core-linux-x64-musl@1.15.3'
+  - '@swc/core-win32-arm64-msvc@1.15.3'
+  - '@swc/core-win32-ia32-msvc@1.15.3'
+  - '@swc/core-win32-x64-msvc@1.15.3'
+  - '@vercel/cli-config@0.3.1'
+  - '@vercel/cli-config@0.4.0'
+  - '@vercel/cli-config@0.5.0'
+  - '@vercel/cli-exec@1.0.1'
+  - '@vercel/cli-exec@1.1.0'
+  - '@vercel/config@0.15.2'
+  - '@vercel/detect-agent@1.2.7'
+  - '@vercel/functions@3.12.2'
+  - '@vercel/oidc@3.8.10'
+  - '@vercel/oidc@4.0.0'
+  - '@vercel/oidc@5.0.1'
+  - '@vercel/oidc@5.0.2'
+  - '@vercel/routing-utils@6.6.1'
+  - 'undici-types@6.21.0'
+# The only packages allowed to run install scripts. Adding one is a reviewed change (the test fails until it is listed).
 allowBuilds:
   '@swc/core': true
   cbor-extract: true
