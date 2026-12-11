@@ -58,7 +58,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | `@ai-sdk/mcp` | 2.0.111 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
 | `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. |
-| `@opentelemetry/core` | 2.12.1 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
+| `@opentelemetry/core` | 3.1.2 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
 | `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans. |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `jose` | 6.2.3 | MIT | JSON Web Token and JWK Set primitives for optional Workload Authorization Grant (WAG) mode: the viewer verifies access tokens with it (signature, issuer, audience, expiry, an explicit algorithm allowlist); the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls crypto. |
@@ -137,10 +137,10 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `fastapi` | 0.115.12 | MIT | FastAPI web framework for the Python example. |
-| `httpx` | 0.28.1 | BSD-3-Clause | HTTP client used by the Python example's tests. |
-| `pydantic` | 2.11.4 | MIT | Validates request bodies in the Python example. |
-| `pytest` | 8.3.5 | MIT | Test runner for the Python example. |
+| `fastapi` | 0.165.2 | MIT | FastAPI web framework for the Python example. |
+| `httpx` | 0.29.0 | BSD-3-Clause | HTTP client used by the Python example's tests. |
+| `pydantic` | 2.14.4 | MIT | Validates request bodies in the Python example. |
+| `pytest` | 9.2.0 | MIT | Test runner for the Python example. |
 
 ## @johndfowler/burgee-example-nitro (`examples/nitro`)
 
@@ -177,7 +177,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | `@sveltejs/vite-plugin-svelte` | 7.3.3 | MIT | Builds Svelte components in the SvelteKit example. |
 | `@types/node` | 22.20.7 | MIT | Type definitions for Node.js, for type checking. |
 | `svelte` | 5.60.2 | MIT | Svelte, for the SvelteKit example. |
-| `typescript` | 6.0.3 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vite` | 8.4.2 | MIT | Build tool for the SvelteKit example. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
@@ -187,8 +187,8 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 
 | Action | Pinned commit | Tag | License | Used in | Why |
 | --- | --- | --- | --- | --- | --- |
-| `actions/checkout` | `11d5960a326750d5838078e36cf38b85af677262` | v4.4.0 | MIT | `ci.yml`, `codeql.yml`, `scorecard.yml` | Checks out the repository (credentials not kept). |
-| `actions/setup-node` | `49933ea5288caeca8642d1e84afbd3f7d6820020` | v4.4.0 | MIT | `ci.yml` | Installs Node.js for the CI matrix. |
+| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 | MIT | `ci.yml`, `codeql.yml`, `scorecard.yml` | Checks out the repository (credentials not kept). |
+| `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | v7.2.0 | MIT | `ci.yml` | Installs Node.js for the CI matrix. |
 | `actions/setup-python` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | v7.1.0 | MIT | `ci.yml` | Installs Python for the FastAPI example's tests. |
 | `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | v7.0.2 | MIT | `scorecard.yml` | Keeps the Scorecard SARIF file for five days. |
 | `github/codeql-action/analyze` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: runs the queries and uploads results to code scanning. |
