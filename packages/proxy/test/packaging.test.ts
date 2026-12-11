@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mappingTable } from "../src/core/index.js";
 import { DEFAULT_REMOTE_URL } from "../src/config.js";
@@ -39,4 +41,42 @@ describe("Vercel Agent Plugin and Agent Skills packaging", () => {
     const signalsMd = readFileSync(resolve(root, "skills/burgee/references/signals.md"), "utf8");
     expect(signalsMd).toContain(mappingTable());
   });
+});
+
+// The two packages a release ships as tarballs (.github/workflows/release.yml). Packs each with
+// `pnpm pack`, the same command the release uses, and reads the tarball itself.
+describe("release tarball contents (pnpm pack)", () => {
+  const packages = [
+    { dir: "packages/core", name: "@johndfowler/burgee-core" },
+    { dir: "packages/proxy", name: "@johndfowler/burgee" },
+  ] as const;
+
+  for (const pkg of packages) {
+    it(`${pkg.name} packs README.md and LICENSE, and no workspace: dependency`, () => {
+      const dest = mkdtempSync(join(tmpdir(), "burgee-pack-"));
+      try {
+        const out = execFileSync("pnpm", ["pack", "--json", "--pack-destination", dest], {
+          cwd: resolve(root, pkg.dir),
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        const report = JSON.parse(out.slice(out.indexOf("{"))) as { name: string; filename: string };
+        expect(report.name).toBe(pkg.name);
+        const tarball = resolve(dest, report.filename.split("/").pop()!);
+        const listing = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).split("\n");
+        expect(listing, `${pkg.name} tarball`).toContain("package/README.md");
+        expect(listing, `${pkg.name} tarball`).toContain("package/LICENSE");
+
+        const readme = execFileSync("tar", ["-xzOf", tarball, "package/README.md"], { encoding: "utf8" });
+        expect(readme).toContain(pkg.name);
+        expect(readme).toContain("not on npm");
+        expect(readme).toContain("docs/VERIFY.md");
+
+        const manifest = execFileSync("tar", ["-xzOf", tarball, "package/package.json"], { encoding: "utf8" });
+        expect(manifest).not.toContain("workspace:");
+      } finally {
+        rmSync(dest, { recursive: true, force: true });
+      }
+    });
+  }
 });
