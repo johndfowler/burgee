@@ -1,7 +1,11 @@
 /* The decision ledger: an append-only JSON Lines track record of every decision the gate made, one record per line.
-   Each record names the hash of the record before it, carries its own SHA-256 hash over canonical JSON, and is signed
-   with Ed25519 (node:crypto, no extra dependency). Editing, deleting, or reordering a record breaks the chain, and
-   `burgee --verify-ledger <file>` finds the first broken record by replaying the chain.
+   Each record names the hash of the record before it, carries its own SHA-256 hash over canonical JSON, and is signed.
+   A new ledger is signed twice per record: Ed25519 (node:crypto) and ML-DSA-65 (NIST FIPS 204; node:crypto where the
+   runtime has it, otherwise @noble/post-quantum, see mldsa.ts). Both signatures must verify; a missing or bad one fails
+   closed. Ledgers written before that (version 1, Ed25519 only) still verify, and an existing ledger keeps its own
+   algorithm when burgee appends to it. Editing, deleting, or reordering a record breaks the chain, and
+   `burgee --verify-ledger <file>` finds the first broken record by replaying the chain. Why the second signature: a
+   ledger is kept for years, and a future quantum computer could forge Ed25519 signatures on it (docs/post-quantum.md).
 
    Tamper-evident only: a broken chain shows that something changed; nothing stops the change. Whoever holds the private
    key can write a whole new chain, and a signature proves only that a record was signed with that key. Pin the public
@@ -18,12 +22,19 @@
    The scoring core stays pure; this file does the I/O and the cryptography. */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { ML_DSA_ALG, ML_DSA_PUBLIC_KEY_BYTES, mlDsa, mlDsaPrivateJwk, mlDsaPublicJwk, parseMlDsaJwk, type MlDsaBackend } from "./mldsa.js";
 
 /* Signature algorithms a ledger may name. Verify refuses any other ("alg" is crypto agility, not a free-for-all).
-   Post-quantum signatures (for example ML-DSA) are a possible future entry; nothing here claims them today. */
-export const LEDGER_ALGORITHMS = ["Ed25519"] as const;
+   "Ed25519+ML-DSA-65" is hybrid: every record carries both signatures ("sig" and "pqSig") and both must verify. */
+export const HYBRID_ALG = `Ed25519+${ML_DSA_ALG}` as const;
+export const LEDGER_ALGORITHMS = ["Ed25519", HYBRID_ALG] as const;
 export type LedgerAlg = (typeof LEDGER_ALGORITHMS)[number];
-export const LEDGER_VERSION = 1;
+/* The record shape each algorithm goes with. Version 1: Ed25519 only ("sig"). Version 2: hybrid, adds "pqSig" to every
+   record and "pqKey" to the genesis record. A ledger never mixes them: every record has its genesis record's v and alg. */
+export const LEDGER_VERSION_OF: Readonly<Record<LedgerAlg, number>> = { Ed25519: 1, [HYBRID_ALG]: 2 };
+/* The version a new ledger is written with (hybrid). */
+export const LEDGER_VERSION = 2;
+export const LEDGER_DEFAULT_ALG: LedgerAlg = HYBRID_ALG;
 export const GENESIS_PREV = "0".repeat(64);
 
 /* What the gate hands the ledger for one decision. Closed-set values only. */
@@ -46,7 +57,7 @@ export type LedgerDecision = {
   agentHash?: string;
 };
 
-export type LedgerRecord = Record<string, unknown> & { v: number; seq: number; prev: string; alg: LedgerAlg; hash: string; sig: string };
+export type LedgerRecord = Record<string, unknown> & { v: number; seq: number; prev: string; alg: LedgerAlg; hash: string; sig: string; pqSig?: string };
 
 /* Canonical JSON: object keys sorted at every level, no whitespace. Same value, same bytes. */
 export function canonicalJson(v: unknown): string {
@@ -57,12 +68,14 @@ export function canonicalJson(v: unknown): string {
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
-/* The hash covers every field except hash and sig. */
+/* The hash covers every field except hash and the signatures (sig, pqSig). "alg" and "v" are inside it, so a record cannot
+   be relabeled to a weaker algorithm without breaking its hash. */
 export const recordHash = (r: Record<string, unknown>): string => {
-  const { hash: _h, sig: _s, ...body } = r;
+  const { hash: _h, sig: _s, pqSig: _p, ...body } = r;
   return sha256(canonicalJson(body));
 };
 const keyIdOf = (pub: KeyObject) => sha256(pub.export({ type: "spki", format: "der" }).toString("base64")).slice(0, 16);
+const pqKeyIdOf = (pub: Uint8Array) => sha256(Buffer.from(pub).toString("base64")).slice(0, 16);
 
 /* The file's text, or undefined when it does not exist. One read, no separate existence check (no check-then-use race). */
 function readIfExists(path: string): string | undefined {
@@ -90,6 +103,28 @@ export function loadOrCreateKey(keyFile: string): { privateKey: KeyObject; publi
   return { privateKey, publicKey };
 }
 
+/* Reads the ML-DSA-65 private key (a JSON Web Key, see mldsa.ts), or writes a new one (mode 0600) and its public key
+   beside it (<file>.pub) on first use, with the same exclusive-create rule as loadOrCreateKey. The default file is
+   <ledger key>.mldsa. */
+export function loadOrCreatePqKey(file: string, backend: MlDsaBackend = mlDsa()): { seed: Uint8Array; publicKey: Uint8Array } {
+  const fromText = (t: string) => {
+    const k = parseMlDsaJwk(t, backend);
+    if (!k.seed) throw new Error("burgee: the ML-DSA-65 key file holds no private seed");
+    return { seed: k.seed, publicKey: k.publicKey };
+  };
+  const existing = readIfExists(file);
+  if (existing !== undefined) return fromText(existing);
+  const k = backend.generate();
+  try {
+    writeFileSync(file, mlDsaPrivateJwk(k), { mode: 0o600, flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return fromText(readFileSync(file, "utf8"));
+    throw e;
+  }
+  writeFileSync(file + ".pub", mlDsaPublicJwk(k.publicKey), { mode: 0o644, flag: "w" });
+  return k;
+}
+
 /* A self-check event (integrity.ts): what burgee pinned at start, or the first change it found. Roles and hashes only. */
 export type LedgerSelfEvent =
   | { type: "self_pinned"; self: string; config: number; program: number }
@@ -104,33 +139,61 @@ export type LedgerOptions = {
   now?: () => number;
   /* The burgee version written into the first record. */
   version?: string;
+  /* The signature algorithm for a new ledger. Defaults to hybrid (Ed25519+ML-DSA-65). An existing ledger keeps the
+     algorithm its genesis record names; asking for a different one is an error. */
+  alg?: LedgerAlg;
+  /* The ML-DSA-65 private key for a hybrid ledger. Defaults to <keyFile>.mldsa. */
+  pqKeyFile?: string;
+  /* Which ML-DSA-65 implementation signs. Defaults to node:crypto when the runtime has it, else @noble/post-quantum. */
+  mlDsa?: MlDsaBackend;
 };
 
-/* Opens a ledger file for appending. A new file starts with a genesis record that carries the public key.
-   An existing file continues from its last record; burgee does not re-verify it here (that is --verify-ledger). */
+/* Opens a ledger file for appending. A new file starts with a genesis record that carries the public key (and, for a
+   hybrid ledger, the ML-DSA-65 public key). An existing file continues from its last record with its genesis record's
+   algorithm; burgee does not re-verify it here (that is --verify-ledger). */
 export function openLedger(o: LedgerOptions): Ledger {
   const { privateKey, publicKey } = loadOrCreateKey(o.keyFile);
   const now = o.now ?? (() => Date.now());
   let seq = -1;
   let prev = GENESIS_PREV;
+  let alg: LedgerAlg = o.alg ?? LEDGER_DEFAULT_ALG;
+  let genesisPqKey: string | undefined;
   const current = readIfExists(o.path);
   if (current !== undefined) {
     const lines = current.split("\n").filter((l) => l.trim().length > 0);
-    const last = lines.at(-1);
-    if (last) {
+    const first = lines[0], last = lines.at(-1);
+    if (first && last) {
+      const g = JSON.parse(first) as { alg?: unknown; pqKey?: unknown };
+      if (!(LEDGER_ALGORITHMS as readonly unknown[]).includes(g.alg)) throw new Error(`burgee: the ledger's first record names no known algorithm: ${o.path}`);
+      if (o.alg !== undefined && o.alg !== g.alg) throw new Error(`burgee: the ledger is ${String(g.alg)}; it cannot continue as ${o.alg}: ${o.path}`);
+      alg = g.alg as LedgerAlg;
+      if (typeof g.pqKey === "string") genesisPqKey = g.pqKey;
       const r = JSON.parse(last) as { seq?: unknown; hash?: unknown };
       if (typeof r.seq !== "number" || typeof r.hash !== "string") throw new Error(`burgee: the ledger's last line is not a ledger record: ${o.path}`);
       seq = r.seq; prev = r.hash;
     }
   }
+  const backend = o.mlDsa ?? mlDsa();
+  const pq = alg === HYBRID_ALG ? loadOrCreatePqKey(o.pqKeyFile ?? o.keyFile + ".mldsa", backend) : undefined;
+  if (pq && genesisPqKey !== undefined && genesisPqKey !== Buffer.from(pq.publicKey).toString("base64")) {
+    throw new Error(`burgee: the ML-DSA-65 key is not the one this ledger's genesis record names: ${o.path}`);
+  }
   const write = (body: Record<string, unknown>) => {
-    const rec: Record<string, unknown> = { v: LEDGER_VERSION, seq: seq + 1, prev, ts: new Date(now()).toISOString(), alg: "Ed25519", ...body };
+    const rec: Record<string, unknown> = { v: LEDGER_VERSION_OF[alg], seq: seq + 1, prev, ts: new Date(now()).toISOString(), alg, ...body };
     rec.hash = recordHash(rec);
-    rec.sig = sign(null, Buffer.from(rec.hash as string, "hex"), privateKey).toString("base64");
+    const msg = Buffer.from(rec.hash as string, "hex");
+    rec.sig = sign(null, msg, privateKey).toString("base64");
+    if (pq) rec.pqSig = Buffer.from(backend.sign(msg, pq.seed, pq.publicKey)).toString("base64");
     appendFileSync(o.path, JSON.stringify(rec) + "\n", { mode: 0o600 });
     seq += 1; prev = rec.hash as string;
   };
-  if (seq === -1) write({ type: "genesis", key: publicKey.export({ type: "spki", format: "der" }).toString("base64"), keyId: keyIdOf(publicKey), ...(o.version ? { burgee: o.version } : {}) });
+  if (seq === -1) {
+    write({
+      type: "genesis", key: publicKey.export({ type: "spki", format: "der" }).toString("base64"), keyId: keyIdOf(publicKey),
+      ...(pq ? { pqKey: Buffer.from(pq.publicKey).toString("base64"), pqKeyId: pqKeyIdOf(pq.publicKey) } : {}),
+      ...(o.version ? { burgee: o.version } : {}),
+    });
+  }
   return {
     append(d) {
       write({
@@ -150,17 +213,32 @@ export function openLedger(o: LedgerOptions): Ledger {
 }
 
 export type VerifyResult =
-  | { ok: true; count: number; decisions: number; head: string; keyId: string }
+  | { ok: true; count: number; decisions: number; head: string; keyId: string; alg: LedgerAlg; pqKeyId?: string }
   | { ok: false; count: number; brokenSeq: number; line: number; problem: string };
 
+export type VerifyOptions = {
+  /* The Ed25519 public key to pin (PEM, <ledger>.key.pub). */
+  publicKeyPem?: string;
+  /* The ML-DSA-65 public key to pin (JWK, <ledger>.key.mldsa.pub). Pinning it also requires a hybrid ledger, so a ledger
+     rewritten as Ed25519 only (a downgrade) fails. */
+  pqPublicKeyJwk?: string;
+  /* Which ML-DSA-65 implementation verifies. Defaults to node:crypto when the runtime has it, else @noble/post-quantum. */
+  mlDsa?: MlDsaBackend;
+};
+
 /* Replays a ledger: every line parses, seq counts up from 0 with no gaps, each record names the previous hash, each hash
-   matches its contents, the algorithm is on the allowlist, and each signature checks against the genesis key (or the
-   pinned public key, when one is given, which must also match the genesis key). Stops at the first broken record. */
-export function verifyLedger(text: string, opts: { publicKeyPem?: string } = {}): VerifyResult {
+   matches its contents, the algorithm is on the allowlist and is the genesis record's, and each signature checks against
+   the genesis key (or the pinned public key, when one is given, which must also match the genesis key). On a hybrid
+   ledger both signatures must be present and verify. Stops at the first broken record. */
+export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResult {
   const lines = text.split("\n").filter((l) => l.trim().length > 0);
   if (lines.length === 0) return { ok: false, count: 0, brokenSeq: 0, line: 0, problem: "empty ledger" };
   const pinned = opts.publicKeyPem ? createPublicKey(opts.publicKeyPem) : undefined;
+  const backend = opts.mlDsa ?? mlDsa();
+  const pinnedPq = opts.pqPublicKeyJwk !== undefined ? parseMlDsaJwk(opts.pqPublicKeyJwk, backend).publicKey : undefined;
   let key: KeyObject | undefined;
+  let pqKey: Uint8Array | undefined;
+  let alg: LedgerAlg = "Ed25519";
   let keyId = "";
   let prev = GENESIS_PREV;
   let decisions = 0;
@@ -168,8 +246,10 @@ export function verifyLedger(text: string, opts: { publicKeyPem?: string } = {})
     const fail = (problem: string): VerifyResult => ({ ok: false, count: i, brokenSeq: i, line: i + 1, problem });
     let r: Record<string, unknown>;
     try { r = JSON.parse(lines[i]!) as Record<string, unknown>; } catch { return fail("not valid JSON"); }
-    if (r.v !== LEDGER_VERSION) return fail(`unknown ledger version ${JSON.stringify(r.v)}`);
+    if (!(Object.values(LEDGER_VERSION_OF) as unknown[]).includes(r.v)) return fail(`unknown ledger version ${JSON.stringify(r.v)}`);
     if (!(LEDGER_ALGORITHMS as readonly unknown[]).includes(r.alg)) return fail(`algorithm ${JSON.stringify(r.alg)} is not allowed (allowed: ${LEDGER_ALGORITHMS.join(", ")})`);
+    if (r.v !== LEDGER_VERSION_OF[r.alg as LedgerAlg]) return fail(`ledger version ${JSON.stringify(r.v)} does not go with algorithm ${String(r.alg)}`);
+    if (i > 0 && r.alg !== alg) return fail(`algorithm ${String(r.alg)} is not this ledger's (${alg}); a ledger never changes algorithm`);
     if (r.seq !== i) return fail(`expected seq ${i}, found ${JSON.stringify(r.seq)} (a record was deleted, inserted, or moved)`);
     if (r.prev !== prev) return fail("previous-hash link does not match the record before it (a record was deleted, inserted, or moved)");
     if (typeof r.hash !== "string" || r.hash !== recordHash(r)) return fail("hash does not match the record's contents (the record was edited)");
@@ -179,17 +259,39 @@ export function verifyLedger(text: string, opts: { publicKeyPem?: string } = {})
       if (key.asymmetricKeyType !== "ed25519") return fail("the genesis public key is not an Ed25519 key");
       if (pinned && !pinned.equals(key)) return fail("the genesis public key is not the pinned key (the whole ledger may have been rewritten)");
       keyId = keyIdOf(key);
+      alg = r.alg as LedgerAlg;
+      if (alg === HYBRID_ALG) {
+        if (typeof r.pqKey !== "string") return fail("the hybrid genesis record has no ML-DSA-65 public key");
+        pqKey = new Uint8Array(Buffer.from(r.pqKey, "base64"));
+        if (pqKey.length !== ML_DSA_PUBLIC_KEY_BYTES) return fail("the genesis ML-DSA-65 public key has the wrong length");
+        if (pinnedPq && !Buffer.from(pinnedPq).equals(Buffer.from(pqKey))) return fail("the genesis ML-DSA-65 public key is not the pinned key (the whole ledger may have been rewritten)");
+      } else if (pinnedPq) {
+        return fail(`the ledger is ${alg} only, but an ML-DSA-65 key is pinned (a hybrid ledger rewritten without its post-quantum signatures fails here)`);
+      } else if (r.pqKey !== undefined) {
+        return fail("an Ed25519-only genesis record carries an ML-DSA-65 key");
+      }
     }
-    if (typeof r.sig !== "string" || !verify(null, Buffer.from(r.hash, "hex"), key!, Buffer.from(r.sig, "base64"))) return fail("signature does not verify");
+    const msg = Buffer.from(r.hash, "hex");
+    const edOk = (sig: string) => { try { return verify(null, msg, key!, Buffer.from(sig, "base64")); } catch { return false; } };
+    if (alg === HYBRID_ALG) {
+      /* Fail closed: both signatures, every record. */
+      if (typeof r.sig !== "string" || r.sig.length === 0) return fail("the Ed25519 signature is missing (a hybrid ledger needs both signatures)");
+      if (typeof r.pqSig !== "string" || r.pqSig.length === 0) return fail("the ML-DSA-65 signature is missing (a hybrid ledger needs both signatures)");
+      if (!edOk(r.sig)) return fail("Ed25519 signature does not verify");
+      if (!backend.verify(new Uint8Array(Buffer.from(r.pqSig, "base64")), msg, pqKey!)) return fail("ML-DSA-65 signature does not verify");
+    } else {
+      if (r.pqSig !== undefined) return fail("an Ed25519-only record carries an ML-DSA-65 signature");
+      if (typeof r.sig !== "string" || !edOk(r.sig)) return fail("signature does not verify");
+    }
     if (r.type === "decision") decisions++;
     prev = r.hash;
   }
-  return { ok: true, count: lines.length, decisions, head: prev, keyId };
+  return { ok: true, count: lines.length, decisions, head: prev, keyId, alg, ...(pqKey ? { pqKeyId: pqKeyIdOf(pqKey) } : {}) };
 }
 
 /* What --verify-ledger prints: two lines. OK names the head hash to ship off the machine; BROKEN names the first bad record. */
 export function formatVerify(file: string, r: VerifyResult): string {
   return r.ok
-    ? `burgee: ledger OK  ${file}  ${r.count} records (${r.decisions} decisions)  key ${r.keyId}\n        head ${r.head}`
+    ? `burgee: ledger OK  ${file}  ${r.count} records (${r.decisions} decisions)  ${r.alg}  key ${r.keyId}\n        head ${r.head}`
     : `burgee: ledger BROKEN  ${file}  at seq ${r.brokenSeq} (line ${r.line}), ${r.count} records before it verified\n        ${r.problem}`;
 }

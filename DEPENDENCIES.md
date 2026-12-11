@@ -57,6 +57,7 @@ Tools burgee knows how to score but does not depend on or install: [agent-browse
 | `@agentclientprotocol/sdk` | 2.13.2 | Apache-2.0 | Agent Client Protocol (ACP) message types and stream framing for the gate. |
 | `@ai-sdk/mcp` | 2.0.111 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
 | `@johndfowler/burgee-core` | 0.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@noble/post-quantum` | 0.7.1 | MIT | ML-DSA-65 (NIST FIPS 204) for the decision ledger's hybrid signature on Node.js 22, whose node:crypto has no ML-DSA; Node.js 24 and 26 use node:crypto instead. Pinned exact (0.7.1, released 2026-08-27, not the newest 0.8.0 of 2026-12-08, to let a release settle). Pure JavaScript, no install scripts; its own dependencies are the same author's @noble/hashes, @noble/curves, and @noble/ciphers. Not independently audited (self-audited at 0.6.1) and no constant-time claim, per its README; see docs/post-quantum.md. burgee never hand-rolls crypto. |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. |
 | `@opentelemetry/core` | 3.1.2 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
 | `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans. |

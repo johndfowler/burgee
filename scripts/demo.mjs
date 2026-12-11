@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
 
@@ -246,15 +246,18 @@ for (const command of [
 out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell are refused.${X}`); out(); await pause(3);
 
 /* The track record: session 1 again with the decision ledger on, then the ledger is checked, edited, and checked again.
-   A fixed demo key (from a fixed 32-byte seed) and a fixed clock keep the recording byte-identical; a real ledger
-   generates its own key on first use. The files live in a temporary folder that is removed afterwards. */
+   Fixed demo keys (Ed25519 and ML-DSA-65, each from a fixed 32-byte seed) and a fixed clock keep the recording
+   byte-identical; a real ledger generates its own keys on first use. ML-DSA-65 signing is randomized, so the recording
+   shows the signature's length, not its bytes. The files live in a temporary folder that is removed afterwards. */
 out(`${B}The track record:${X} ${D}a signed, hash-chained decision ledger. Each record holds fixed codes and ATT&CK IDs (never the${X}`);
-out(`${D}command or a path), the hash of the record before it, and an Ed25519 signature. Replaying the chain shows any edit.${X}`); await pause(2.5);
+out(`${D}command or a path), the hash of the record before it, and two signatures: Ed25519 and ML-DSA-65 (post-quantum,${X}`);
+out(`${D}FIPS 204). Both must verify. Replaying the chain shows any edit.${X}`); await pause(2.5);
 const tmp = mkdtempSync(join(tmpdir(), "burgee-demo-"));
 try {
   const keyFile = join(tmp, "decisions.jsonl.key"), ledgerFile = join(tmp, "decisions.jsonl");
   const seed = Buffer.alloc(32, 7); /* demo only: a fixed seed so the recording does not change */
   writeFileSync(keyFile, `-----BEGIN PRIVATE KEY-----\n${Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]).toString("base64")}\n-----END PRIVATE KEY-----\n`, { mode: 0o600 });
+  writeFileSync(keyFile + ".mldsa", mlDsaPrivateJwk(mlDsaKeyFromSeed(Buffer.alloc(32, 7))), { mode: 0o600 }); /* demo only, same fixed seed rule */
   let tick = 0;
   const ledger = openLedger({ path: ledgerFile, keyFile, now: () => Date.UTC(2026, 11, 9) + 1000 * tick++, version: "demo" });
   out(`${D}$ burgee --ledger decisions.jsonl -- fx acp --ask${X}`); await pause(1);
@@ -274,7 +277,8 @@ try {
   const short = (v) => v.slice(0, 12) + "…";
   out(`  ${D}the refused step's record, shortened:${X}`);
   out(`  {"seq":${refused.seq},"decision":"${refused.decision}","tier":${refused.tier},"reason":"${refused.reason}","attack":${JSON.stringify(refused.attack)},"spent":${refused.spent},"cap":${refused.cap},`);
-  out(`   "prev":"${short(refused.prev)}","hash":"${short(refused.hash)}","alg":"${refused.alg}","sig":"${short(refused.sig)}"}`); await pause(2.5);
+  out(`   "prev":"${short(refused.prev)}","hash":"${short(refused.hash)}","alg":"${refused.alg}",`);
+  out(`   "sig":"${short(refused.sig)}","pqSig":"<${Buffer.from(refused.pqSig, "base64").length} bytes>"}`); await pause(2.5);
   const tint = (l) => l.replace("ledger OK", `ledger ${G}OK${X}`).replace("ledger BROKEN", `ledger ${R}BROKEN${X}`).split("\n").join("\n  ");
   out(`${D}$ burgee --verify-ledger decisions.jsonl${X}`); await pause(1);
   out(`  ${tint(formatVerify("decisions.jsonl", verifyLedger(readFileSync(ledgerFile, "utf8"))))}`); await pause(2);
@@ -296,6 +300,7 @@ try {
   const settings = join(tmp2, "burgee.json"), ledgerFile = join(tmp2, "decisions.jsonl"), keyFile = ledgerFile + ".key";
   writeFileSync(settings, '{ "preset": "standard" }\n');
   writeFileSync(keyFile, `-----BEGIN PRIVATE KEY-----\n${Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, 7)]).toString("base64")}\n-----END PRIVATE KEY-----\n`, { mode: 0o600 });
+  writeFileSync(keyFile + ".mldsa", mlDsaPrivateJwk(mlDsaKeyFromSeed(Buffer.alloc(32, 7))), { mode: 0o600 });
   let tick = 0;
   const ledger = openLedger({ path: ledgerFile, keyFile, now: () => Date.UTC(2026, 11, 9) + 1000 * tick++, version: "demo" });
   const self = pinSelf([{ path: settings, role: "config" }]);

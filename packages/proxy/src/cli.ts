@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* burgee CLI. Your editor launches burgee instead of the agent; burgee launches the agent.
      burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
-     burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub]
+     burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
    stdout carries protocol messages only. burgee's one-line notes go to stderr. */
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
@@ -37,7 +37,9 @@ Options:
                          (also turns the decision ledger on beside it: spans.jsonl -> spans.ledger.jsonl)
   --ledger <file>        Keep a signed, hash-chained decision ledger (JSON Lines). Key: <file>.key (mode 0600)
   --verify-ledger <file> Check a ledger by replaying its chain, then exit: 0 when intact, 1 at the first broken record
-  --ledger-key <file>    With --verify-ledger: the public key to pin (<ledger>.key.pub)
+  --ledger-key <file>    With --verify-ledger: the Ed25519 public key to pin (<ledger>.key.pub)
+  --ledger-pq-key <file> With --verify-ledger: the ML-DSA-65 public key to pin (<ledger>.key.mldsa.pub); also
+                         requires the ledger to be hybrid (Ed25519+ML-DSA-65), so a downgraded rewrite fails
                          On exit, burgee prints the ledger's head hash; copy it off the machine.
   --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
   --events-url <url>     Ship closed-set decision and notice events off the hot path
@@ -76,6 +78,7 @@ const { values } = parseArgs({
     config: { type: "string" }, remote: { type: "boolean" }, "no-person": { type: "boolean" },
     "trace-file": { type: "string" }, "approval-url": { type: "string" }, "events-url": { type: "string" },
     ledger: { type: "string" }, "verify-ledger": { type: "string" }, "ledger-key": { type: "string" },
+    "ledger-pq-key": { type: "string" },
     quiet: { type: "boolean" }, "no-color": { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
   strict: true,
@@ -86,7 +89,10 @@ if (values["verify-ledger"]) {
   const { readFileSync } = await import("node:fs");
   const file = values["verify-ledger"];
   try {
-    const r = verifyLedger(readFileSync(file, "utf8"), values["ledger-key"] ? { publicKeyPem: readFileSync(values["ledger-key"], "utf8") } : {});
+    const r = verifyLedger(readFileSync(file, "utf8"), {
+      ...(values["ledger-key"] ? { publicKeyPem: readFileSync(values["ledger-key"], "utf8") } : {}),
+      ...(values["ledger-pq-key"] ? { pqPublicKeyJwk: readFileSync(values["ledger-pq-key"], "utf8") } : {}),
+    });
     process.stdout.write(formatVerify(file, r) + "\n");
     process.exit(r.ok ? 0 : 1);
   } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
@@ -133,7 +139,7 @@ if (config.selfCheck) {
   } catch (e) { process.stderr.write(`burgee: could not pin its own files for the self-check: ${(e as Error).message}\n`); process.exit(2); }
   if (ledger?.event) ledger.event({ type: "self_pinned", self: self.digest, config: self.counts.config, program: self.counts.program });
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile, ledgerPaths?.path, ledgerPaths?.keyFile, ledgerPaths ? ledgerPaths.keyFile + ".pub" : undefined].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,

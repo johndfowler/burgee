@@ -1,6 +1,7 @@
 export * from "./core/index.js";
 export { runGate, type GateOptions, type GateEvent, type GateNotice, type ApprovalPrompt, type ApprovalOutcome, type GateAnswer } from "./proxy.js";
-export { openLedger, verifyLedger, formatVerify, canonicalJson, recordHash, loadOrCreateKey, LEDGER_ALGORITHMS, LEDGER_VERSION, GENESIS_PREV, type Ledger, type LedgerDecision, type LedgerOptions, type LedgerRecord, type LedgerSelfEvent, type VerifyResult } from "./ledger.js";
+export { openLedger, verifyLedger, formatVerify, canonicalJson, recordHash, loadOrCreateKey, loadOrCreatePqKey, LEDGER_ALGORITHMS, LEDGER_VERSION, LEDGER_VERSION_OF, LEDGER_DEFAULT_ALG, HYBRID_ALG, GENESIS_PREV, type LedgerAlg, type VerifyOptions, type Ledger, type LedgerDecision, type LedgerOptions, type LedgerRecord, type LedgerSelfEvent, type VerifyResult } from "./ledger.js";
+export { mlDsa, nodeHasMlDsa, nodeBackend, nobleBackend, mlDsaKeyFromSeed, mlDsaPrivateJwk, mlDsaPublicJwk, parseMlDsaJwk, ML_DSA_ALG, type MlDsaBackend, type MlDsaBackendName } from "./mldsa.js";
 export { pinSelf, programFilesIn, ownProgramFiles, formatSelfChange, type SelfCheck, type SelfChange, type PinnedFile, type PinRole } from "./integrity.js";
 export { formatDecision, lightBackground, terminalTheme, colorOn, forceColor, sgr, PALETTES, type Theme, type ColorRole, attackLine, whyText, whatText, VERBS, DECISION_PREFIX, type DecisionNoteInput } from "./status.js";
 export { approvalText, createStatusLine, statusLineFor, formatStatus, noColor, quietFromEnv, BRAND, type StatusLine, type StatusCounts, type StatusLineOptions, type ApprovalTextInput, type PersonAnswerCode } from "./status.js";

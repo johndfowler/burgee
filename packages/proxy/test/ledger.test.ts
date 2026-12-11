@@ -1,4 +1,5 @@
-/* The decision ledger: append-only, hash-chained, Ed25519-signed. Each tamper case below must be found by verify,
+/* The decision ledger: append-only, hash-chained, signed with Ed25519 and ML-DSA-65 (hybrid, the default for a new ledger;
+   ledger-pq.test.ts covers the hybrid rules and the old Ed25519-only format). Each tamper case below must be found by verify,
    at the right record. Offline: node:crypto and a temporary folder, nothing else. */
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -43,10 +44,12 @@ describe("writing a ledger", () => {
     const { lines, ledger } = sample();
     const recs = lines.map((l) => JSON.parse(l));
     expect(recs.map((r) => r.seq)).toEqual([0, 1, 2, 3]);
-    expect(recs[0]).toMatchObject({ type: "genesis", alg: "Ed25519", v: 1, burgee: "test" });
+    expect(recs[0]).toMatchObject({ type: "genesis", alg: "Ed25519+ML-DSA-65", v: 2, burgee: "test" });
     expect(typeof recs[0].key).toBe("string");
+    expect(typeof recs[0].pqKey).toBe("string");
+    for (const r of recs) { expect(typeof r.sig).toBe("string"); expect(typeof r.pqSig).toBe("string"); }
     for (let i = 1; i < recs.length; i++) expect(recs[i].prev).toBe(recs[i - 1].hash);
-    expect(recs[2]).toMatchObject({ type: "decision", decision: "deny", tier: 3, reason: "tier_3", attack: ["T1059", "T1105"], alg: "Ed25519" });
+    expect(recs[2]).toMatchObject({ type: "decision", decision: "deny", tier: 3, reason: "tier_3", attack: ["T1059", "T1105"], alg: "Ed25519+ML-DSA-65" });
     expect(recs[3]).toMatchObject({ personAnswer: "reject" });
     expect(ledger.head()).toEqual({ seq: 3, hash: recs[3].hash });
   });
@@ -56,6 +59,9 @@ describe("writing a ledger", () => {
     if (process.platform !== "win32") expect(statSync(keyFile).mode & 0o777).toBe(0o600);
     expect(existsSync(keyFile + ".pub")).toBe(true);
     expect(readFileSync(keyFile + ".pub", "utf8")).toContain("BEGIN PUBLIC KEY");
+    if (process.platform !== "win32") expect(statSync(keyFile + ".mldsa").mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(keyFile + ".mldsa.pub", "utf8"))).toMatchObject({ kty: "AKP", alg: "ML-DSA-65" });
+    expect(JSON.parse(readFileSync(keyFile + ".mldsa.pub", "utf8")).priv).toBeUndefined();
   });
 
   it("continues an existing ledger from its last record instead of starting over", () => {
@@ -86,7 +92,7 @@ describe("verifying a ledger (each tamper case is found at the first broken reco
     const r = JSON.parse(lines[2]!); r.decision = "allow"; r.hash = recordHash(r);
     lines[2] = JSON.stringify(r);
     /* The next record still names the old hash, but the signature check on record 2 fails first. */
-    expect(verifyLedger(join_(lines))).toMatchObject({ ok: false, brokenSeq: 2, problem: "signature does not verify" });
+    expect(verifyLedger(join_(lines))).toMatchObject({ ok: false, brokenSeq: 2, problem: "Ed25519 signature does not verify" });
   });
 
   it("a deleted record breaks the sequence", () => {
@@ -112,7 +118,7 @@ describe("verifying a ledger (each tamper case is found at the first broken reco
     const { lines } = sample();
     const r = JSON.parse(lines[1]!); r.sig = Buffer.alloc(64, 1).toString("base64");
     lines[1] = JSON.stringify(r);
-    expect(verifyLedger(join_(lines))).toMatchObject({ ok: false, brokenSeq: 1, problem: "signature does not verify" });
+    expect(verifyLedger(join_(lines))).toMatchObject({ ok: false, brokenSeq: 1, problem: "Ed25519 signature does not verify" });
   });
 
   it("an algorithm not on the allowlist is refused, before any signature is checked", () => {
