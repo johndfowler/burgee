@@ -7,6 +7,7 @@ All notable changes to burgee. Dates are UTC.
 ### Changed: demo opener (2026-12-11)
 
 - Demo opens with a colored burgee flag.
+- Fixed: the "🚩 burgee: a blast-radius gate for fx" title line after the flag now follows the flag's color rule, so it prints no escape codes when output is piped or `NO_COLOR` is set; the opener comment now gives its real size (flag 8 lines, 44 columns; 11 lines with the tagline). `demo/burgee-demo.cast` regenerated and unchanged, since the recording is always colored.
 
 ### Changed: dependency updates (2026-12-11)
 

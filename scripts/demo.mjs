@@ -17,7 +17,9 @@ const B = "\x1b[1m", D = "\x1b[2m", G = "\x1b[32m", Y = "\x1b[33m", R = "\x1b[31
 
 /* The opener: the burgee flag (the 🚩 the status line uses: a red pennant on a pole) and a one-line tagline.
    Colors are the tier colors already used below: red pennant, dim pole, bold name, green/yellow/red for run/ask/refuse.
-   Plain when NO_COLOR is set or stdout is not a terminal; always colored in the --cast recording. 43 columns, 10 lines. */
+   Plain when NO_COLOR is set or stdout is not a terminal; always colored in the --cast recording. The flag is 8 lines and
+   44 columns; with a blank line, the 72-column tagline, and another blank line, the opener prints 11 lines, then the
+   "🚩 burgee" title line, which follows the same color rule. */
 const flagColor = Boolean(castPath) || (Boolean(process.stdout.isTTY) && !process.env.NO_COLOR);
 const paint = (code, s) => flagColor ? `${code}${s}${X}` : s;
 const pole = (s) => paint(D, s), red = (s) => paint(R, s), name = (s) => paint(B, s);
@@ -108,7 +110,7 @@ function standInApprovalServer(outcome) {
 
 for (const l of FLAG) out(l);
 out(); out(TAGLINE); out(); await pause(2);
-out(`${B}🚩 burgee${X}: a blast-radius gate for fx`); await pause(1);
+out(`${name("🚩 burgee")}: a blast-radius gate for fx`); await pause(1);
 out(`${D}Before your coding agent does something, burgee checks how much damage it could do:`);
 out(`tier 1 runs, tier 2 asks a person, tier 3 is refused when fx asks. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
 
