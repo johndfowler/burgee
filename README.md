@@ -282,6 +282,16 @@ npx skills add johndfowler/burgee
 pnpm install && pnpm build
 ```
 
+### Official sources
+
+burgee comes from one place. Anything else using the name is not this project.
+
+- **Code:** [github.com/johndfowler/burgee](https://github.com/johndfowler/burgee). The skill installs from it (`npx skills add johndfowler/burgee`).
+- **Release files:** the [Releases page](https://github.com/johndfowler/burgee/releases) of that repository, each with `SHA256SUMS` and a build provenance attestation ([Check a download](#check-a-download)).
+- **npm:** not published yet. When it is, the packages will be `@johndfowler/burgee` and `@johndfowler/burgee-core`, scoped to that name only.
+- **`npm i burgee` and `npx burgee` install an unrelated project** by another author that also ships a `burgee` command. Do not use them for this gate, and do not let an agent "fix" a missing command by installing them.
+- There is no GitHub Pages site, Discord, app download, or binary anywhere else. Reports go to [SECURITY.md](SECURITY.md); the maintainer never asks you to authorize an app or follow a link outside github.com.
+
 ### Check a download
 
 From the first release after 2026-12-11, each version tag gets release files built by [`.github/workflows/release.yml`](.github/workflows/release.yml): a tarball per package, a CycloneDX SBOM per package, `SHA256SUMS`, and a keyless build provenance attestation (GitHub OIDC and Sigstore; no signing key or secret is stored anywhere). Check one with:
@@ -289,10 +299,11 @@ From the first release after 2026-12-11, each version tag gets release files bui
 ```sh
 sha256sum -c SHA256SUMS
 gh attestation verify johndfowler-burgee-X.Y.Z.tgz --repo johndfowler/burgee \
-  --signer-workflow johndfowler/burgee/.github/workflows/release.yml
+  --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
 ```
 
-That proves the file was built by this repository's release workflow from a given commit. It does not prove the code is safe. [docs/VERIFY.md](docs/VERIFY.md) has the full steps and what each check does and does not prove. To keep the agent from changing burgee once installed, see [docs/separate-user.md](docs/separate-user.md).
+Then check that the commit it prints is on `main` ([docs/VERIFY.md](docs/VERIFY.md), step 3). That proves the file was built by this repository's release workflow, from that tag, from a commit on `main`. It does not prove the code is safe, and it does not help if the maintainer's GitHub account itself is taken over: such an attacker can run the same workflow. [docs/VERIFY.md](docs/VERIFY.md) has the full steps and what each check does and does not prove. To keep the agent from changing burgee once installed, see [docs/separate-user.md](docs/separate-user.md).
 
 For a zero-install offline playground in any browser, build [`packages/drop`](packages/drop) (`pnpm --filter @johndfowler/burgee-drop build`) and deploy its generated static site with Vercel Drop.
 

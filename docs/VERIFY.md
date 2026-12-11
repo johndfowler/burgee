@@ -34,9 +34,18 @@ for f in *.tgz *.cdx.json; do
     --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
     --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
 done
+
+# 3. The commit that was built is on main (prints "identical" or "behind").
+commit="$(gh attestation verify johndfowler-burgee-X.Y.Z.tgz --repo johndfowler/burgee \
+  --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
+  --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners \
+  --format json --jq '.[0].verificationResult.signature.certificate.sourceRepositoryDigest')"
+gh api "repos/johndfowler/burgee/compare/main...$commit" --jq .status
 ```
 
-Both must pass. `sha256sum -c` prints `OK` per file; `gh attestation verify` prints `✓ Verification succeeded!` and the commit the workflow ran on. If either fails, do not use the file, and please report it ([SECURITY.md](../SECURITY.md)).
+All three must pass. `sha256sum -c` prints `OK` per file; `gh attestation verify` prints `✓ Verification succeeded!` and the commit the workflow ran on; step 3 prints `identical` or `behind`. If any fails (step 3 printing `ahead` or `diverged` means the commit is not on `main`), do not use the file, and please report it ([SECURITY.md](../SECURITY.md)).
+
+Pin both flags. `--signer-workflow` alone accepts a file built from any ref by a workflow at that path; `--source-ref` ties it to the tag you asked for. Step 3 matters because the release workflow's own "is the tag on `main`" check runs from the tagged commit, so whoever controls that commit controls that check too.
 
 Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place, so anyone who could replace the files could replace that file too. Step 2 is the check that ties the bytes to this repository.
 
@@ -51,6 +60,7 @@ Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place,
 **It does not prove:**
 
 - **That the code is safe, correct, or free of bugs.** Provenance says where a file came from, not what it does. burgee's limits are in the [README](../README.md#limits-and-threat-model) and the [threat model](threat-model.md).
+- **That the maintainer's account was not taken over.** Someone holding the maintainer's GitHub session or a token with enough scope can push a tag and run this same workflow, and the result verifies like a real release. Provenance proves where a file was built, not who asked for it.
 - **That the person you trust wrote every line.** It shows which commit was built. Who wrote that commit, and who reviewed it, is in the repository's history, not in the attestation.
 - **That nothing upstream was compromised.** A dependency, a GitHub Action, the runner, GitHub, or Sigstore could in principle be compromised. Every action in the workflow is pinned to a full commit SHA ([DEPENDENCIES.md](../DEPENDENCIES.md)), and the SBOM lists the dependencies, but neither one vouches for them.
 - **Anything about a file that has no attestation**, including anything built locally from a clone. Build from source when you want to read what you run.
