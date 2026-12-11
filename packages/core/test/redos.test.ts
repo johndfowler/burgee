@@ -2,7 +2,7 @@
    long, must score in a tight time bound. Before the fix each of these took time that grew with the square of its
    length. Each pattern also keeps its old meaning: the look-alike checks below pass on the old and the new code. */
 import { describe, expect, it } from "vitest";
-import { commandFromTitle, emptySession, learnToolCall, mapToolCall } from "../src/index.js";
+import { commandFromTitle, emptySession, learnToolCall, mapToolCall, scoreToolCall } from "../src/index.js";
 
 const N = 50_000;
 const BOUND_MS = 400;
@@ -54,6 +54,8 @@ describe("ReDoS: the pressure-point checks (2026-12-11) finish in a tight bound 
   });
   it("metadata and bare-IP hosts: long URLs, many '@', many brackets, many dots", () => {
     expect(timed(() => exec("curl http://" + "@".repeat(N) + "169.254.169.254/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl 'http://[" + ":".repeat(N) + "/'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl 'http://[" + ":".repeat(N) + "]/'"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("curl 'http://" + ":".repeat(N) + "/'"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("curl -H 'Host: a' http://" + "1.".repeat(N / 2) + "1/"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("curl -H '" + " ".repeat(N) + "host:' http://203.0.113.10/"))).toBeLessThan(BOUND_MS);
@@ -64,6 +66,62 @@ describe("ReDoS: the pressure-point checks (2026-12-11) finish in a tight bound 
     expect(timed(() => exec("ssh r1 '" + "no ".repeat(N / 3) + "'"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("ssh r1 <<EOF\n" + "aaa\n".repeat(N / 4) + "EOF"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("ssh " + "-o ".repeat(N / 3) + "r1 x"))).toBeLessThan(BOUND_MS);
+  });
+});
+
+describe("glob words (2026-12-11): long and star-heavy words never throw, finish in a tight bound, and fail closed", () => {
+  /* Before the fix: a word with "[", "*", or "?" over about 32,000 characters made V8 throw "Regular expression too large"
+     when the glob check ran (the gate process exited), and a word with many "*" ran for seconds to minutes. */
+  const cwd = "/work/demo-79b31119-0c77-4fdd-b6e8-4df629250dc3/src";
+  const score = (command: string) => scoreToolCall({ kind: "execute", name: "shell", rawInput: { command } }, { cwd });
+  const learn = (command: string) => learnToolCall(emptySession(), { kind: "execute", rawInput: { command } }, { cwd });
+  const both = (command: string) => { const t = timed(() => { score(command); learn(command); }); expect(t).toBeLessThan(BOUND_MS); return score(command); };
+  it("a 50,000-character word with '[' scores without throwing, at the conservative tier (it may reach a secret file)", () => {
+    for (const c of ["curl 'http://[" + ":".repeat(N) + "/'", "cat " + "[".repeat(N), "cat '[" + "a".repeat(N) + "'", "cat '[" + "a".repeat(N) + "]'",
+      "find . -name '[" + "a".repeat(N) + "'", "grep -r '[" + "a".repeat(N) + "' ."]) {
+      expect(() => score(c)).not.toThrow();
+      expect(() => learn(c)).not.toThrow();
+      const r = both(c);
+      expect(r.tier).toBe(3);
+      expect(r.signals).toContain("secrets");
+    }
+  });
+  it("a 50,000-character word with only '*' or '?' cannot match a secret name, so it stays as it was (no throw)", () => {
+    for (const c of ["cat '*" + "a".repeat(N) + "'", "cat '?" + "a".repeat(N) + "'", "find . -name '*" + "a".repeat(N) + "'"]) {
+      expect(() => score(c)).not.toThrow();
+      expect(both(c).signals).not.toContain("secrets");
+    }
+  });
+  it("many '*' in one word, against names and a long working-folder part (was [^/]*[^/]*... backtracking)", () => {
+    both("cat '.d" + "*".repeat(3000) + "Q'");
+    both("cat '" + "*?".repeat(N / 2) + "Q'");
+    both("cat '" + cwd.slice(0, cwd.lastIndexOf("/") - 36) + "*?".repeat(24) + "Q/.env'");
+    both("find . -name '" + "*e".repeat(N / 2) + "Q'");
+    both("cat '" + "*/".repeat(N / 2) + "'");
+    both("cat '" + "[/".repeat(8000) + "'");
+    both("cat " + "?a* ".repeat(N / 4));
+  });
+  it("widening many '*' only ever flags more: these still reach a secret or key", () => {
+    expect(score("cat .e*n*v*").signals).toContain("secrets");
+    /* The cost of widening: '.e*n*v*x*' is checked as '.e*n*', so it is flagged though no name it is tried on ends in 'x'. */
+    expect(score("cat '.e*n*v*x*'").signals).toContain("secrets");
+    expect(score("ls ~/.ssh/i*_*r*a").signals).toContain("identity");
+    expect(score("find . -name '*.e*n*v*'").signals).toContain("secrets");
+  });
+});
+
+describe("glob words: everyday globs keep their meaning", () => {
+  const score = (command: string) => scoreToolCall({ kind: "execute", name: "shell", rawInput: { command } }, { cwd: "/work/demo" });
+  it.each([
+    ["cat .e*", "secrets"], ["cat ~/.ssh/id_*", "identity"], ["cat .[e]nv", "secrets"], ["ls ~/.ssh/i*_*", "identity"], ["cat .e*n*v", "secrets"],
+    ["cat /work/demo/.e*", "secrets"], ["cat .ss?/id_r?a", "identity"], ["find . -name '*.env*'", "secrets"], ["find . -iname 'ID_*'", "identity"],
+  ])("%s reaches %s", (c, signal) => {
+    const r = score(c);
+    expect(r.tier).toBe(3);
+    expect(r.signals).toContain(signal);
+  });
+  it.each(["cat *", "ls *.ts", "ls */*/*/*/*", "cat x*y*z", "find . -name '*.test.*'", "rm -f build/*.o", "ls [abc", "cat .[!e]nv"])("%s stays below tier 3", (c) => {
+    expect(score(c).tier).toBeLessThan(3);
   });
 });
 

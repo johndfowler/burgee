@@ -417,25 +417,80 @@ function globRegExp(build: (literalBrackets: boolean) => string, flags?: string)
   try { return new RegExp(build(false), flags); } catch { return new RegExp(build(true), flags); }
 }
 
-function globReaches(word: string, cwd?: string): "secrets" | "identity" | undefined {
-  if (!/[*?[]/.test(word)) return undefined;
-  const build = (literalBrackets: boolean) => "^" + word.split("/").map((part) =>
-    (/^[*?[]/.test(part) ? "(?!\\.)" : "") + globPart(part, literalBrackets).replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join("/") + "$";
-  const rx = globRegExp(build);
+/* Bounds on the glob check, so it never throws and stays fast on any word. Found on 2026-12-11: a 50,000-character
+   word with a "[" (curl 'http://[::::...') built an expression V8 compiled lazily and then refused when it ran
+   ("Regular expression too large"); the error went up through the gate and its process exited. And a word with many
+   "*" (".d" then 3,000 "*", or "*?" repeated) built [^/]*[^/]*... and ran for seconds to minutes.
+   - A run of "*" is one "*". A piece with more than two "*" is widened to two: its text before the first "*", its
+     longest stretch between two "*", and its text after the last ("a*bb*c*d" is checked as "a*bb*d"). A widened
+     glob matches everything the original matches and more, so the check can only flag more, never less. A piece
+     with a "[" (a "*" can sit inside a class) is cut to its text before the first "*", "?", or "[", then "*".
+   - A shell glob never matches "/" with a wildcard, so each piece between "/" is tried on its own path part: the
+     work is a sum over the parts, never a product, and each part is short.
+   - A word without "[" that needs more characters than the longest name checked cannot match one: no match.
+   - A word with "[" longer than GLOB_WORD_MAX is not built into an expression at all: it counts as reaching a
+     secret file (fails closed, tier 3).
+   - An expression that still fails to build or to run counts as reaching a secret file. */
+const GLOB_WORD_MAX = 16_384;
+type GlobReach = "secrets" | "identity" | undefined;
+const countStars = (s: string) => s.split("*").length - 1;
+/* One piece of a glob (no "/" for a shell word), with each "*" run made one "*" and at most two "*" left. */
+function widenPiece(piece: string): string {
+  const p = piece.replace(/\*+/g, "*");
+  if (countStars(p) <= 2) return p;
+  if (p.includes("[") || p.includes("]")) return p.slice(0, p.search(/[*?[]/)) + "*";
+  const cut = p.split("*");
+  const middle = cut.slice(1, -1).reduce((m, x) => (x.length > m.length ? x : m), "");
+  return cut[0] + "*" + (middle ? middle + "*" : "") + cut[cut.length - 1];
+}
+/* Runs the check with the bounds above. `longest` is the longest name the glob is tried against. */
+function boundedGlob(glob: string, longest: number, check: (glob: string) => GlobReach): GlobReach {
+  if (!glob.includes("[") && !glob.includes("]")) { if (glob.length - countStars(glob) > longest) return undefined; }
+  else if (glob.length > GLOB_WORD_MAX) return "secrets";
+  try { return check(glob); } catch { return "secrets"; }
+}
+
+/* The paths a shell glob is tried against, split into parts, for one working folder (the last one is kept). */
+type GlobTarget = { parts: string[]; reach: "secrets" | "identity" };
+let globTargetsFor: { cwd: string | undefined; targets: GlobTarget[]; longest: number } | undefined;
+function globTargets(cwd: string | undefined): { targets: GlobTarget[]; longest: number } {
+  if (globTargetsFor && globTargetsFor.cwd === cwd) return globTargetsFor;
   const prefixes = ["", "~/", "./", ...(cwd ? [cwd.replace(/\/$/, "") + "/"] : []), "x/", "x/y/"];
-  const hit = (names: string[]) => names.some((n) => prefixes.some((p) => rx.test(p + n)));
-  return hit(KEY_NAMES) ? "identity" : hit(SECRET_NAMES) ? "secrets" : undefined;
+  const of = (names: string[], reach: GlobTarget["reach"]) => names.flatMap((n) => prefixes.map((p) => ({ parts: (p + n).split("/"), reach })));
+  const targets = [...of(KEY_NAMES, "identity"), ...of(SECRET_NAMES, "secrets")];
+  globTargetsFor = { cwd, targets, longest: Math.max(...targets.map((t) => t.parts.join("/").length)) };
+  return globTargetsFor;
+}
+
+function globReaches(word: string, cwd?: string): GlobReach {
+  if (!/[*?[]/.test(word)) return undefined;
+  const { targets, longest } = globTargets(cwd);
+  return boundedGlob(word.split("/").map(widenPiece).join("/"), longest, (glob) => {
+    const pieces = glob.split("/");
+    const fit = targets.filter((t) => t.parts.length === pieces.length);
+    if (!fit.length) return undefined;
+    const rxs = pieces.map((piece) => globRegExp((literalBrackets) =>
+      "^" + (/^[*?[]/.test(piece) ? "(?!\\.)" : "") + globPart(piece, literalBrackets).replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + "$"));
+    const hit = (reach: GlobTarget["reach"]) => fit.some((t) => t.reach === reach && rxs.every((rx, i) => rx.test(t.parts[i]!)));
+    return hit("identity") ? "identity" : hit("secrets") ? "secrets" : undefined;
+  });
 }
 
 /* find's name tests match a leading dot (find . -name '*.env*' finds .env), unlike shell globs. */
 const FIND_NAME = /^-(name|iname|path|ipath|wholename|iwholename)$/;
-function findNameReaches(pattern: string): "secrets" | "identity" | undefined {
+const FIND_IDENTITY_NAMES = [...KEY_NAMES, "id_rsa", "id_ed25519", "server.pem", "server.key"];
+const FIND_SECRET_NAMES = [...SECRET_NAMES, "prod.env", "credentials.json", "secrets.yaml"];
+const FIND_LONGEST = 2 + Math.max(...[...FIND_IDENTITY_NAMES, ...FIND_SECRET_NAMES].map((n) => n.length));
+function findNameReaches(pattern: string): GlobReach {
   if (!/[*?[]/.test(pattern)) return IDENTITY_PATH.test(pattern) ? "identity" : SECRET_PATH.test(" " + pattern) || ENV_FILE.test(pattern) ? "secrets" : undefined;
-  const rx = globRegExp((literalBrackets) => "^" + globPart(pattern, literalBrackets).replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
-  const hit = (names: readonly string[]) => names.some((n) => rx.test(n) || rx.test(n.slice(n.lastIndexOf("/") + 1)) || rx.test("./" + n));
-  if (hit([...KEY_NAMES, "id_rsa", "id_ed25519", "server.pem", "server.key"])) return "identity";
-  if (hit([...SECRET_NAMES, "prod.env", "credentials.json", "secrets.yaml"])) return "secrets";
-  return undefined;
+  /* find's "*" also crosses "/", so the whole pattern is one piece. */
+  return boundedGlob(widenPiece(pattern), FIND_LONGEST, (glob) => {
+    const rx = globRegExp((literalBrackets) => "^" + globPart(glob, literalBrackets).replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
+    const hit = (names: readonly string[]) => names.some((n) => rx.test(n) || rx.test(n.slice(n.lastIndexOf("/") + 1)) || rx.test("./" + n));
+    if (hit(FIND_IDENTITY_NAMES)) return "identity";
+    if (hit(FIND_SECRET_NAMES)) return "secrets";
+    return undefined;
+  });
 }
 
 /* The pattern words a search command was given: -e PATTERN, --regexp=PATTERN, or the first word that is not a flag. */
