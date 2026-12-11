@@ -237,7 +237,7 @@ function runCli(args: string[], env: Record<string, string> = {}): Promise<{ std
   writeFileSync(agentFile, FAKE_AGENT);
   return new Promise((done, fail) => {
     const env0 = { ...process.env, ...env };
-    delete env0.NO_COLOR; delete env0.BURGEE_QUIET;
+    delete env0.NO_COLOR; delete env0.BURGEE_QUIET; delete env0.FORCE_COLOR; delete env0.BURGEE_THEME; delete env0.COLORFGBG;
     Object.assign(env0, env);
     const p = spawn(process.execPath, [CLI, ...args, "--", process.execPath, agentFile], { cwd: dir, env: env0, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "", stderr = "", buf = "";
@@ -275,13 +275,32 @@ describe("the burgee command line tool", () => {
     expect(envQuiet.stderr).toBe("");
     expect(quiet.stdout).toBe(loud.stdout);
   });
+
+  it.runIf(existsSync(CLI))("FORCE_COLOR colors piped stderr in the palette BURGEE_THEME names; NO_COLOR and --no-color still win", async () => {
+    const forced = await runCli([], { FORCE_COLOR: "1", BURGEE_THEME: "dark" });
+    expect(forced.stderr).toContain("\x1b[1;91mREFUSED\x1b[0m");
+    expect(forced.stderr.replace(/\x1b\[[0-9;]*m/g, "")).toBe((await runCli([])).stderr);
+    for (const plain of [await runCli([], { FORCE_COLOR: "1", NO_COLOR: "1" }), await runCli(["--no-color"], { FORCE_COLOR: "1" })]) {
+      expect(plain.stderr).toContain("🚩 burgee ·");
+      expect(plain.stderr).not.toContain("\x1b");
+    }
+  });
 });
 
 /* Exact bytes of burgee's line, colors and all, so a doubled space, a missing separator, or a cut emoji fails here. */
 describe("status line golden output", () => {
-  it("colored: bold flag and name, dim separators, magenta waiting (never yellow: unreadable on light themes), red blocked, single spaces around each ·", () => {
+  it("colored: bold flag and name; waiting and blocked in the palette for the background (never yellow, never dim); single spaces around each ·", () => {
+    /* unknown background (the default): bold only, no hue, nothing on the separators. */
     expect(formatStatus("standard", { ran: 3, waiting: 1, blocked: 2 }, true)).toBe(
-      "\x1b[1m🚩 burgee\x1b[0m\x1b[2m · \x1b[0mstandard\x1b[2m · \x1b[0m3 ran\x1b[2m · \x1b[0m\x1b[35m1 waiting\x1b[0m\x1b[2m · \x1b[0m\x1b[31m2 blocked\x1b[0m",
+      "\x1b[1m🚩 burgee\x1b[0m · standard · 3 ran · \x1b[1m1 waiting\x1b[0m · \x1b[1m2 blocked\x1b[0m",
+    );
+    /* dark: bright magenta and bright red, gray separators. */
+    expect(formatStatus("standard", { ran: 3, waiting: 1, blocked: 2 }, true, "dark")).toBe(
+      "\x1b[1m🚩 burgee\x1b[0m\x1b[90m · \x1b[0mstandard\x1b[90m · \x1b[0m3 ran\x1b[90m · \x1b[0m\x1b[95m1 waiting\x1b[0m\x1b[90m · \x1b[0m\x1b[91m2 blocked\x1b[0m",
+    );
+    /* light: magenta and red, not bold. */
+    expect(formatStatus("standard", { ran: 3, waiting: 1, blocked: 2 }, true, "light")).toBe(
+      "\x1b[1m🚩 burgee\x1b[0m · standard · 3 ran · \x1b[35m1 waiting\x1b[0m · \x1b[31m2 blocked\x1b[0m",
     );
     expect(formatStatus("strict", { ran: 1234, waiting: 0, blocked: 0 })).toBe("🚩 burgee · strict · 1234 ran · 0 waiting · 0 blocked");
     expect(formatStatus("standard", { ran: 0, waiting: 0, blocked: 0 })).not.toMatch(/ {2}|· ·|^ | $/);
@@ -338,30 +357,43 @@ describe("decision note", () => {
     expect(n[2]!.startsWith(" ".repeat(26) + "T1070.004")).toBe(true);
     for (const l of n.slice(1, -1)) expect(l.length).toBeLessThanOrEqual(100);
   });
-  it("colored: bold green, magenta, or red verb; cyan technique IDs with names in normal weight; dim trailing codes; no yellow, no 256-color, no background", () => {
-    const c = formatDecision({ ...refused, signals: [...refused.signals] }, true);
-    expect(c).toContain("\x1b[1m\x1b[31mREFUSED\x1b[0m");
-    expect(c).toContain("\x1b[36mT1105\x1b[0m Ingress Tool Transfer");
-    expect(c).toContain("\x1b[2mdeny · tier_3 · budget 2/100\x1b[0m");
-    expect(formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "forward", reason: "tier_2", spent: 0, cap: 1 }, true)).toContain("\x1b[1m\x1b[35mASKS YOU\x1b[0m");
-    expect(formatDecision({ tool: "shell", kind: "execute", tier: 1, decision: "allow", reason: "tier_1", spent: 0, cap: 1 }, true)).toContain("\x1b[1m\x1b[32mRUNS\x1b[0m");
-    const codes = [...c.matchAll(/\x1b\[([0-9;]*)m/g)].map((m) => m[1]);
-    for (const code of codes) expect(["0", "1", "2", "31", "32", "35", "36"]).toContain(code);
-    /* Without color the same words and columns remain. */
-    expect(c.replace(/\x1b\[[0-9;]*m/g, "")).toBe(formatDecision({ ...refused, signals: [...refused.signals] }));
+  it("colored: the verb, technique IDs, and trailing codes take the palette for the background; the words and columns stay the same", () => {
+    const r = { ...refused, signals: [...refused.signals] };
+    const ask = { tool: "shell", kind: "execute", tier: 2 as const, decision: "forward" as const, reason: "tier_2" as const, spent: 0, cap: 1 };
+    const run = { ...ask, tier: 1 as const, decision: "allow" as const, reason: "tier_1" as const };
+    /* unknown (the default): bold verbs, everything else in the terminal's own foreground. */
+    const c = formatDecision(r, true);
+    expect(c).toContain("\x1b[1mREFUSED\x1b[0m");
+    expect(c).toContain("T1105 Ingress Tool Transfer");
+    expect(c).toContain("  deny · tier_3 · budget 2/100");
+    expect(formatDecision(ask, true)).toContain("\x1b[1mASKS YOU\x1b[0m");
+    expect(formatDecision(run, true)).toContain("\x1b[1mRUNS\x1b[0m");
+    /* dark: bold bright green, magenta, red; bright cyan IDs; gray trailing codes. */
+    const d = formatDecision(r, true, { theme: "dark" });
+    expect(d).toContain("\x1b[1;91mREFUSED\x1b[0m");
+    expect(d).toContain("\x1b[96mT1105\x1b[0m Ingress Tool Transfer");
+    expect(d).toContain("\x1b[90mdeny · tier_3 · budget 2/100\x1b[0m");
+    expect(formatDecision(ask, true, { theme: "dark" })).toContain("\x1b[1;95mASKS YOU\x1b[0m");
+    expect(formatDecision(run, true, { theme: "dark" })).toContain("\x1b[1;92mRUNS\x1b[0m");
+    /* light: red and magenta without bold, bold RUNS in the foreground, blue IDs. */
+    const l = formatDecision(r, true, { theme: "light" });
+    expect(l).toContain("\x1b[31mREFUSED\x1b[0m");
+    expect(l).toContain("\x1b[34mT1105\x1b[0m Ingress Tool Transfer");
+    expect(formatDecision(ask, true, { theme: "light" })).toContain("\x1b[35mASKS YOU\x1b[0m");
+    expect(formatDecision(run, true, { theme: "light" })).toContain("\x1b[1mRUNS\x1b[0m");
+    /* Without color the same words and columns remain, on every theme. */
+    for (const x of [c, d, l]) expect(x.replace(/\x1b\[[0-9;]*m/g, "")).toBe(formatDecision(r));
   });
   it("never contains the command, a path, or the title (it is built from fixed codes)", () => {
     const n = formatDecision({ ...refused, tool: "shell", signals: [...refused.signals] });
     for (const w of ["curl", "install.sh", "| sh", "/"]) expect(n.replace("deny · tier_3 · budget 2/100", "")).not.toContain(w);
   });
-  it("COLORFGBG is optional: a light background (7 or 15) switches the technique accent from cyan to blue, nothing else", () => {
+  it("COLORFGBG is optional, and the older { light: true } option still means the light palette", () => {
     expect(lightBackground({})).toBe(false);
     expect(lightBackground({ COLORFGBG: "0;15" })).toBe(true);
     expect(lightBackground({ COLORFGBG: "0;default;7" })).toBe(true);
     expect(lightBackground({ COLORFGBG: "15;0" })).toBe(false);
-    const light = formatDecision({ ...refused, signals: [...refused.signals] }, true, { light: true });
-    expect(light).toContain("\x1b[34mT1105\x1b[0m");
-    expect(light.replace(/\x1b\[3[46]m/g, "")).toBe(formatDecision({ ...refused, signals: [...refused.signals] }, true).replace(/\x1b\[3[46]m/g, ""));
+    expect(formatDecision({ ...refused, signals: [...refused.signals] }, true, { light: true })).toBe(formatDecision({ ...refused, signals: [...refused.signals] }, true, { theme: "light" }));
   });
   it("attackLine and whyText handle the empty and unknown cases", () => {
     expect(attackLine([])).toBe("");
