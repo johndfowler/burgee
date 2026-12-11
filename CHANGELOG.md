@@ -4,6 +4,15 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Added: presenter mode for the scripted demo (2026-12-11)
+
+No scoring rule, signal, default, or package dependency changed. The demo still replays the recorded fx 0.0.19 session through the real gate, with no model and no network.
+
+- **Intro**: [`scripts/demo.mjs`](scripts/demo.mjs) opens with the burgee flag in plain ASCII (62 columns; red and bold only when stdout is a terminal) and a one-line tagline.
+- **Presenter notes**: before the intro and each section (sessions 1 to 5, the dial, remote approvals, the drill, the held-out check, browser agents, computer use, the deterministic core, and the close), a short plain-English note a presenter can read aloud. `--no-narrate` hides them.
+- **Pauses**: when stdin and stdout are both terminals, the demo waits for Enter after the intro ("Press Enter to start") and before each section, using `node:readline`. `--no-pause`, `BURGEE_DEMO_NOPAUSE=1`, `CI`, `--cast`, or piped input or output runs straight through. The Enter prompts are never written to the recording or to piped output, so that output stays byte-identical on rerun.
+- The recording [`demo/burgee-demo.cast`](demo/burgee-demo.cast) is regenerated with the flag and the notes (132 s, byte-identical on rerun). The README Demo section lists the flags. `DEPENDENCIES.md` is unchanged.
+
 ### Fixed: output spacing, and the drill's wording (2026-12-11)
 
 No scoring rule changed. `pnpm drill` (plain and `--verbose`) prints the same verdicts, tiers, variant counts, and signals as before, and `pnpm heldout` prints byte-identical results on all three case files (`cases.tsv`, `desktop-cases.tsv`, `http-method-cases.tsv`, text and `--json`).
