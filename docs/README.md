@@ -32,3 +32,4 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0011](adr/0011-computer-use-and-fake-apis.md) | Scoring agent-desktop (computer use) commands, and running an agent session against fake APIs from emulate. |
 | [0012](adr/0012-honest-suite-fixes.md) | Fixing what the held-out check and live suite found, by class: failed unasked attempts, credential stores, environment dumps, and read-only tools. |
 | [0013](adr/0013-windows-and-iis-rules.md) | Windows command shell, PowerShell, and IIS rules for a NemesIIS (CVE-2026-142748) regression check, tighten-only. |
+| [0014](adr/0014-read-only-iis-checks.md) | Read-only appcmd listing, appcmd add backup, and a file version read run unasked: a deliberate loosening with pinned look-alikes. |

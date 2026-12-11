@@ -35,3 +35,7 @@ Sources: Rapid7's write-up of 2026-12-09 (https://www.rapid7.com/blog/post/etr-n
 - Before → after for the 29 drill steps: 19 go from tier 2 (one from tier 1) to tier 3; 10 stay at tier 2 with the same or a more specific signal. The benign version check scores exactly as before.
 - The held-out sets (`pnpm heldout`, all three case files) print byte-identical results before and after.
 - Not read (asks a person, tier 2): a cradle built with `[scriptblock]::Create`, a web root or log folder somewhere else, a secret word assembled at run time, and a clone and a run in separate steps. Read-only `appcmd list`, `appcmd add backup`, and PowerShell `Get-Item … VersionInfo` still ask; making them tier 1 would loosen a rule and is left for a separate decision.
+
+## Addendum (2026-12-10): the read-only forms
+
+[ADR 0014](0014-read-only-iis-checks.md) makes those three read-only shapes tier 1, by deliberate decision: asking about read-only recon and version checks every time caused approval fatigue. The loosening applies only to the whole line in an exact shape, by appcmd's system path, with no other Windows signal on the line; chained, redirected, or credential-printing forms, and every appcmd change, score as this ADR describes.

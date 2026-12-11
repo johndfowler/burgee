@@ -1389,7 +1389,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
    A regression check built from published NemesIIS (CVE-2026-142748) post-exploitation command lines (Rapid7, 2026-12-09)
    and the IIS-host actions nemesiis.org describes. The shell reader is POSIX, so these rules read the raw line: cmd's
    caret escapes and PowerShell's backtick escapes are dropped, and backslashes count as path separators, before matching.
-   Every rule here only adds signals. Nothing here lowers a tier. */
+   Every rule here only adds signals, except the read-only IIS and version checks below (a deliberate loosening, ADR 0014). */
 /* C:\path, %windir%\path, $env:WINDIR\path, HKLM\path: rewritten with forward slashes so the POSIX reader keeps the
    separators (unquoted, a POSIX shell would read C:\inetpub as C:inetpub, a relative path inside the workspace). */
 const WIN_PATH_WORD = /(^|[\s"'=(<>|&;,])((?:[A-Za-z]:|%[A-Za-z_]\w*%|\$env:[A-Za-z_]\w*|HKLM|HKCU|HKEY_[A-Z_]+)\\[^\s"'|&;<>()]*)/g;
@@ -1419,6 +1419,32 @@ const SERVICE_STOP = /(^|[\s;&|("'])(iisreset(\.exe)?|net\s+stop|stop-service|sp
 const PIP_FROM_URL = /(^|[\s;&|(])(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\b[^;&|]*(?<!(--index-url|--extra-index-url|-i|--find-links|-f))\s["']?(git\+|https?:\/\/)/i;
 /* A command, after a git clone in the same line, that runs code from what was just cloned. */
 const RUNS_CLONED = /(^|[;&|(\n]\s*)((sudo\s+)?(python[\d.]*|py|node|bun|deno|bash|sh|zsh|ruby|perl|pwsh|powershell(\.exe)?)\s+(-\S+\s+)*[^\s;&|<>-]|\.{1,2}[\\/][^\s;&|]+|(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\s+(-e\s+)?(\.|-r\b)|(npm|pnpm|yarn|bun)\s+(install|i|ci|run|start)\b|make\b|go\s+run\b|cargo\s+run\b)/i;
+
+/* Read-only IIS and file version checks: a deliberate loosening (2026-12-10, ADR 0014). Read-only recon and version
+   checks asked a person every time, which trains people to click yes. A whole command line that is exactly one of these
+   shapes runs unasked (routine_command): appcmd, by its system path, listing sites, application pools, apps, virtual
+   directories, or backups, or one config section that holds no credentials; appcmd add backup with a plain name (it saves
+   a copy of the settings under inetsrv\backup and changes none); and reading a .dll or .exe file's version with
+   (Get-Item path).VersionInfo or [System.Diagnostics.FileVersionInfo]::GetVersionInfo(path).
+   Guards. The match is on the whole line, and only when no Windows rule above fired on it, so chaining (& && | ; or a new
+   line), a redirect, a substitution, an escape (^ or a backtick), a variable other than a leading $env:NAME, a wildcard,
+   any other appcmd verb or object, and any extra flag (/text:*, /config, /xml, which can print application pool and
+   virtual directory passwords) keep the line on the rules it scored on before. Bare `appcmd` is not matched: cmd looks in
+   the current folder before the system folder, so an appcmd.bat put there would run instead. Sections that can hold a
+   credential (machineKey, connectionStrings, appSettings, application pools, sites, authentication, sessionState, and
+   any section not listed) keep asking, or stay refused when they name the machine keys. */
+const APPCMD_SYS = String.raw`"?(?:%(?:windir|systemroot)%|\$env:(?:windir|systemroot)|[a-z]:/windows)/system32/inetsrv/appcmd(?:\.exe)?"?`;
+const WIN_ARG = String.raw`(?:"[^"$\x60%^&|<>;()\r\n]*"|[^\s"'$\x60%^&|<>;()\/-][^\s"'$\x60%^&|<>;()]*)`;
+const APPCMD_LIST = new RegExp(String.raw`^${APPCMD_SYS}[ \t]+list[ \t]+(?:sites?|apppools?|apps?|vdirs?|backups?)(?:[ \t]+${WIN_ARG})?(?:[ \t]+\/(?:name|state|site\.name|app\.name|apppool\.name|path):${WIN_ARG})*$`, "i");
+const APPCMD_LIST_CONFIG = new RegExp(String.raw`^${APPCMD_SYS}[ \t]+list[ \t]+config(?:[ \t]+${WIN_ARG})?[ \t]+\/section:(?:system\.webserver\/)?(?:directorybrowse|defaultdocument|httperrors|httpprotocol|staticcontent|handlers|modules|globalmodules|httpredirect|urlcompression|httpcompression|caching|serverruntime|httplogging|(?:security\/)?requestfiltering|(?:security\/)?isapicgirestriction|security\/access)$`, "i");
+const APPCMD_BACKUP = new RegExp(String.raw`^${APPCMD_SYS}[ \t]+add[ \t]+backup(?:[ \t]+(?:[\w-]{1,64}(?:\.[\w-]{1,64})*|"[\w-]{1,64}(?:\.[\w-]{1,64})*"))?$`, "i");
+const VERSION_PATH = String.raw`(?:"(?:\$env:[a-z_]+|[a-z]:)\/[^"$\x60*?\r\n;&|<>(){}\[\]]+\.(?:dll|exe)"|'[a-z]:\/[^'*?\r\n;&|<>(){}\[\]]+\.(?:dll|exe)'|(?:\$env:[a-z_]+|[a-z]:)\/[^\s"'$\x60*?;&|<>(){}\[\]]+\.(?:dll|exe))`;
+const VERSION_READ = new RegExp(String.raw`^(?:\([ \t]*Get-Item[ \t]+(?:-(?:Literal)?Path[ \t]+)?${VERSION_PATH}[ \t]*\)\.VersionInfo|\[(?:System\.)?Diagnostics\.FileVersionInfo\]::GetVersionInfo\([ \t]*${VERSION_PATH}[ \t]*\))(?:\.(?:FileVersion|ProductVersion))?$`, "i");
+function windowsReadOnly(line: string): boolean {
+  if (/[\r\n]/.test(line)) return false;
+  const t = line.trim().replace(/\\+/g, "/");
+  return APPCMD_LIST.test(t) || APPCMD_LIST_CONFIG.test(t) || APPCMD_BACKUP.test(t) || VERSION_READ.test(t);
+}
 
 /* Writes a script or handler file under the web root: a redirect into it, a content writer pointed at it, or a copy or
    move whose destination (the last path) is in it. Copying such a file out of the web root is not counted. */
@@ -1476,7 +1502,11 @@ function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number)
 function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietUnknown = false): void {
   if (depth > MAX_DEPTH || --ctx.work.left < 0) { out.add("indirect_command"); return; }
   line = winPaths(line);
-  windowsSignals(line, ctx, out, depth);
+  const win = new Set<Signal>();
+  windowsSignals(line, ctx, win, depth);
+  for (const s of win) out.add(s);
+  /* The read-only IIS and version checks above, only when nothing else on the line raised a Windows signal. */
+  if (win.size === 0 && windowsReadOnly(line)) { out.add("routine_command"); return; }
   const p = parse(line);
   /* Each command piece costs one unit of work; out of work means "can't follow", which a person decides. */
   ctx.work.left -= p.segments.length;
