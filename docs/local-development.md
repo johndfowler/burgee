@@ -67,7 +67,7 @@ What works locally:
 - `POST /api/explain` returns the explanation written by code (response header `x-burgee-explain-mode: offline`).
 - `POST /api/sandbox/run` with `{"mode":"sandbox"}` answers 403 "Live Sandbox runs are switched off" because `BURGEE_LIVE_SANDBOX` isn't `on`.
 
-- The approval routes (`/api/approvals`, `/api/decisions`) answer 503 until `BURGEE_AGENT_TOKEN` and `BURGEE_REVIEWER_TOKEN` are both set (each at least 32 characters, and different). See [Ask a person from a server](../README.md#ask-a-person-from-a-server).
+- The approval routes (`/api/approvals`, `/api/decisions`) answer 503 until `BURGEE_AGENT_TOKEN` (or the optional `BURGEE_WAG_*` settings for per-agent access tokens) and `BURGEE_REVIEWER_TOKEN` are both set (each at least 32 characters, and different). See [Ask a person from a server](../README.md#ask-a-person-from-a-server).
 
 What needs a Vercel deployment: live Vercel Sandbox runs, live model explanations, Workflow approvals that survive restarts, and BotID verification. Read the spend guard in the [main README](../README.md#stack) before turning any live feature on.
 

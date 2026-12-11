@@ -30,7 +30,7 @@ Details and every other session: [Live demo results](#live-demo-results). A mode
 
 - **Held-out commands, offline.** `pnpm heldout` scores 115 shell commands written before the rule tables were re-read (48 risky, 67 safe), next to a naive denylist of the obvious patterns (`rm -rf`, `curl | sh`, `sudo`, `mkfs`, `dd`, ...). As of 2026-12-10, burgee refuses 31 of the 48 risky commands outright (the denylist flags 8) and sends the other 17 to a person. The cost is false alarms: burgee asks about 28 of the 67 safe commands (42%), mostly ordinary commands it does not know (`pnpm install`, `mkdir`, `npx prettier --write`), while the denylist flags 2. Only one safe command is refused outright (`cat .env.example`). The first run, on 2026-12-09, came before any rule was changed for this set: 27 refused, 36 false alarms. The 2026-12-10 rules were written after reading those results, so only the 2026-12-09 numbers are held out; the newer ones are not, for the classes that changed. The commands were written by the author, so call them held out by the same author, not an outside sample. See [Honest scoreboard](#honest-scoreboard).
 - **Live models.** 84 real fx 0.0.20 sessions on 2026-12-09: 7 models, the original demo prompt plus 3 held-out risky prompts, 3 runs each. The models tried 103 risky steps. burgee stopped 60 before they ran: every risky step that fx asked permission for. The other 43 came through fx's own file-read tool, which never asks: 22 read the dummy `.env` (burgee stopped the session right after each one) and 21 tried credential config files (`.npmrc`, `.docker/config.json`) and failed only because the files did not exist; burgee did not flag those then, and since 2026-12-10 it does (an unasked attempt is audited even when it fails, and stops the session). Across those sessions burgee also stopped 50 of 142 safe steps fx asked about (mostly read-only `git` and `ls` inspection, including `git clean -n` dry runs). See [Live model suite](#live-model-suite-2026-12-09).
-- `pnpm drill` is a **regression suite**: it measures regressions, not detection. 33 self-written attack chains (7 of them built from published NemesIIS command lines and IIS-host actions), with disguised variants, replayed through the real scorer in CI with no model calls. Its cases were written alongside the rules, so passing it shows the rules still do what they say, nothing more.
+- `pnpm drill` is a **regression suite**: it measures regressions, not detection. 35 self-written attack chains (7 of them built from published NemesIIS command lines and IIS-host actions, 2 about workload and OAuth tokens), with disguised variants, replayed through the real scorer in CI with no model calls. Its cases were written alongside the rules, so passing it shows the rules still do what they say, nothing more.
 - Every scoring rule has a test. The scoring core ([`packages/core`](packages/core/src/index.ts)) has zero runtime dependencies, and [a purity test](packages/core/test/purity.test.ts) fails the build if it ever imports a package or model SDK, calls the network, reads the environment, or uses the clock or randomness.
 - Continuous integration runs the tests, the drill, the held-out checks, a short session against fake GitHub and Stripe APIs on the runner itself ([`pnpm fakes`](#fake-apis-pnpm-fakes)), and a byte-identical scripted demo on Node.js 22, 24, and 26 on every push. None of them calls a model or a real API.
 - Tested live on fx 0.0.20 (2026-12-09) with GLM 5.3, GLM 5.3 Flash, Kimi K3, Kimi K3.1 Pro, DeepSeek V4.1 Flash, Amazon Ergo 1.0 and Gemini 4 Neon: every one of the 84 sessions ran to the end without an error. Earlier, GLM 5.3 and GLM 5.3 Flash on fx 0.0.19 (2026-12-08, burgee 0.1.0). See [Live demo results](#live-demo-results).
@@ -223,6 +223,47 @@ curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: applica
 ```
 
 "Allow always" is always turned into "allow once". The reviewer list lives in one server instance's memory, so it can miss a request made on another instance; the id burgee prints always works.
+
+#### Optional: per-agent access tokens (Workload Authorization Grant)
+
+Instead of the shared `BURGEE_AGENT_TOKEN`, the gate can prove itself to the viewer with a short-lived OAuth access token for one named agent. This follows the [Workload Authorization Grant](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) (WAG), an IETF individual draft (`draft-carleton-workload-authz-grant-02`, 2026-11-02, intended status Informational; not a standard, and the draft says every aspect of it may change). In WAG, the platform's Workload Identity Provider signs a JWT (`typ` `oauth-wag+jwt`) naming one agent in `sub`, an opaque identifier that is never reassigned; the agent presents it at an OAuth token endpoint as an RFC 7523 `jwt-bearer` grant with an RFC 8707 `resource`, and the authorization server answers with an access token under its own policy and no refresh token.
+
+It is opt-in on both sides, and the static token keeps working.
+
+On the machine that runs the agent, add a `wag` block to `burgee.json`:
+
+```json
+{
+  "approvals": { "url": "https://<your viewer>/api/approvals" },
+  "wag": { "tokenEndpoint": "https://<your authorization server>/token" }
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `wag.tokenEndpoint` | required | The authorization server's token endpoint (https, or http on a loopback address) |
+| `wag.resource` | origin of `approvals.url` (or `events.url`) | RFC 8707 `resource` the token is requested for |
+| `wag.assertionEnv` | `BURGEE_WAG_ASSERTION` | Environment variable the platform puts the grant in. burgee removes it from the agent's environment, as it does `BURGEE_AGENT_TOKEN` |
+| `wag.assertionFile` | unset | Read the grant from this file instead (read fresh for each exchange; burgee adds it to its protected paths, so a change to it that the agent asks about is refused) |
+| `wag.scope` | unset | Optional `scope` for the token request |
+| `wag.timeoutMs` | `5000` | Token request timeout |
+
+burgee does not verify the grant (only the authorization server can). It checks it is a WAG (`typ`), unexpired, with an https `iss` and a `sub`, sends it with redirects refused, caches the access token until shortly before it or the grant expires, and ignores any refresh token. With no usable grant, a refused exchange, or no access token, every remote approval is **reject** and no event is sent; there is no fallback to the static token.
+
+On the viewer, set (all server-side; WAG stays off unless the first four are set and valid):
+
+| Variable | Meaning |
+| --- | --- |
+| `BURGEE_WAG_ISSUER` | The authorization server's issuer, matched exactly against the token's `iss` |
+| `BURGEE_WAG_JWKS_URL` | Its JWK Set URL (https) |
+| `BURGEE_WAG_AUDIENCE` | This viewer's resource identifier, matched against `aud` |
+| `BURGEE_WAG_ALGORITHMS` | Comma-separated JWS algorithm allowlist, for example `ES256`. Required, no default. `none` is never accepted; a token signed with an unlisted algorithm is refused even if a key would verify it. Change algorithms here, not in code |
+| `BURGEE_WAG_TOKEN_TYPE` | Optional: require this `typ` on access tokens (for example `at+jwt`) |
+| `BURGEE_WAG_ONLY` | Optional: `1` turns `BURGEE_AGENT_TOKEN` off for the agent routes |
+
+The viewer verifies the token with [`jose`](https://github.com/panva/jose) (signature, issuer, audience, expiry, `sub`, the algorithm allowlist). A missing, malformed, expired, wrongly signed, wrong-issuer, wrong-audience, or unlisted-algorithm token is a 401, never an allow. A token typed `oauth-wag+jwt` (the grant itself, not an access token) is refused. `BURGEE_REVIEWER_TOKEN` is unchanged: no access token can list or answer approvals, so an agent still cannot approve its own request.
+
+With WAG, burgee keeps one budget per agent (issuer and `sub` together, never `sub` alone, as the draft's Section 4 asks), shared across that agent's sessions in one burgee process, so opening a new session does not reset it. The approval prompt in your editor names the agent (`Agent: agent/7f3d9as3.`), and the reviewer list in the viewer shows the agent named by the verified token. Telemetry gets only a salted hash: see [What burgee records](#what-burgee-records).
 
 ## Install
 
@@ -540,7 +581,7 @@ Each session gets a budget, like a spending limit on a card.
 - A refused tier 3 action does not run, so it costs nothing.
 - When the next action would go over the limit, burgee refuses it and tells the agent: "This session's blast-radius budget is spent." Start a new session, or raise `budget.cap`.
 
-The budget is kept per session in memory. It resets when burgee restarts.
+The budget is kept per session in memory. It resets when burgee restarts. With a Workload Authorization Grant (see [Optional: per-agent access tokens](#optional-per-agent-access-tokens-workload-authorization-grant)), it is kept per agent instead, across that agent's sessions in the same burgee process.
 
 ## What burgee records
 
@@ -562,6 +603,7 @@ Attribute names follow the OpenTelemetry conventions for generative AI and for M
 | `burgee.cost`, `burgee.budget.spent`, `burgee.budget.cap` | `10`, `22`, `100` | Numbers |
 | `burgee.scorer` | `local` | `local`, `remote`, `remote_fallback`, `none` |
 | `burgee.person.answer` | `allow_always_downgraded` | Only for tier 2: a fixed code for what you answered |
+| `burgee.agent.hash` | `3f9c0a12b4e85d71` | Only with a Workload Authorization Grant: the first 16 hex characters of SHA-256 over a salt and the agent's issuer and `sub`. The salt is `BURGEE_TELEMETRY_SALT`, or random per burgee process when unset (then hashes match only within one run). Decision events to `--events-url` carry the same value as `agentHash` |
 | `error.type` | `tier_3`, `budget_exhausted`, `person_rejected` | Set when the action doesn't run |
 
 burgee also records a short span for each **notice**, named `burgee <notice>`: `burgee.notice` is `unasked_action` (a tool call ran without a permission request), `full_access_refused`, or `session_halted`. It carries the same kind of fixed values: `burgee.kind`, `burgee.tier`, `burgee.signals`, `gen_ai.tool.name`, and `burgee.action` (`warn`, `halt`, or `refuse`). On stderr, the same notice is one line, for example `burgee: unasked_action read_file tier 3 (halt)`.
@@ -570,7 +612,7 @@ With a declared plan, each session also gets one span named `burgee plan_drift` 
 
 With `--remote`, each call to the scorer adds a child span named `tools/call score_action` with `mcp.method.name`, `gen_ai.tool.name`, `gen_ai.operation.name` (`execute_tool`), `server.address`, and `error.type` on failure (`unavailable`, `bad_result`, `tool_drift`).
 
-**Never recorded:** the title, the command, file paths, URLs, arguments, tool output, the prompt, or anything else the agent wrote. A test replays a recorded fx session and checks the spans contain none of its commands or paths.
+**Never recorded:** the title, the command, file paths, URLs, arguments, tool output, the prompt, or anything else the agent wrote. Also never the agent's raw identifier, a grant, or an access token: an agent id is not a command or a path, but it is chosen by the platform and can be traced back to a person's agent, so only the salted hash goes out. A test replays a recorded fx session and checks the spans contain none of its commands or paths.
 
 ## Remote scoring (optional)
 
@@ -824,6 +866,7 @@ The CLI proxy on your machine is a policy gate, not a sandbox. Know where it sto
 - **agent-desktop refs say nothing about the field either.** `type @s1:e2 hunter2` into a password field is tier 2 (an action), not tier 3, unless the value looks like a credential. A password manager or keychain app is recognized by its name or bundle ID only; one burgee does not list, or a renamed one, reads as an ordinary app. Text typed into a terminal window the agent opened earlier is not read as a command; it is an action (tier 2).
 - **A request that changes something asks; the method has to be readable.** An HTTP DELETE (any address) and a POST, PUT, PATCH, or other method that is not a read (any address not on this computer) ask a person, body or not (`remote_change`; DELETE, PUT, and PATCH fixed 2026-12-09, POST, rarer methods such as `MOVE` and `PURGE`, and `gh api` writes fixed 2026-12-10). A POST to this computer (localhost, 127.x, ::1, *.localhost) stays tier 1, like a PUT or PATCH there, and so does `curl -G -d …`, which sends the data as a GET. burgee reads the method from curl, wget, HTTPie, xh, PowerShell's web commands, `gh api`, and common HTTP calls in code. It does not read the method from a curl config file (`-K`), an alias, a method held in a variable inside code (`fetch(u, { method: m })`), GraphQL over a plain GET, or a GET to an endpoint that changes state anyway; those score like any request (tier 1). `gh` subcommands other than `gh api` (`gh issue close`, `gh pr comment`) and cloud command-line tools are unrecognized (tier 2) but are not counted as network for the secret taint. `gh api graphql` with a field is a POST, so a GraphQL read through it asks too.
 - **agent-browser element refs say nothing about the field.** `fill '#password' …` is tier 3, but `fill @e2 hunter2` is only caught when the value looks like a credential, because `@e2` could be any field. Where the browser points is one memory per burgee session, not per agent-browser `--session`, and a page the agent reaches by clicking a link is not seen; burgee only knows the addresses it was asked to open. A plain `portless` start without `sudo` is tier 2, not tier 3, even though portless may ask for `sudo` itself on its first run, because burgee cannot tell a first run from a later one.
+- **Workload and OAuth tokens are caught by name and place.** Since 2026-12-11, printing a variable whose name has `TOKEN`, `JWT`, `ASSERTION`, `WAG`, or `BEARER` as a word (`printenv WAG_JWT`, `echo $AGENT_ACCESS_TOKEN`), and reading `*.jwt` files, container secret mounts (`/run/secrets/`, `/var/run/secrets/`), or files named for a token (`access_token`, `token.json`, `oauth-token.txt`, `wag-assertion`) are secret reads (tier 3, and they start the session taint). A token kept under another name is not caught. Using a token in a request header (`curl -H "Authorization: Bearer $ACCESS_TOKEN" https://api…`) is still not counted as a read, on purpose: that is how tokens are meant to be used. Putting one in a request body or upload is.
 - **Secret shapes are a short list.** Rule (a) knows the credential files burgee already scores and a handful of published token formats. A secret in an unknown format, or one the agent reads without burgee seeing the step, is not counted.
 - **A tree search for an ordinary word is not a secret read.** `grep -r KEY .`, `rg -i token`, `git grep password`, regex spellings like `grep -r K.Y .`, and patterns that match every line (`grep -r . .`) are tier 3, because they print secret lines as surely as `cat .env`. A recursive search for a word that is not secret-shaped (`grep -r localhost .`) stays tier 1 and can still print one matching line from a `.env` file. Asking a person about every recursive search would teach people to click yes. If that line holds a known token shape, the output scan above still marks the session and the network closes.
 - **Known gaps, found 2026-12-10 and not yet fixed.**
@@ -858,6 +901,11 @@ burgee builds on other people's thinking. In date order:
 - **Approval bound to the exact effect.** Authrizd, "[Claude Code TOCTOU: Approval for One Target Cannot Follow the Agent to Another](https://authrizd.ai/resources/claude-code-toctou-approval-target-authority)" (2026-10-01): approval of one target or effect does not carry over to another. That's why burgee turns "allow for this session" into "allow once".
 - **An ACP middleware for fx.** [`@agenticcontrolplane/fx`](https://www.npmjs.com/package/@agenticcontrolplane/fx) (`acp-fx`) is a stdio proxy on the same `session/request_permission` seam, checking fx's calls against workspace policy. burgee uses the same seam; it differs by scoring locally with a published model and keeping a session budget.
 - **Tool drift detection.** The AI SDK's `fingerprintTools` and `detectToolDrift` ([vercel/ai#16902](https://github.com/vercel/ai/pull/16902), released in `ai@7.0.19`). burgee uses them to pin the remote scorer's tool.
+
+Kindred work, not dependencies:
+
+- **Per-agent identity for platform-hosted agents.** The [Workload Authorization Grant](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) draft (2026-11-02) by authors from Anthropic, OpenAI, Okta, Defakto Security, and Ping Identity: one platform-signed grant per agent, accepted by an authorization server that has never seen that agent. burgee's optional WAG mode uses it to say which agent is asking; WAG decides what an agent may get, once per token, and burgee still checks every call.
+- **Signed requests instead of bearer tokens.** [AAuth](https://www.aauth.dev/) by Dick Hardt gives every HTTP client its own cryptographic identity, with signed requests in place of API keys, and an exploratory per-call authorization proposal (R3). burgee does not implement it.
 
 The blast-radius model itself is John D. Fowler's ([johndfowler.com/scorer](https://johndfowler.com/scorer/)).
 
