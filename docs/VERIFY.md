@@ -1,0 +1,64 @@
+# Check that a burgee download is the real one
+
+burgee carries its author's name, so every release can be checked: that the file you downloaded is byte for byte the one the release built, and that it was built by this repository's release workflow from a specific commit. This page says how, and what each check does and does not prove.
+
+## What a release has
+
+From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.github/workflows/release.yml`](../.github/workflows/release.yml), which attaches these files to the GitHub Release for that tag:
+
+| File | What it is |
+| --- | --- |
+| `johndfowler-burgee-X.Y.Z.tgz` | The gate (`@johndfowler/burgee`), packed with `pnpm pack`. |
+| `johndfowler-burgee-core-X.Y.Z.tgz` | The scoring core (`@johndfowler/burgee-core`), packed the same way. |
+| `johndfowler-burgee-X.Y.Z.cdx.json`, `johndfowler-burgee-core-X.Y.Z.cdx.json` | A CycloneDX software bill of materials (SBOM) per package, from `pnpm sbom`: what each one depends on at run time. |
+| `SHA256SUMS` | The SHA-256 of each file above. |
+
+Each tarball and SBOM also has a build provenance attestation: a signed statement, in the [SLSA provenance](https://slsa.dev/spec/v1.0/provenance) format, that names the file's SHA-256, this repository, the workflow, and the commit it ran on. It is signed without any stored key ("keyless"): GitHub gives the release job a short-lived identity token, [Sigstore](https://www.sigstore.dev/) issues a certificate for that one job, and the signature is recorded in Sigstore's public transparency log. No signing key, token, or secret is kept in this repository, its Actions settings, or anywhere else.
+
+Releases made before then (0.4.0 and earlier) have none of these files. burgee is not published to npm yet.
+
+## Check a download
+
+You need the [GitHub CLI](https://cli.github.com) (`gh`, 2.49 or newer). Replace `X.Y.Z` with the version.
+
+```sh
+gh release download vX.Y.Z --repo johndfowler/burgee --dir burgee-vX.Y.Z
+cd burgee-vX.Y.Z
+
+# 1. The files match the checksums the release wrote.
+sha256sum -c SHA256SUMS                # macOS: shasum -a 256 -c SHA256SUMS
+
+# 2. Each file was built by this repository's release workflow, from that tag.
+for f in *.tgz *.cdx.json; do
+  gh attestation verify "$f" --repo johndfowler/burgee \
+    --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
+    --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
+done
+```
+
+Both must pass. `sha256sum -c` prints `OK` per file; `gh attestation verify` prints `✓ Verification succeeded!` and the commit the workflow ran on. If either fails, do not use the file, and please report it ([SECURITY.md](../SECURITY.md)).
+
+Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place, so anyone who could replace the files could replace that file too. Step 2 is the check that ties the bytes to this repository.
+
+## What this proves, and what it does not
+
+**It proves:**
+
+- The file you hold has the same SHA-256 as the file the release workflow built.
+- That workflow ran in `johndfowler/burgee`, from the file `.github/workflows/release.yml`, on GitHub-hosted runners, for the tag you named, at the commit `gh attestation verify` prints. You can read that exact commit on GitHub.
+- The signature was made while that job ran, and it is in a public transparency log, so it cannot be quietly backdated.
+
+**It does not prove:**
+
+- **That the code is safe, correct, or free of bugs.** Provenance says where a file came from, not what it does. burgee's limits are in the [README](../README.md#limits-and-threat-model) and the [threat model](threat-model.md).
+- **That the person you trust wrote every line.** It shows which commit was built. Who wrote that commit, and who reviewed it, is in the repository's history, not in the attestation.
+- **That nothing upstream was compromised.** A dependency, a GitHub Action, the runner, GitHub, or Sigstore could in principle be compromised. Every action in the workflow is pinned to a full commit SHA ([DEPENDENCIES.md](../DEPENDENCIES.md)), and the SBOM lists the dependencies, but neither one vouches for them.
+- **Anything about a file that has no attestation**, including anything built locally from a clone. Build from source when you want to read what you run.
+
+## npm, when burgee is published there
+
+burgee is not on npm yet. When it is, it will be published with `npm publish --provenance` from a GitHub Actions workflow (again with no stored token where npm's trusted publishing allows it), and `npm audit signatures` will check the provenance of an installed copy. This page will say so on the day it happens.
+
+## The commits themselves
+
+Commits and tags in this repository are not signed with a personal GPG or SSH key, on purpose: no long-lived signing key is kept anywhere, so there is none to steal. Changes land on `main` through pull requests, with CI and CodeQL run on each. The release attestation above is the signature that covers what you download.

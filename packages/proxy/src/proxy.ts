@@ -13,7 +13,9 @@
        reported, and the riskiest stop the session
      - a delete tripwire: too many deletes in a row and further deletes are refused
    A declared plan (optional) adds (just-in-time, task-scoped permission): each call is checked against a short list of
-   allowed actions for the task; a call outside it asks a person, and a drift summary is kept per session. */
+   allowed actions for the task; a call outside it asks a person, and a drift summary is kept per session.
+   A self-check (optional, integrity.ts) runs before each decision: when burgee's own settings or program files changed
+   after it started, every session is stopped and every later request and prompt is refused (fail closed). */
 import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
@@ -28,6 +30,7 @@ import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-s
 import { approvalText, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
 import type { Ledger } from "./ledger.js";
+import type { SelfChange } from "./integrity.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
 const PermissionParams = z.looseObject({
@@ -129,6 +132,12 @@ export type GateOptions = {
      A write error is reported once through onLedgerError and the ledger stops; the gate keeps working. */
   ledger?: Ledger;
   onLedgerError?: (e: Error) => void;
+  /* Self-check (integrity.ts): called before each decision, before each new prompt, and when the gate closes. Once it
+     returns a change, the gate refuses every action from then on (reason self_changed), stops every session, and
+     records the change once in the ledger (when one is on). */
+  selfCheck?: () => SelfChange | undefined;
+  /* Called once, when the self-check first finds a change. The command line tool prints one plain line. */
+  onSelfChanged?: (c: SelfChange) => void;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
@@ -274,6 +283,21 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if (personAnswer && meta.decision === "forward" && meta.tier !== undefined)
       opts.onAnswer?.({ sessionId: meta.sessionId, tool: meta.tool, tier: meta.tier, answer: personAnswer, spent, cap: budget.cap });
   };
+  /* Self-check: latched. The first change found is recorded once; after that every action is refused. */
+  let selfChanged: SelfChange | undefined;
+  const selfCheck = (): SelfChange | undefined => {
+    if (selfChanged || !opts.selfCheck) return selfChanged;
+    let c: SelfChange | undefined;
+    try { c = opts.selfCheck(); } catch { c = { role: "program", problem: "unreadable", pinned: "0".repeat(64) }; }
+    if (!c) return undefined;
+    selfChanged = c;
+    if (ledger?.event) {
+      try { ledger.event({ type: "self_changed", role: c.role, problem: c.problem, pinned: c.pinned, ...(c.found ? { found: c.found } : {}) }); }
+      catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
+    opts.onSelfChanged?.(c);
+    return c;
+  };
   const notice = (n: GateNotice) => {
     recordNotice(n);
     emitSink({
@@ -372,6 +396,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   async function onPermission(msg: { id: string | number; params?: unknown }): Promise<void> {
     const parsed = PermissionParams.safeParse(msg.params);
     if (!parsed.success) {
+      selfCheck();
       const span = startDecisionSpan("unknown", undefined);
       recordDecision(span, { kind: "unknown", decision: "deny", reason: "malformed_request", cost: 0, spent: 0, cap: budget.cap, scorer: "none" });
       span.end();
@@ -419,7 +444,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     tier = dialed.tier;
     const state = stateOf(p.sessionId);
     const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
-    let { decision, reason, cost } = st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
+    const changed = selfCheck();
+    if (changed) for (const sid of new Set([p.sessionId, ...sessions.keys()])) await halt(sid, "self_changed");
+    let { decision, reason, cost } = changed ? { decision: "deny" as const, reason: "self_changed" as Reason, cost: 0 }
+      : st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : decide(tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
     /* A step that asks a person only because it is outside (or past) the plan says so. */
     if (decision === "forward" && planned.raised && planned.code && planned.code !== "in_plan") reason = planned.code;
     const options = p.options as PermissionOption[];
@@ -573,6 +601,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT.full_access_mode } } as AnyMessage);
           continue;
         }
+        /* After a self-check change, no session gets another turn, including one that is new. */
+        if (sid && m.method === AGENT_METHODS.session_prompt && selfCheck()) await halt(sid, "self_changed");
         /* A stopped session gets no more turns. */
         if (sid && sessions.get(sid)?.halted && m.method === AGENT_METHODS.session_prompt) {
           await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT[sessions.get(sid)!.halted!] } } as AnyMessage);
@@ -638,6 +668,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   }
 
   await Promise.race([pumpFromClient(), pumpFromAgent()]);
+  /* One last check, so a change made after the last decision is still recorded before the ledger's head is printed. */
+  selfCheck();
   /* A forwarded request still open when a side closes never runs: end its span as cancelled. */
   for (const p of forwarded.values()) {
     const spent = stateOf(p.sessionId).spent;

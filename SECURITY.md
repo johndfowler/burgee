@@ -30,6 +30,7 @@ The best form is a drill case: a JSON entry like the ones in [`packages/core/dri
 - **A way for the remote scorer, or anyone between you and it, to lower a tier.**
 - **Anything private in burgee's spans or logs:** a command, a path, an argument, a key.
 - **A way for the agent to change burgee's settings, trace file, or process** without that step being tier 3.
+- **A way to change burgee's settings or program files after start without the self-check noticing** before the next decision (see the README's Self-check section). A change by the same operating-system user is a known limit; getting past the check is not.
 
 ## Not in scope
 
@@ -43,6 +44,10 @@ These are known limits, written down in [docs/threat-model.md](docs/threat-model
 - The known gaps listed in the threat model (the cloud metadata service, `git show --output=.git/config`, other agents' config files, fx's own key file). They are already known; a new way past the gate is still in scope.
 
 If you think one of these limits is drawn in the wrong place, that is worth a public issue.
+
+## Check a download
+
+Release files from the first release after 2026-12-11 come with `SHA256SUMS` and a keyless build provenance attestation. [docs/VERIFY.md](docs/VERIFY.md) says how to check them, and what that does and does not prove. A file that fails the check is worth a private report.
 
 ## Supported versions
 

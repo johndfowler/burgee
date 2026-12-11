@@ -1,0 +1,37 @@
+name: Bug report
+description: burgee did something it should not, or did not do something it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A way to get an action past the gate is a security bug: please use private reporting instead (SECURITY.md).
+        Remove anything private (keys, paths, hostnames) before you paste.
+  - type: input
+    id: version
+    attributes:
+      label: burgee version
+      description: "`burgee --version`, or the commit."
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and version
+      description: For example fx 0.0.20 with `fx acp --ask`.
+    validations:
+      required: true
+  - type: textarea
+    id: ran
+    attributes:
+      label: What you ran
+      description: The command or tool call, as the agent sent it.
+    validations:
+      required: true
+  - type: textarea
+    id: decided
+    attributes:
+      label: What burgee decided, and what you expected
+      description: The tier and signals (`pnpm drill -- --verbose` or `scoreToolCall` from `packages/core` show them).
+    validations:
+      required: true

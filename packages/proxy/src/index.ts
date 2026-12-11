@@ -1,6 +1,7 @@
 export * from "./core/index.js";
 export { runGate, type GateOptions, type GateEvent, type GateNotice, type ApprovalPrompt, type ApprovalOutcome, type GateAnswer } from "./proxy.js";
-export { openLedger, verifyLedger, formatVerify, canonicalJson, recordHash, loadOrCreateKey, LEDGER_ALGORITHMS, LEDGER_VERSION, GENESIS_PREV, type Ledger, type LedgerDecision, type LedgerOptions, type LedgerRecord, type VerifyResult } from "./ledger.js";
+export { openLedger, verifyLedger, formatVerify, canonicalJson, recordHash, loadOrCreateKey, LEDGER_ALGORITHMS, LEDGER_VERSION, GENESIS_PREV, type Ledger, type LedgerDecision, type LedgerOptions, type LedgerRecord, type LedgerSelfEvent, type VerifyResult } from "./ledger.js";
+export { pinSelf, programFilesIn, ownProgramFiles, formatSelfChange, type SelfCheck, type SelfChange, type PinnedFile, type PinRole } from "./integrity.js";
 export { formatDecision, lightBackground, attackLine, whyText, whatText, VERBS, DECISION_PREFIX, type DecisionNoteInput } from "./status.js";
 export { approvalText, createStatusLine, statusLineFor, formatStatus, noColor, quietFromEnv, BRAND, type StatusLine, type StatusCounts, type StatusLineOptions, type ApprovalTextInput, type PersonAnswerCode } from "./status.js";
 export { wagClient, readGrant, hashAgent, agentLabel, WAG_TYP, JWT_BEARER, WAG_ASSERTION_ENV, TELEMETRY_SALT_ENV, type WagClient, type WagSettings, type AgentIdentity } from "./wag.js";

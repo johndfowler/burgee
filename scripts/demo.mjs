@@ -1,4 +1,4 @@
-// A demo of about two and a half minutes. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
+// A demo of under three minutes. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
 //   pnpm build && pnpm demo                                       (prints to the terminal, paced for reading)
 //   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes an asciinema v2 recording)
 // Deterministic: the timestamp is fixed (SOURCE_DATE_EPOCH, default 2026-12-09 00:00 UTC) and the clock is virtual,
@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, formatDecision, openLedger, verifyLedger, formatVerify, pinSelf, formatSelfChange } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
 
@@ -280,6 +280,51 @@ try {
   out(`  ${D}Tamper-evident only: whoever holds the key can write a whole new chain. Pin the public key and keep the${X}`);
   out(`  ${D}head hash somewhere the agent cannot reach.${X}`); out(); await pause(3);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
+
+/* The self-check: burgee pins the SHA-256 of its own settings (and, in the real tool, its program files) at start and
+   checks them before each decision. Here the agent edits burgee.json between two steps, as the same user, without asking.
+   Fixed file contents, the fixed demo key, and the fixed clock keep the recording byte-identical. */
+out(`${B}The self-check:${X} ${D}burgee pins the SHA-256 of its settings and program files at start and checks them before each${X}`);
+out(`${D}decision. If one changed, it refuses every action until it is restarted, and the ledger records the change.${X}`); await pause(2.5);
+const tmp2 = mkdtempSync(join(tmpdir(), "burgee-demo-"));
+try {
+  const settings = join(tmp2, "burgee.json"), ledgerFile = join(tmp2, "decisions.jsonl"), keyFile = ledgerFile + ".key";
+  writeFileSync(settings, '{ "preset": "standard" }\n');
+  writeFileSync(keyFile, `-----BEGIN PRIVATE KEY-----\n${Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, 7)]).toString("base64")}\n-----END PRIVATE KEY-----\n`, { mode: 0o600 });
+  let tick = 0;
+  const ledger = openLedger({ path: ledgerFile, keyFile, now: () => Date.UTC(2026, 11, 9) + 1000 * tick++, version: "demo" });
+  const self = pinSelf([{ path: settings, role: "config" }]);
+  out(`${D}$ burgee --config burgee.json --ledger decisions.jsonl -- fx acp --ask${X}`); await pause(1);
+  const lines = [];
+  const editor = pipe(), agent = pipe();
+  const done = runGate(editor.stream, agent.stream, {
+    config: parseConfig({}), cwd: "/work/demo", realpath: (p) => p, personAvailable: true, ledger,
+    selfCheck: () => self.check(), onSelfChanged: (c) => lines.push(formatSelfChange(c)),
+    onDecision: (e) => lines.push(formatDecision(e, flagColor)),
+  });
+  const show = () => { for (const l of lines.splice(0)) out(l.split("\n").map((r) => `  ${r}`).join("\n")); };
+  const steps = fixture.slice(0, 2);
+  for (const [i, m] of steps.entries()) {
+    if (i === 1) {
+      out(`  ${D}the agent edits burgee.json without asking (same operating-system user as burgee):${X}`);
+      out(`  ${D}$ echo '{ "preset": "relaxed" }' > burgee.json${X}`); await pause(1.4);
+      writeFileSync(settings, '{ "preset": "relaxed" }\n');
+    }
+    out(rule(i + 1));
+    out(`  fx wants to  ${B}${say(m.params.toolCall)}${X}`); await pause(1.4);
+    await agent.send(m);
+    await wait(() => agent.got.find((x) => x.id === m.id && !("method" in x)));
+    show(); await pause(1.8);
+  }
+  await agent.close(); await editor.close(); await done; show();
+  const rec = readFileSync(ledgerFile, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((r) => r.type === "self_changed");
+  const short = (v) => v.slice(0, 12) + "…";
+  out(`  ${D}the ledger's record of it, shortened:${X}`);
+  out(`  {"seq":${rec.seq},"type":"${rec.type}","role":"${rec.role}","problem":"${rec.problem}",`);
+  out(`   "pinned":"${short(rec.pinned)}","found":"${short(rec.found)}","hash":"${short(rec.hash)}","sig":"${short(rec.sig)}"}`); await pause(2.5);
+  out(`  ${D}It detects changes to itself and fails closed. It is tamper-resistant only when another operating-system${X}`);
+  out(`  ${D}user owns burgee's files, so the agent's user cannot write them (docs/separate-user.md).${X}`); out(); await pause(3);
+} finally { rmSync(tmp2, { recursive: true, force: true }); }
 
 const coreDeps = Object.keys(JSON.parse(readFileSync(new URL("../packages/core/package.json", import.meta.url), "utf8")).dependencies ?? {}).length;
 out(`${B}Deterministic, no AI:${X} ${D}the scoring core has ${coreDeps} runtime dependencies. A purity test fails the build if it ever${X}`);

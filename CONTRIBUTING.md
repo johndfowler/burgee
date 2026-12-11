@@ -4,6 +4,12 @@ burgee is a permission gate for coding agents: before fx acts, it scores how muc
 
 This is a one-person project, and outside help is welcome. Everything below happens in public on GitHub, in English.
 
+## Before you open a pull request
+
+- For anything bigger than a small fix, open an issue first, so we can agree it is wanted before you spend time on it.
+- Fill in the pull request template. A pull request without a reason, without tests for new behavior, or that changes many unrelated things at once will be closed with a note. Mass-generated changes (formatting sweeps, typo bots, unrequested rewrites) are not accepted.
+- Every change is reviewed by the maintainer ([`.github/CODEOWNERS`](.github/CODEOWNERS)) and needs green checks before it lands.
+
 ## Get burgee
 
 burgee is not published to npm yet. Clone the repository and build it:
@@ -57,6 +63,7 @@ Versions follow [Semantic Versioning](https://semver.org) (`MAJOR.MINOR.PATCH`; 
 1. Bumps the version in every workspace `package.json`, both plugin manifests, and the version the gate reports, in one pull request named `Release X.Y.Z`.
 2. Turns `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) into `## X.Y.Z (date)`. The release notes are written by hand, not copied from `git log`, and name every publicly known vulnerability the release fixes, with its CVE or GHSA ID.
 3. Runs a static analysis scan of the release candidate (CodeQL on the pull request, plus a deepsec scan) and fixes confirmed medium or higher findings before tagging.
-4. Lands on `main` with CI green, is tagged `vX.Y.Z`, and gets a GitHub release whose notes come from the CHANGELOG.
+4. Lands on `main` with CI green and is tagged `vX.Y.Z`. The tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml): it checks the tag matches the package versions and is on `main`, builds and tests the two publishable packages, packs them, writes a CycloneDX SBOM per package and `SHA256SUMS`, signs a keyless build provenance attestation for them (GitHub OIDC and Sigstore; no stored key or secret), and attaches everything to a draft GitHub release. The maintainer writes the notes from the CHANGELOG and publishes it. How anyone checks the files: [docs/VERIFY.md](docs/VERIFY.md).
+5. No signing key, token, deploy key, or Actions secret is ever added to the repository or its settings.
 
 Only the latest commit on `main` receives fixes (see [SECURITY.md](SECURITY.md)).

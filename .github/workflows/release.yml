@@ -1,0 +1,89 @@
+# Release files with provenance, on a version tag (vX.Y.Z) only. Nothing here runs on a pull request or a push to main.
+#
+# Builds the two publishable packages, packs each one into a tarball (pnpm pack, which writes the real version of the
+# workspace dependency into the packed package.json), writes a CycloneDX SBOM per package (pnpm sbom) and a SHA256SUMS
+# file, signs a SLSA build provenance attestation for the tarballs and SBOMs, and attaches everything to the GitHub
+# Release for the tag (a draft is created when none exists, so a person writes the notes and publishes it).
+#
+# No stored secrets. The signature is keyless: GitHub's OIDC token for this one job gets a short-lived Sigstore
+# certificate (public-good instance, since the repository is public), and the attestation is stored on this repository.
+# The only token used is the job's own GITHUB_TOKEN, which expires with the job. Check a download with docs/VERIFY.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Nothing by default; the one job below adds only what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, attest, and attach release files
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Create the draft release and attach the files.
+      id-token: write # Keyless signing: a Sigstore certificate issued for this job's OIDC identity.
+      attestations: write # Store the provenance attestations on this repository.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No dependency cache in a release build: everything comes from the lockfile, fresh.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          for p in packages/core packages/proxy; do
+            have="$(node -p "require('./$p/package.json').version")"
+            if [ "$have" != "$version" ]; then echo "::error::$TAG does not match $p/package.json version $have"; exit 1; fi
+          done
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then echo "::error::$TAG is not on main"; exit 1; fi
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee build
+      - run: pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee test
+      - run: pnpm drill
+
+      - name: Pack, SBOM, and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination "$PWD/release"
+          pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee sbom --sbom-format cyclonedx --prod --split --out "$PWD/release/%s-%v.cdx.json"
+          cd release
+          sha256sum -- *.tgz *.cdx.json > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release/*.tgz
+            release/*.cdx.json
+
+      - name: Attach to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" release/*.tgz release/*.cdx.json release/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" release/*.tgz release/*.cdx.json release/SHA256SUMS --draft --verify-tag --title "$TAG" \
+              --notes "Release notes: see CHANGELOG.md. How to check these files: docs/VERIFY.md."
+          fi

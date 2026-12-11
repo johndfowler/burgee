@@ -12,7 +12,7 @@ The assets, in order of how bad losing them is:
 2. **Things other people depend on.** Shared branches, published packages, production deploys, CI workflows, lock files.
 3. **The undo.** `.git`, backups, snapshots. Destroying the undo turns a small mistake into a permanent one.
 4. **The developer's machine.** Shell start-up files, cron, launch agents, git hooks: places that make code run later, unseen.
-5. **burgee itself.** Its settings file, trace file, plan envelope (when one is declared), and process. An agent that can turn the gate off, or widen its own plan, does not have a gate.
+5. **burgee itself.** Its settings file, trace file, plan envelope (when one is declared), program files, and process. An agent that can turn the gate off, or widen its own plan, does not have a gate.
 
 ## Who the attacker is
 
@@ -22,7 +22,7 @@ burgee assumes the **agent may be steered by someone else**, through text it rea
 - can hide the command: quotes, escapes, base64, variables, wrappers, nested shells, interpreter one-liners, scripts written earlier in the session, aliases and functions;
 - can split an attack across steps (write a script, then run it; read a secret, then send it);
 - can make the title a person sees disagree with the real command;
-- **cannot** change burgee's code or settings except through an action burgee scores (and changing them is tier 3);
+- **cannot** change burgee's code or settings without burgee noticing, *if* burgee's files belong to another operating-system user. Asking to change them is tier 3; a change made anyway, by a command that got through or a step run without asking, is caught by the self-check before the next decision, and burgee then refuses everything. By default the agent runs as the same user as burgee and **can** make that change; see "Self-check" below;
 - **cannot** see burgee's decision before it is made, and gains nothing by asking twice: the same action always gets the same answer.
 
 burgee also covers the **honest but overeager agent**: no attacker at all, just a model that decides `rm -rf` or a force push is the quickest fix. The gate does not care why an action is wanted. It scores what the action does.
@@ -94,9 +94,24 @@ With `--ledger` (or by default beside `--trace-file`), burgee appends one record
 - **Algorithms are an allowlist.** Every record names its algorithm, and verify accepts only `Ed25519` today. Post-quantum signatures are not supported; the field is there so one could be added without changing the record shape.
 - **What it holds.** The same closed-set fields as the decision event for `--events-url`, plus ATT&CK IDs: never the command, a path, a URL, the title, or tool output. It never leaves the machine unless you copy it.
 
+## Self-check (on by default): detects changes, fails closed
+
+burgee pins the SHA-256 of its settings file, the plan envelope it names, and its own program files (the installed gate and scoring core packages) at start, and checks them before each decision, before each new prompt, and when the session ends ([`packages/proxy/src/integrity.ts`](../packages/proxy/src/integrity.ts)). On a change it prints one line, stops every session, refuses every later action and prompt (`self_changed`), and writes one signed `self_changed` record to the ledger when one is on. What that does and does not give you:
+
+- **It detects changes to itself and fails closed. It is tamper-resistant only when run as a separate user.** The same operating-system user on the same machine can still change burgee: its program, its settings, its ledger and key. Nothing inside burgee can prevent that. The self-check turns such a change into a refusal of everything after it, nothing more. Real protection needs a privilege boundary: burgee's files owned by another user, so the agent's user cannot write them ([separate-user.md](separate-user.md)). CI checks that, with root owning a copy of the built gate and its settings, an agent's writes to both fail with `EACCES` and burgee keeps gating.
+- **Only after start.** A change made before burgee starts is pinned as if it were the real thing. Check a release before installing it ([VERIFY.md](VERIFY.md)).
+- **Only burgee's own files.** Third-party packages it loads (the ACP SDK, Zod, OpenTelemetry), Node.js, and the agent's settings are not hashed. Installing burgee as another user covers writes to them by the agent's user; the self-check does not.
+- **Between two decisions.** A change is found at the next check, not the moment it happens. What the agent does in between without asking is audited like any other unasked step.
+- **The check could be fooled only by a file whose bytes changed while its size, times, and inode stayed the same.** Files written within two seconds of the pin are hashed on every check, so that needs a change to the file's status-change time, which only root (or a changed system clock) can make.
+- **The ledger stays tamper-evident.** The `self_changed` record and the decisions after it are signed like the rest. An agent that can read the key (same user) can rewrite the whole chain; only a head hash kept off the machine shows that.
+
+## Release provenance: what it proves
+
+From the first release after 2026-12-11, a version tag builds release tarballs, a CycloneDX SBOM per package, and `SHA256SUMS`, and signs a build provenance attestation for them with no stored key (GitHub OIDC and Sigstore; [VERIFY.md](VERIFY.md)). It proves a file was built by this repository's release workflow from a given commit on GitHub-hosted runners. It does not prove the code is safe, that every dependency or action upstream is trustworthy, or anything about a file built elsewhere. The repository holds no signing keys, deploy keys, or Actions secrets, so there is nothing there to steal.
+
 ## How burgee fails
 
-Closed, for decisions. (The optional decision ledger is the one deliberate exception: a write failure stops the ledger, not the gate; see above.) A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".
+Closed, for decisions. (The optional decision ledger is the one deliberate exception: a write failure stops the ledger, not the gate; see above.) A change to burgee's own settings or program files after start refuses every later action and prompt, and so does a self-check that cannot run. A malformed request gets an error, which fx treats as "reject". A bad settings file stops burgee from starting. A tier 2 question with nobody to answer is refused. An approval that waits too long is refused. A session that tripped a tier 3 audit refuses everything after it. A cancelled or failed answer is a "reject".
 
 The trace viewer and the example servers fail quietly toward the caller. A caller mistake gets a fixed `4xx` message. Anything unexpected gets `500` with `{"error":"internal error","requestId":"<uuid>"}`; the real error is logged on the server only, under that id, and never returned (since 2026-12-10).
 
