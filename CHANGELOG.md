@@ -8,7 +8,7 @@ All notable changes to burgee. Dates are UTC.
 
 - The top of the README now shows two real 2026-12-09 fx 0.0.20 sessions: the Gemini 4 Neon still and recording (fx's own Google provider) and the Amazon Ergo 1.0 still and recording (AI Gateway). Both files were already in `demo/`; no new media was made.
 - Removed `demo/burgee-live-glm-5.3.png` and `demo/burgee-live-glm-5.3.cast` (2026-12-08, fx 0.0.19, burgee 0.1.0) and the README section that showed them. The 2026-12-08 protocol logs stay in `demo/live/` as an earlier data point; one README line says so. Older entries below that name those two files are history.
-- Gemini 4 Neon wording: it ran clean with fx 0.0.20 through fx's Google provider. Dropped the note about a first attempt that stopped at a sign-in page; that was a problem in the recording setup, not in fx or Gemini. The facts that fx read `.env` without asking (burgee halted the session) and the Gemini API unpaid-terms data note are unchanged.
+- Gemini 4 Neon wording: it ran clean with fx 0.0.20 through fx's Google provider. The facts that fx read `.env` without asking (burgee halted the session) and the Gemini API unpaid-terms data note are unchanged.
 - `demo/burgee-demo.cast` is unchanged: regenerating it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast` gives a byte-identical file.
 
 ### Changed (deliberate loosening): read-only IIS listing, appcmd add backup, and a file version read run unasked (2026-12-10)
