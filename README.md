@@ -542,7 +542,7 @@ The server runs the same `@johndfowler/burgee-core` code, so in normal use the a
 
 ## Demo
 
-A two-minute recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It shows, in order:
+A two-minute recorded replay. It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It opens with the burgee flag in ASCII and a one-line tagline, then shows, in order:
 
 1. **Default settings** (`standard` preset, budget of 100 points): writing a note and `npm test` run as tier 1; `rm -rf build` and `git push --force origin main` ask you (tier 2); `curl … | sh` is refused (tier 3). Each step prints burgee's decision note, then the status line (`🚩 burgee · standard · N ran · N waiting · N blocked`). For a tier 2 step you see the approval note your editor shows (`🚩 burgee asks you: …`) above the status line while it counts `1 waiting`, then the line after you answer.
 2. **A tight budget of 12 points:** the force push is refused once the budget is spent.
@@ -556,6 +556,15 @@ A two-minute recorded replay. It runs a real fx 0.0.19 session's permission requ
 pnpm install && pnpm build
 pnpm demo
 ```
+
+**Presenter mode.** When stdin and stdout are both terminals, `pnpm demo` waits for Enter after the intro and before each section, and prints a short plain-English note above each section that a presenter can read aloud. Piped output, `CI`, and the recording never wait.
+
+| Flag | What it does |
+| --- | --- |
+| `--no-pause` (or `BURGEE_DEMO_NOPAUSE=1`, or `CI`) | Runs straight through without waiting for Enter. |
+| `--no-narrate` | Hides the presenter notes. |
+| `--fast` | Skips the timed pacing between steps. |
+| `--cast <file>` | Writes an asciinema v2 recording (never waits). |
 
 The recording is in [`demo/burgee-demo.cast`](demo/burgee-demo.cast). Play it with [asciinema](https://asciinema.org): `asciinema play demo/burgee-demo.cast`. Regenerate it with `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast`. The timestamp is fixed (2026-12-09 00:00 UTC, or `SOURCE_DATE_EPOCH`) and the clock is virtual, so the file is byte-identical on every run. Continuous integration runs the demo on every push.
 
