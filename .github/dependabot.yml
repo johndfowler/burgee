@@ -18,6 +18,13 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Type definitions follow the lowest supported Node.js (package.json engines: >=22), not the newest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # nitropack 2 runs on h3 1; h3 2 handlers break the built Nitro server. Revisit with Nitro 3.
+      - dependency-name: "h3"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: pip
     directory: /examples/fastapi

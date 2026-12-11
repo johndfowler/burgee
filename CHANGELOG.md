@@ -4,6 +4,16 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Changed: dependency updates (2026-12-11)
+
+One pull request in place of six Dependabot ones (#37 to #42), with `DEPENDENCIES.md` regenerated. No scoring code changed; drill, held-out, and demo output are unchanged.
+
+- **GitHub Actions** (#37): `actions/checkout` v4.4.0 → v7.0.1 and `actions/setup-node` v4.4.0 → v7.2.0, still pinned to full commit SHAs.
+- **Python example** (#38): `fastapi` 0.115.12 → 0.165.2, `pydantic` 2.11.4 → 2.14.4, `httpx` 0.28.1 → 0.29.0, `pytest` 8.3.5 → 9.2.0; `examples/fastapi/requirements.lock` recompiled with hashes.
+- **SvelteKit example** (#39): `typescript` 6.0.3 → 7.0.2, matching the rest of the workspace.
+- **Gate** (#42): `@opentelemetry/core` 2.12.1 → 3.1.2 (the trace file exporter's `ExportResultCode`); no code change.
+- **Not taken, and Dependabot now skips their major versions** (`.github/dependabot.yml`): `h3` 2 (#40), because nitropack 2 runs on h3 1 and the built Nitro server failed with h3 2 (`POST /api/score` could not read the body, `GET /` returned 500); revisit with Nitro 3. `@types/node` 26 (#41), because type definitions follow the lowest supported Node.js (`engines` `>=22`), so they stay on 22.
+
 ### Added: optional per-agent access tokens (Workload Authorization Grant), per-agent budget, and token read rules (2026-12-11)
 
 Kindred work: the [Workload Authorization Grant](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) (WAG), `draft-carleton-workload-authz-grant-02` (2026-11-02), an IETF individual draft (Informational, not a standard) by authors from Anthropic, OpenAI, Okta, Defakto Security, and Ping Identity. Everything below is opt-in except the token read rules; with no `wag` block and no `BURGEE_WAG_*` settings, approvals and events work exactly as before.
