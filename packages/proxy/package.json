@@ -35,6 +35,10 @@
     "./core": {
       "types": "./dist/core/index.d.ts",
       "import": "./dist/core/index.js"
+    },
+    "./dial": {
+      "types": "./dist/dial.d.ts",
+      "import": "./dist/dial.js"
     }
   },
   "files": [

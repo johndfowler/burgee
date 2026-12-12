@@ -2,24 +2,13 @@
 /* burgee CLI. Your editor launches burgee instead of the agent; burgee launches the agent.
      burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
      burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
-   stdout carries protocol messages only. burgee's one-line notes go to stderr. */
-import { spawn } from "node:child_process";
-import { Readable, Writable } from "node:stream";
+   stdout carries protocol messages only. burgee's one-line notes go to stderr.
+   --help and --version answer before anything else loads. The rest loads after them; the remote scorer (AI SDK) and
+   the trace file (OpenTelemetry SDK) load only when asked for, and all of it before the self-check pins the files. */
 import { parseArgs } from "node:util";
-import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
-import { formatVerify, loadOrCreateKey, openLedger, verifyLedger } from "./ledger.js";
-import { jktOf, loadIntentKeys, verifyIntentToken, type IntentResult } from "./intent-token.js";
-import { claimIntentToken, replayLockOf } from "./intent-replay.js";
-import { formatSelfChange, ownProgramFiles, pinSelf, type SelfCheck } from "./integrity.js";
-import { wagClient } from "./wag.js";
-import { errorClassOf, runGate } from "./proxy.js";
-import { formatDrift } from "./core/index.js";
-import { remoteScorer, PINNED_SCORE_ACTION } from "./remote.js";
-import { traceToFile } from "./trace-file.js";
+import type { IntentResult } from "./intent-token.js";
+import type { SelfCheck } from "./integrity.js";
 import { VERSION } from "./telemetry.js";
-import { agentEnv, httpEventSink, remoteApprovalHandler } from "./event-sink.js";
-import { colorOn, formatDecision, quietFromEnv, statusLineFor, terminalTheme } from "./status.js";
 
 const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
 
@@ -90,6 +79,7 @@ const { values } = parseArgs({
 });
 if (values.help) { process.stdout.write(HELP); process.exit(0); }
 if (values.version) { process.stdout.write(VERSION + "\n"); process.exit(0); }
+const { formatVerify, loadOrCreateKey, openLedger, verifyLedger } = await import("./ledger.js");
 if (values["verify-ledger"]) {
   const { readFileSync } = await import("node:fs");
   const file = values["verify-ledger"];
@@ -103,6 +93,19 @@ if (values["verify-ledger"]) {
   } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
 }
 if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
+
+const { spawn } = await import("node:child_process");
+const { Readable, Writable } = await import("node:stream");
+const { ndJsonStream } = await import("@agentclientprotocol/sdk");
+const { intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
+const { jktOf, loadIntentKeys, verifyIntentToken } = await import("./intent-token.js");
+const { claimIntentToken, replayLockOf } = await import("./intent-replay.js");
+const { formatSelfChange, ownProgramFiles, pinSelf } = await import("./integrity.js");
+const { wagClient } = await import("./wag.js");
+const { errorClassOf, runGate } = await import("./proxy.js");
+const { formatDrift } = await import("./core/index.js");
+const { agentEnv, httpEventSink, remoteApprovalHandler } = await import("./event-sink.js");
+const { colorOn, formatDecision, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
 
 const { existsSync } = await import("node:fs");
 const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
@@ -122,6 +125,8 @@ if (skip && !config.allowFullAccess) {
   process.exit(2);
 }
 const quiet = Boolean(values.quiet) || config.quiet || quietFromEnv(process.env);
+const remoteMod = config.scoring.mode === "remote" ? await import("./remote.js") : undefined;
+const traceMod = values["trace-file"] ? await import("./trace-file.js") : undefined;
 if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)
   process.stderr.write("burgee: note: fx without --ask runs in its default mode and may not ask burgee about every action. Use fx acp --ask.\n");
 const { resolve } = await import("node:path");
@@ -167,9 +172,9 @@ if (intentCfg) {
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
 const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
-const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
-const remote = config.scoring.mode === "remote"
-  ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
+const provider = traceMod && values["trace-file"] ? traceMod.traceToFile(values["trace-file"]) : undefined;
+const remote = remoteMod
+  ? remoteMod.remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? remoteMod.PINNED_SCORE_ACTION : config.scoring.pin,
       () => process.stderr.write("burgee: the scorer server's score_action definition changed since it was pinned; remote scoring is off, local scoring continues\n"))
   : undefined;
 const noColorFlag = Boolean(values["no-color"]);

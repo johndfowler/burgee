@@ -18,7 +18,7 @@
 // A technique with sub-techniques rolls up from them. Partial and not covered entries with forms are pressure points.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { runDrill } from "../packages/core/dist/index.js";
-import { applyScopes } from "../packages/proxy/dist/index.js";
+import { applyScopes } from "../packages/proxy/dist/dial.js";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const outDir = new URL("attack-enterprise/", dir);

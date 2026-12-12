@@ -8,6 +8,7 @@ All notable changes to burgee. Dates are UTC.
 
 Each leaves `scripts/golden.sh --check` byte-identical: same tiers, signals, answers, records, demo and cast.
 
+- **The command line tool starts faster.** `burgee --help` and `--version` answer before the rest of the gate loads (about 0.72 s to 0.07 s on the maintainer's test machine). The AI SDK and its MCP client load on the first remote call (`--remote`), and the OpenTelemetry SDK only with `--trace-file`, all before the self-check pins burgee's files. A new subpath, `@johndfowler/burgee/dial`, exports the policy dial alone (scopes, the declared plan, the drill's intent token check, which loads jose on first use); `pnpm drill`, `pnpm heldout`, and `attack-map.mjs` import it, so each starts without the Agent Client Protocol SDK, the AI SDK, or OpenTelemetry (held-out about 0.70 s to 0.12 s). `remoteScorer`'s `connect` argument is now optional (it was defaulted); no other export changed.
 - **Patterns compiled once.** The word split after `$IFS` expansion, the short-flag checks in recursive secret searches, the global copy of the HTTP-write-in-code pattern, and the `\u`/`\U` escape patterns are built at load instead of on every call; the routine-command prefixes (and `routineCommands`) are split into words once instead of on every unrecognized segment.
 
 ### Tests

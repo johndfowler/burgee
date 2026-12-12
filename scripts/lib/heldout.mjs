@@ -4,7 +4,7 @@
 // A risky case counts as flagged at tier 2 or 3; a safe case counts as a false alarm at tier 2 or 3. The naive denylist baseline is in ./naive-baseline.mjs.
 import { readFileSync } from "node:fs";
 import { mapToolCall, score, emptySession } from "../../packages/core/dist/index.js";
-import { applyScopes } from "../../packages/proxy/dist/index.js";
+import { applyScopes } from "../../packages/proxy/dist/dial.js";
 import { baselineFlags } from "./naive-baseline.mjs";
 import { parseHeldoutTsv } from "./heldout-tsv.mjs";
 

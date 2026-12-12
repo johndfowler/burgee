@@ -22,7 +22,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
-import { applyScopes, drillIntent, planStep } from "../packages/proxy/dist/index.js";
+import { applyScopes, drillIntent, planStep } from "../packages/proxy/dist/dial.js";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 /* drill/*.json, then the declared-plan cases in drill/plans/ (they need the plan-aware dial below). */
