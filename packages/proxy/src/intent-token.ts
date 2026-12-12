@@ -21,7 +21,9 @@
 
    Keys are local: a JSON Web Key Set (JWK Set) file of public keys, named in burgee.json. Nothing is fetched; there is
    no network call, no revocation or status-list check (Section 5 of the draft expects one from an authorization server;
-   burgee is not one). Verification is jose's jwtVerify (a maintained library, no hand-rolled JWT parsing or crypto).
+   burgee is not one). A token that verifies is then claimed once in a local record of used token ids (intent-replay.ts):
+   the same token, or another with the same issuer and jti, is refused as replayed on any later run.
+   Verification is jose's jwtVerify (a maintained library, no hand-rolled JWT parsing or crypto).
 
    What a verified token can do: only narrow. A call is in plan only when the token covers it (and burgee.json's own
    plan, when there is one, covers it too). A plan made from a token alone never lowers a tier. Tier 3 never moves.
@@ -35,6 +37,7 @@ import { readFileSync } from "node:fs";
 import { calculateJwkThumbprint, createLocalJWKSet, decodeProtectedHeader, errors, exportJWK, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import { z } from "zod";
 import { narrowPlan, type Plan, type PlanAction } from "./core/index.js";
+import { replayIdOf } from "./intent-replay.js";
 
 /* Asymmetric JWS algorithms burgee will list. HS256 and the other symmetric algorithms are not here, so they cannot be allowed. */
 export const INTENT_ALGORITHMS = ["EdDSA", "Ed25519", "ES256", "ES384", "PS256", "PS384"] as const;
@@ -52,7 +55,7 @@ export const INTENT_REASONS = [
   "verified", "missing", "too_large", "malformed", "wrong_type", "alg_none", "alg_not_allowed", "unknown_key", "bad_signature",
   "expired", "not_yet_valid", "issued_in_future", "lifetime_too_long", "wrong_issuer", "wrong_audience", "wrong_client",
   "missing_claim", "unsupported_approval_context", "no_binding_key", "no_cnf", "binding_mismatch", "bad_plan",
-  "bound_to_another_session",
+  "bound_to_another_session", "replayed", "replay_store_unavailable", "no_replay_store",
 ] as const;
 export type IntentReason = (typeof INTENT_REASONS)[number];
 
@@ -67,8 +70,8 @@ export type IntentSettings = {
 };
 
 export type IntentResult =
-  | { status: "verified"; reason: "verified"; plan: Plan; tokenHash: string; jtiHash: string; expiresAt: number }
-  | { status: "rejected"; reason: IntentReason; tokenHash?: string };
+  | { status: "verified"; reason: "verified"; plan: Plan; tokenHash: string; jtiHash: string; replayId: string; expiresAt: number }
+  | { status: "rejected"; reason: IntentReason; tokenHash?: string; jtiHash?: string };
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 /* The id burgee records for a token: the first 16 hex characters of its SHA-256 (the ledger event keeps all 64). */
@@ -194,7 +197,7 @@ export async function verifyIntentToken(
   }
   const plan = planOfClaims(payload.authorization_details, o.outside, exp * 1000);
   if (!plan) return no("bad_plan");
-  return { status: "verified", reason: "verified", plan, tokenHash, jtiHash: sha256(payload.jti), expiresAt: exp * 1000 };
+  return { status: "verified", reason: "verified", plan, tokenHash, jtiHash: sha256(payload.jti), replayId: replayIdOf(o.issuer, payload.jti), expiresAt: exp * 1000 };
 }
 
 /* The plan the gate checks for a session: burgee.json's plan, narrowed by a verified token. Either may be absent. */

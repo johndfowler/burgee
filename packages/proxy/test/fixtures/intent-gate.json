@@ -16,7 +16,8 @@
     "too-long": "lifetime_too_long",
     "widening": "verified",
     "step-up": "verified",
-    "not-claims": "malformed"
+    "not-claims": "malformed",
+    "same-jti": "verified"
   },
   "garbage": [
     "",

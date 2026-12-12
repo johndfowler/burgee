@@ -1,0 +1,78 @@
+{
+  "$comment": "Inputs for intent-replay.test.ts (the local record of used intent token ids). Nothing here is a real token or key.",
+  "now": "Fri 2026-12-11 12:10 PM EST (UTC-05:00)",
+  "afterExpiry": "Fri 2026-12-11 12:31 PM EST (UTC-05:00)",
+  "goodStore": {
+    "version": 1,
+    "used": [
+      {
+        "id": "0000000000000000000000000000000000000000000000000000000000000000",
+        "until": 1797010200
+      }
+    ]
+  },
+  "badStores": [
+    {
+      "why": "not JSON",
+      "text": "{ not a replay store"
+    },
+    {
+      "why": "an array",
+      "text": "[]"
+    },
+    {
+      "why": "null",
+      "text": "null"
+    },
+    {
+      "why": "unknown version",
+      "text": "{\"version\":2,\"used\":[]}"
+    },
+    {
+      "why": "no version",
+      "text": "{\"used\":[]}"
+    },
+    {
+      "why": "unknown field",
+      "text": "{\"version\":1,\"used\":[],\"extra\":true}"
+    },
+    {
+      "why": "used not an array",
+      "text": "{\"version\":1,\"used\":{}}"
+    },
+    {
+      "why": "id not hex",
+      "text": "{\"version\":1,\"used\":[{\"id\":\"drill-jti-1\",\"until\":1797010200}]}"
+    },
+    {
+      "why": "id too short",
+      "text": "{\"version\":1,\"used\":[{\"id\":\"abc\",\"until\":1797010200}]}"
+    },
+    {
+      "why": "raw token kept",
+      "text": "{\"version\":1,\"used\":[{\"id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"until\":1797010200,\"token\":\"eyJ\"}]}"
+    },
+    {
+      "why": "time not an integer",
+      "text": "{\"version\":1,\"used\":[{\"id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"until\":1.5}]}"
+    },
+    {
+      "why": "time negative",
+      "text": "{\"version\":1,\"used\":[{\"id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"until\":-1}]}"
+    },
+    {
+      "why": "empty file",
+      "text": ""
+    }
+  ],
+  "neverStored": [
+    "drill-jti-1",
+    "drill-user",
+    "drill-mandate-1",
+    "issuer.example",
+    "burgee-drill",
+    "Clean up the build folder",
+    "build"
+  ],
+  "racers": 8
+}

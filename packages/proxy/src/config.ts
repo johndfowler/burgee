@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { z } from "zod";
 import { DEFAULT_BUDGET, DEFAULT_MAX_DRIFT, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type HandBackConfig, type Plan, type PolicyConfig } from "./core/index.js";
 import { DEFAULT_INTENT_ALGORITHMS, INTENT_ALGORITHMS, type IntentSettings } from "./intent-token.js";
+import { replayStoreNextTo } from "./intent-replay.js";
 
 export const DEFAULT_REMOTE_URL = "https://mcp.johndfowler.com/mcp";
 
@@ -105,6 +106,10 @@ export const ConfigSchema = z.strictObject({
       /* Require cnf.jkt to name this burgee's ledger key (proof of possession; needs the ledger on). false accepts a
          token without cnf, which the draft forbids (a bearer token); use it only for a local trial. */
       requireCnf: z.boolean().default(true),
+      /* The local record of used token ids (hashes only), relative to burgee.json. A token is claimed there once; the
+         same token (or issuer and jti) on a later run is refused as replayed. Default: next to the decision ledger
+         (<ledger>.intent-used.json). With no ledger and no replayStore, every token is refused (no_replay_store). */
+      replayStore: z.string().min(1).max(500).optional(),
     }).optional(),
     /* Hand back to the person on drift: a call outside the plan (or past its expiry) pauses and goes to a person with a
        plain summary, planned versus actual; after maxDrift such calls the session is stopped. On by default when a plan
@@ -190,7 +195,8 @@ export function loadConfig(path?: string): GateConfig {
     cfg.plan = { ...rest, actions: env.actions, ...(env.expires_at ? { expiresAt: env.expires_at } : {}) };
   }
   /* Intent token files are named relative to the settings file; keep them absolute from here on. */
-  if (cfg.plan?.intentToken) cfg.plan.intentToken = { ...cfg.plan.intentToken, file: envelopeFileOf(path, cfg.plan.intentToken.file), keys: envelopeFileOf(path, cfg.plan.intentToken.keys) };
+  if (cfg.plan?.intentToken) cfg.plan.intentToken = { ...cfg.plan.intentToken, file: envelopeFileOf(path, cfg.plan.intentToken.file), keys: envelopeFileOf(path, cfg.plan.intentToken.keys),
+    ...(cfg.plan.intentToken.replayStore ? { replayStore: envelopeFileOf(path, cfg.plan.intentToken.replayStore) } : {}) };
   return cfg;
 }
 
@@ -211,6 +217,15 @@ export function intentTokenPaths(configPath: string | undefined): string[] {
   const raw = JSON.parse(readFileSync(configPath, "utf8")) as { plan?: { intentToken?: { file?: unknown; keys?: unknown } } } | null;
   const t = raw?.plan?.intentToken;
   return [t?.file, t?.keys].filter((p): p is string => typeof p === "string" && p.length > 0).map((p) => envelopeFileOf(configPath, p));
+}
+
+/* Where used intent token ids are recorded: plan.intentToken.replayStore when set (already absolute after loadConfig),
+   else next to the decision ledger, else undefined (every token is then refused as no_replay_store). Not pinned by the
+   self-check, since burgee writes it at start; guarded like burgee.json (with its lock file) so the agent cannot edit it. */
+export function replayStorePathOf(c: GateConfig, ledger: { path: string } | undefined): string | undefined {
+  const t = c.plan?.intentToken;
+  if (!t) return undefined;
+  return t.replayStore ?? (ledger ? replayStoreNextTo(ledger.path) : undefined);
 }
 
 /* Reads and checks a plan envelope file. A missing or malformed file is an error (fail closed). */
