@@ -4,11 +4,15 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+## 0.5.1 (2026-12-11)
+
+A release-pipeline fix only. No gate behavior changes: no scoring rule, tier, signal, default, or package dependency changed. From this release the container image's build provenance attestation is stored beside the image in the registry (ghcr.io) as well as in GitHub's attestation store.
+
 ### Fixed: the container image's attestation is pushed to the registry again (2026-12-11)
 
 - **What broke:** the 0.5.0 release run's container job failed at "Attest build provenance for the image" with "No credentials found for registry ghcr.io". The push step logged out of ghcr.io before the attest step, which needs that login to store the attestation beside the image (`push-to-registry: true`). The image itself was pushed, and its attestation was recorded in GitHub's attestation store; `gh attestation verify oci://ghcr.io/johndfowler/burgee:0.5.0 --owner johndfowler` verifies it. Only the copy in the registry is missing for 0.5.0.
 - **Fix** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): the push step logs in to the Docker config file the attest step reads, and a last step logs out (it runs even when an earlier step fails). No new action, permission, or secret. [`packages/proxy/test/workflow-shape.test.ts`](packages/proxy/test/workflow-shape.test.ts) now fails if the container job logs out before the attest step.
-- **Docs:** [`docs/VERIFY.md`](docs/VERIFY.md) and [`docs/RELEASING.md`](docs/RELEASING.md) say where 0.5.0's image attestation lives. No release or tag is cut for this.
+- **Docs:** [`docs/VERIFY.md`](docs/VERIFY.md) and [`docs/RELEASING.md`](docs/RELEASING.md) say where 0.5.0's image attestation lives.
 
 ## 0.5.0 (2026-12-11)
 
