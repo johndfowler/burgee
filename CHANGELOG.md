@@ -4,6 +4,12 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Added
+
+- **Two Cloud Security Alliance maps for the drill**, beside `--framework acsc-agentic`, with no new command and no new dependency: `pnpm drill -- --framework csa-maestro` lines the drill up with the threats in MAESTRO (Multi-Agent Environment, Security, Threat, Risk, and Outcome), CSA's agentic AI threat modeling framework (55 entries: 50 threats across the seven layers and 5 cross-layer threats; covered 3, partial 35, not covered 17), and `pnpm drill -- --framework csa-aicm` with the AI Controls Matrix (AICM) v1.1 (247 controls in 18 domains, by CSA's control IDs; covered 1, partial 35, not covered 211). Maps in [`packages/core/drill/frameworks/`](packages/core/drill/frameworks/); sources are CSA's own pages, cited in each map and in the README. Both are burgee's own mapping, written by burgee's author; CSA has not reviewed or endorsed them, and they are test records, not compliance claims. Gaps are written into the entries: no revocation or status-list check for intent tokens and a local-only replay record (L7-3, IAM-15, CEK-13), a budget that resets when burgee restarts (L7-12, L4-4, GRC-15), infrastructure tools asked about only because they are unrecognized (L4-1 to L4-5), and model-layer threats and data poisoning out of scope.
+- **Behavior:** the gate is unchanged. The map checker now accepts a guidance's own short code of two to four characters (`L7-3`, `AIS-01`, `I&S-06`) as well as `OV-5` and ATT&CK IDs. CI runs both new records. `pnpm drill`, `--framework acsc-agentic`, and `--framework attack-enterprise` print the same as before.
+- **Tests:** [`packages/core/test/csa-frameworks.test.ts`](packages/core/test/csa-frameworks.test.ts), expectations in the JSON fixture [`packages/core/test/fixtures/csa-frameworks.json`](packages/core/test/fixtures/csa-frameworks.json) (counts, ID shapes and order, named statuses and gaps, the notice, and words a record must never use); [`packages/proxy/test/drill-framework.test.ts`](packages/proxy/test/drill-framework.test.ts) runs both records with the network refused and checks they are byte-identical across runs.
+
 ### Docs
 
 - The container image is described as what it is: published on GHCR (`ghcr.io/johndfowler/burgee`) from 0.5.0 on. The README install channels, official sources, SECURITY.md, VERIFY.md, RELEASING.md, the threat model, and the roadmap said "from the next release", "the next tag", or "the first release after 2026-12-11". npm and Homebrew are still marked not published.

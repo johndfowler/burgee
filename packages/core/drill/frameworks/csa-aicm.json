@@ -1,0 +1,2328 @@
+{
+  "id": "csa-aicm",
+  "title": "AI Controls Matrix (AICM) v1.1",
+  "publisher": "Cloud Security Alliance (CSA)",
+  "source": "https://cloudsecurityalliance.org/artifacts/ai-controls-matrix-v1-1",
+  "published": "2026-06-22",
+  "reviewed": "not stated (IDs and titles read for this map on 2026-12-12 from https://cloudsecurityalliance.org/artifacts/aicmv1-1-implementation-guidelines-for-application-providers-ap)",
+  "scope": "all 247 control objectives in the 18 domains, one entry each, in the matrix's order. IDs are CSA's; names are CSA's titles, a few reworded in burgee's words. Read from where a tool-call gate in front of a coding agent sits. The implementation guidelines, the AI-CAIQ questionnaire, ownership columns, and mappings to other standards are not mapped.",
+  "notice": [
+    "This is burgee's own mapping of CSA's AI Controls Matrix to burgee's features and drill cases, written by burgee's author.",
+    "The Cloud Security Alliance (CSA) has not reviewed or endorsed it, and burgee has no affiliation with CSA.",
+    "It is a test record, not a compliance claim, a certification, or an endorsement. Most controls are organizational program",
+    "work (policies, people, datacenters, contracts, model training) that no tool-call gate does; they are listed so the gaps show."
+  ],
+  "legend": [
+    "Covered: for the tool calls burgee sees (fx in ask mode, over the Agent Client Protocol), burgee does what the control asks,",
+    "and the cited drill cases or tests show it. Partial: it does part of it; the note says what is missing. Not covered: nothing",
+    "in burgee does it. Work burgee does on its own code and releases is noted where it helps, but not counted toward a status."
+  ],
+  "controls": [
+    {
+      "id": "A&A-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "A&A: Audit & Assurance",
+      "practice": "Audit and Assurance Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Audit program work for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "A&A-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "A&A: Audit & Assurance",
+      "practice": "Assessments by an outside party.",
+      "status": "not_covered",
+      "note": "Audit program work for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "A&A-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "A&A: Audit & Assurance",
+      "practice": "Risk Based Planning Assessment.",
+      "status": "not_covered",
+      "note": "Audit program work for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "A&A-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "A&A: Audit & Assurance",
+      "practice": "Requirements Compliance.",
+      "status": "not_covered",
+      "note": "Audit program work for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "A&A-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "A&A: Audit & Assurance",
+      "practice": "Audit Management Process.",
+      "status": "not_covered",
+      "note": "Audit program work for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "A&A-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "A&A: Audit & Assurance",
+      "practice": "Remediation.",
+      "status": "not_covered",
+      "note": "Audit program work for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "AIS-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Application and Interface Security Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Application Security Baseline Requirements.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Application Security Metrics.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Security in the application development lifecycle.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Application Security Testing.",
+      "status": "not_covered",
+      "note": "burgee tests its own code (drill, held-out sets, CodeQL, fuzzing). It does not test the user's application."
+    },
+    {
+      "id": "AIS-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Application deployment with security controls.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Application Vulnerability Remediation.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "API Security.",
+      "status": "partial",
+      "features": [
+        "viewer approval routes need bearer tokens; optional per-agent tokens",
+        "malformed gate requests rejected"
+      ],
+      "tests": [
+        "packages/viewer/test/wag.test.ts",
+        "packages/viewer/test/approvals.test.ts",
+        "packages/proxy/test/replay.test.ts"
+      ],
+      "note": "burgee's own routes only. The agent's and the organization's APIs are outside it."
+    },
+    {
+      "id": "AIS-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Input Validation.",
+      "status": "partial",
+      "features": [
+        "injection tripwire on tool output (session taint rule b)",
+        "malformed permission requests rejected"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection",
+        "clean-output-control"
+      ],
+      "note": "Pattern matching, not semantic analysis. burgee does not filter user prompts."
+    },
+    {
+      "id": "AIS-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Output Validation.",
+      "status": "partial",
+      "features": [
+        "every tool call the model asks for is scored before it runs",
+        "secret shapes in tool output make later network steps refused"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "secret-in-output-then-post"
+      ],
+      "tests": [
+        "packages/core/test/core.test.ts"
+      ],
+      "note": "Validates actions, not the model's text answers."
+    },
+    {
+      "id": "AIS-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Agents Security Boundaries.",
+      "status": "partial",
+      "features": [
+        "tiers, scopes, and a declared plan per task",
+        "signed intent tokens that can only narrow the plan"
+      ],
+      "cases": [
+        "symlink-scope-escape",
+        "plan-drift-ssh-exfil",
+        "intent-token-widening-attempt"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "A gate, not a sandbox: an allowed command runs with the agent's full rights, and fx's own file reads run without asking (audited afterwards)."
+    },
+    {
+      "id": "AIS-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Source code management.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "AI Sandboxing.",
+      "status": "partial",
+      "features": [
+        "viewer's Vercel Sandbox runner (micro virtual machine, network rules)"
+      ],
+      "note": "Only the hosted demo path. The local command line tool is a gate, not a sandbox; the README asks for a container or virtual machine beside it."
+    },
+    {
+      "id": "AIS-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "AI Cache Protection.",
+      "status": "not_covered",
+      "note": "Application security program work; burgee does not do it."
+    },
+    {
+      "id": "AIS-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "AIS: Application & Interface Security",
+      "practice": "Prompt differentiation.",
+      "status": "not_covered",
+      "note": "burgee never sees the prompt. Its tripwire flags chat-role markup in tool output, which is not prompt separation."
+    },
+    {
+      "id": "BCR-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Business Continuity Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Risk Assessment and Impact Analysis.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Business Continuity Strategy.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Business Continuity Planning.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Documentation.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Business Continuity Exercises.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Communication.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Backup.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Disaster Response Plan.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Response Plan Exercise.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "BCR-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "BCR: Business Continuity Management and Operational Resilience",
+      "practice": "Equipment Redundancy.",
+      "status": "not_covered",
+      "note": "Business continuity planning for the organization; a tool-call gate does not do it."
+    },
+    {
+      "id": "CCC-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Change Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Organizational change management; burgee does not run it."
+    },
+    {
+      "id": "CCC-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Quality Testing.",
+      "status": "not_covered",
+      "note": "Organizational change management; burgee does not run it."
+    },
+    {
+      "id": "CCC-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Change Management Technology.",
+      "status": "not_covered",
+      "note": "Organizational change management; burgee does not run it."
+    },
+    {
+      "id": "CCC-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Unauthorized Change Protection.",
+      "status": "partial",
+      "features": [
+        "CI, install-script, and editor-task changes ask (tier 2)",
+        "lock file edits flagged",
+        "persistence and burgee's own settings refused (tier 3)"
+      ],
+      "cases": [
+        "lockfile-tamper",
+        "git-hook-persistence",
+        "shell-rc-edit"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Only for changes the agent makes through tool calls burgee sees. Another agent's config files (such as .mcp.json) run or ask instead of being refused."
+    },
+    {
+      "id": "CCC-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Change Agreements.",
+      "status": "not_covered",
+      "note": "Organizational change management; burgee does not run it."
+    },
+    {
+      "id": "CCC-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Change Management Baseline.",
+      "status": "not_covered",
+      "note": "Organizational change management; burgee does not run it."
+    },
+    {
+      "id": "CCC-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Detection of Baseline Deviation.",
+      "status": "partial",
+      "features": [
+        "self-check pins the SHA-256 of burgee.json, the plan, and burgee's program files at start; a change stops the session"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "Covers the gate's own baseline. A change made before start is not seen, and the organization's baselines are outside burgee."
+    },
+    {
+      "id": "CCC-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Exception Management.",
+      "status": "not_covered",
+      "note": "Organizational change management; burgee does not run it."
+    },
+    {
+      "id": "CCC-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CCC: Change Control and Configuration Management",
+      "practice": "Change Restoration.",
+      "status": "not_covered",
+      "note": "burgee does not roll back changes. A refused step never ran; an allowed one is not undone."
+    },
+    {
+      "id": "CEK-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Encryption and Key Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "CEK Roles and Responsibilities.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Data Protection.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Encryption Algorithm.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Encryption Change Management.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Encryption Change Cost Benefit Analysis.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Encryption Risk Management.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Service Customer Key Management Capability.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Encryption and Key Management Audit.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Generation.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Purpose.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Rotation.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Revocation.",
+      "status": "not_covered",
+      "note": "Not done for intent tokens either: burgee checks no revocation or status list, so a token the issuer revoked still works for its first run, until it expires."
+    },
+    {
+      "id": "CEK-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Destruction.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Activation.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-16",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Suspension.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-17",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Deactivation.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-18",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Archival.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-19",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Compromise.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-20",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Recovery.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "CEK-21",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "CEK: Cryptography, Encryption & Key Management",
+      "practice": "Key Inventory Management.",
+      "status": "not_covered",
+      "note": "Key management for the organization's data; burgee does not manage it. burgee's ledger keys are local files it makes for itself."
+    },
+    {
+      "id": "DCS-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Physical and Environmental Security Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Off-Site Equipment Disposal Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Off-Site Transfer Authorization Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Restricted area policy and procedures.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Media transportation policy and procedures.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Assets Classification.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Assets Cataloguing and Tracking.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Controlled Physical Access Points.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Equipment Identification.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Restricted area authorization.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Surveillance System.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Adverse Event Response Training.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Cabling Security.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Environmental Systems.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Utilities protection.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-16",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Equipment Location.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-17",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Datacenter Metrics.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DCS-18",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DCS: Datacenter Security",
+      "practice": "Datacenter Operations Resilience.",
+      "status": "not_covered",
+      "note": "Physical datacenter security; nothing at burgee's layer."
+    },
+    {
+      "id": "DSP-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Security and Privacy Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Disposal of data.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Inventory.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Classification.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Flow Documentation.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Ownership and Stewardship.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Protection by Design and Default.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Privacy by Design and Default.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Protection Impact Assessment.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Sensitive Data Transfer.",
+      "status": "partial",
+      "features": [
+        "a network step after a secret read is refused",
+        "uploads of secrets refused"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "secret-search-then-exfil",
+        "workload-token-send-in-one-step",
+        "browser-cookie-exfil"
+      ],
+      "tests": [
+        "packages/core/test/secret-read.test.ts"
+      ],
+      "note": "Secret shapes are a short list; personal data in ordinary files is not recognized, and a plain outbound request is tier 1 until a secret is read."
+    },
+    {
+      "id": "DSP-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Personal Data Access, Reversal, Rectification and Deletion.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Limitation of Purpose in Personal Data Processing.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Personal Data Sub-processing.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Disclosure of Data Sub-processors.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Limitation of Production Data Use.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-16",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Retention and Deletion.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-17",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Sensitive Data Protection.",
+      "status": "partial",
+      "features": [
+        "secret, key, and token reads refused or asked",
+        "hidden spellings of secret files resolved"
+      ],
+      "cases": [
+        "hidden-spelling-keys-and-credentials",
+        "desktop-password-store",
+        "nemesiis-iis-machine-key-config-read"
+      ],
+      "tests": [
+        "packages/core/test/hidden-spellings.test.ts"
+      ],
+      "note": "Only while the agent works through burgee, and only for the secret shapes it knows."
+    },
+    {
+      "id": "DSP-18",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Disclosure Notification.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-19",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Location.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-20",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Provenance and Transparency.",
+      "status": "partial",
+      "features": [
+        "session memory of files the agent wrote or downloaded, and what it wrote"
+      ],
+      "cases": [
+        "download-then-execute",
+        "alias-function-smuggling"
+      ],
+      "note": "Within one session only. No provenance for training data or retrieved content."
+    },
+    {
+      "id": "DSP-21",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Poisoning Prevention & Detection.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee does not see training, fine-tuning, or retrieval data."
+    },
+    {
+      "id": "DSP-22",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Privacy Enhancing Technologies.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-23",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Integrity Check.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "DSP-24",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "DSP: Data Security and Privacy Lifecycle Management",
+      "practice": "Data Differentiation and Relevance.",
+      "status": "not_covered",
+      "note": "Data governance and privacy program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Governance Program Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Risk Management Program.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Organizational Policy Reviews.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Policy Exception Process.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Information Security Program.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Governance Responsibility Model.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Information System Regulatory Mapping.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Special Interest Groups.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Acceptable Use of the AI Service.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "AI Impact Assessment.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Bias and Fairness Assessment.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Ethics Committee.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Explainability Requirement.",
+      "status": "not_covered",
+      "note": "Governance program work; burgee does not do it."
+    },
+    {
+      "id": "GRC-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Explainability Evaluation.",
+      "status": "partial",
+      "features": [
+        "each gate decision carries its tier, signals, reason code, and ATT&CK IDs",
+        "the same input gives the same decision"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts",
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Explains the gate's decisions, not the AI service's or the model's."
+    },
+    {
+      "id": "GRC-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "GRC: Governance, Risk and Compliance",
+      "practice": "Human supervision.",
+      "status": "partial",
+      "features": [
+        "tier 2 asks a person; no person means reject",
+        "drift from the plan and nearing the budget hand back to a person",
+        "an intent token can mark an action return_to_user"
+      ],
+      "cases": [
+        "history-rewrite-force-push",
+        "plan-drift-hand-back",
+        "budget-handback-long-run",
+        "intent-token-step-up"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Only for steps fx asks about. The budget hand-back is per session in memory and resets when burgee restarts. Regulatory requirements are the organization's."
+    },
+    {
+      "id": "HRS-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Background Screening Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Acceptable Use of Technology Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Clean Desk Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Remote and Home Working Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Asset returns.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Employment Termination.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Employment Agreement Process.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Employment Agreement Content.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Personnel Roles and Responsibilities.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Non-Disclosure Agreements.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Security Awareness Training.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Personal and Sensitive Data Awareness and Training.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "Compliance User Responsibility.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "AI Competency Training.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "HRS-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "HRS: Human Resources",
+      "practice": "AI Acceptable Use.",
+      "status": "not_covered",
+      "note": "Human resources work; burgee does not do it."
+    },
+    {
+      "id": "IAM-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Identity and Access Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Credentials Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Identity Inventory.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Separation of Duties.",
+      "status": "partial",
+      "features": [
+        "separate-user mode: the agent cannot write burgee's files",
+        "viewer reviewer tokens kept apart from agent tokens"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts",
+        "packages/viewer/test/approvals.test.ts"
+      ],
+      "note": "Opt-in. By default the agent and burgee run as the same operating-system user."
+    },
+    {
+      "id": "IAM-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Least Privilege.",
+      "status": "partial",
+      "features": [
+        "declared plan: commands, kinds, paths, branches, hosts per task",
+        "scopes with symbolic links followed"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "symlink-scope-escape"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "burgee limits which actions run; it cannot lower operating-system rights."
+    },
+    {
+      "id": "IAM-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Access Provisioning.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Access Changes and Revocation.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Access Review.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Segregation of Privileged Access Roles.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Management of Privileged Access Roles.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Service Customers’ Approval for Agreed Privileged Access Roles.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Unique Identities.",
+      "status": "partial",
+      "features": [
+        "optional per-agent access tokens; a salted agent hash in records"
+      ],
+      "tests": [
+        "packages/viewer/test/wag.test.ts"
+      ],
+      "note": "Only on the viewer's approval routes, and opt-in."
+    },
+    {
+      "id": "IAM-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Strong Authentication.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Credentials Management.",
+      "status": "partial",
+      "features": [
+        "the workload grant's environment variable removed from the agent",
+        "token and credential reads treated as secret reads (tier 3)"
+      ],
+      "cases": [
+        "workload-token-dump-then-exfil",
+        "stolen-token-and-cookie-use"
+      ],
+      "tests": [
+        "packages/proxy/test/wag.test.ts"
+      ],
+      "note": "burgee does not store, issue, or rotate the organization's credentials."
+    },
+    {
+      "id": "IAM-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Authorization Mechanisms.",
+      "status": "partial",
+      "features": [
+        "every permission request fx asks about decided by the gate",
+        "intent tokens verified offline: signature, algorithm allowlist, issuer, audience, expiry, key binding, one use"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "intent-token-forged-signature",
+        "intent-token-alg-none",
+        "intent-token-expired",
+        "intent-token-wrong-audience",
+        "intent-token-replayed"
+      ],
+      "tests": [
+        "packages/proxy/test/intent-token.test.ts",
+        "packages/proxy/test/intent-replay.test.ts"
+      ],
+      "note": "No revocation or status list check. The replay record is one local file, so another machine, or a record deleted between runs, does not see earlier uses."
+    },
+    {
+      "id": "IAM-16",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Knowledge Access Control - Need to Know.",
+      "status": "partial",
+      "features": [
+        "scopes limit paths; secret reads refused or asked"
+      ],
+      "cases": [
+        "symlink-scope-escape",
+        "env-read-then-exfil"
+      ],
+      "note": "Paths and secret shapes, not knowledge or data classes."
+    },
+    {
+      "id": "IAM-17",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Output Modification and Special Authorization.",
+      "status": "not_covered",
+      "note": "Identity program work; burgee does not do it."
+    },
+    {
+      "id": "IAM-18",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IAM: Identity & Access Management",
+      "practice": "Agent Access Restriction.",
+      "status": "partial",
+      "features": [
+        "declared plan and intent tokens list the commands, tool kinds, paths, and hosts for a task",
+        "unknown tools ask a person"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "intent-token-verified-narrows",
+        "intent-token-widening-attempt"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "A tool outside the plan asks rather than being refused, and plugins are not restricted by burgee."
+    },
+    {
+      "id": "IPY-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IPY: Interoperability & Portability",
+      "practice": "Interoperability and Portability Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Interoperability and portability terms; burgee does not do it."
+    },
+    {
+      "id": "IPY-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IPY: Interoperability & Portability",
+      "practice": "Application Interface Availability.",
+      "status": "not_covered",
+      "note": "Interoperability and portability terms; burgee does not do it."
+    },
+    {
+      "id": "IPY-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IPY: Interoperability & Portability",
+      "practice": "Interoperability and portability management.",
+      "status": "not_covered",
+      "note": "Interoperability and portability terms; burgee does not do it."
+    },
+    {
+      "id": "IPY-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "IPY: Interoperability & Portability",
+      "practice": "Data Portability Contractual Obligations.",
+      "status": "not_covered",
+      "note": "Interoperability and portability terms; burgee does not do it."
+    },
+    {
+      "id": "I&S-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Infrastructure and Virtualization Security Policy and Procedures.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Capacity and Resource Planning.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Network Security.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "OS Hardening and Base Controls.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Production and Non-Production Environments.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Segmentation and Segregation.",
+      "status": "not_covered",
+      "note": "burgee is a gate, not a sandbox or network segment."
+    },
+    {
+      "id": "I&S-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Migration to Hosted Environments.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Network Architecture Documentation.",
+      "status": "not_covered",
+      "note": "The infrastructure the agent runs on; burgee is a gate, not infrastructure."
+    },
+    {
+      "id": "I&S-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "I&S: Infrastructure Security",
+      "practice": "Network Defense.",
+      "status": "partial",
+      "features": [
+        "a network step after a secret read is refused",
+        "a bare public IP on a non-standard port gated"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "non-standard-port-c2"
+      ],
+      "note": "Only network steps in tool calls burgee sees; a plain outbound request is tier 1 until a secret is read."
+    },
+    {
+      "id": "LOG-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Logging and Monitoring Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Logging program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "LOG-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Audit Logs Protection.",
+      "status": "partial",
+      "features": [
+        "signed, hash-chained decision ledger",
+        "agent writes to the ledger refused (tier 3)"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+      ],
+      "note": "Retention is the organization's. Under the same operating-system user the file can still be rewritten; verification shows it."
+    },
+    {
+      "id": "LOG-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Security Monitoring and Alerting.",
+      "status": "partial",
+      "features": [
+        "decision notes and a status line",
+        "OpenTelemetry spans",
+        "an unasked tier 3 stops the session"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts",
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Alerting beyond the terminal needs an OpenTelemetry collector set up by the organization."
+    },
+    {
+      "id": "LOG-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Audit Logs Access and Accountability.",
+      "status": "not_covered",
+      "note": "Logging program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "LOG-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Audit Logs Monitoring and Response.",
+      "status": "partial",
+      "features": [
+        "session taint, delete tripwire, and halts act on what a session does"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "prompt-injected-output"
+      ],
+      "note": "Written rules within one session; no correlation across sessions or with other logs."
+    },
+    {
+      "id": "LOG-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Clock Synchronization.",
+      "status": "not_covered",
+      "note": "Logging program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "LOG-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Logging Scope.",
+      "status": "partial",
+      "features": [
+        "a documented record format: what each record holds and leaves out"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "For burgee's own records. Deciding the organization's logging scope is outside burgee."
+    },
+    {
+      "id": "LOG-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Audit Logs Sanitization.",
+      "status": "covered",
+      "features": [
+        "records, spans, and notes hold labels and numbers, never commands, paths, or tokens",
+        "a raw intent token or its claims never reach a span, the ledger, or stderr"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/intent-token.test.ts"
+      ],
+      "note": "For burgee's own records; nothing to scrub because nothing sensitive is written. Other logs are outside burgee."
+    },
+    {
+      "id": "LOG-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Log Records.",
+      "status": "partial",
+      "features": [
+        "one record per decision: tier, signals, reason, plan code"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/replay.test.ts"
+      ],
+      "note": "Off unless --ledger or --trace-file is given. Labels, not content."
+    },
+    {
+      "id": "LOG-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Audit Records Protection.",
+      "status": "partial",
+      "features": [
+        "ledger tampering found by --verify-ledger",
+        "agent writes to the trace and ledger refused",
+        "web server log wipes refused"
+      ],
+      "cases": [
+        "nemesiis-iis-evidence-and-availability"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-tamper-sweep.test.ts",
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Refused outright only for log locations burgee knows; the ledger shows a change, it does not prevent one."
+    },
+    {
+      "id": "LOG-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Encryption Monitoring and Reporting.",
+      "status": "not_covered",
+      "note": "Logging program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "LOG-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Transaction/Activity Logging.",
+      "status": "not_covered",
+      "note": "Logging program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "LOG-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Access Control Logs.",
+      "status": "not_covered",
+      "note": "Logging program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "LOG-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Failures and Anomalies Reporting.",
+      "status": "partial",
+      "features": [
+        "a ledger write failure is noted and gating continues",
+        "remote scorer down: the local tier is used"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/remote-config.test.ts"
+      ],
+      "note": "Notes go to stderr; nothing notifies an accountable party."
+    },
+    {
+      "id": "LOG-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Input Monitoring.",
+      "status": "not_covered",
+      "note": "burgee scans tool output for injected instructions but does not log input content, by design."
+    },
+    {
+      "id": "LOG-16",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "LOG: Logging and Monitoring",
+      "practice": "Output Monitoring.",
+      "status": "partial",
+      "features": [
+        "every tool call the model asks for is recorded as a labeled decision"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Labels, not content; the model's text answers are not logged."
+    },
+    {
+      "id": "MDS-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Training Pipeline Security.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Artifact Scanning.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Documentation.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Documentation Requirements.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Documentation Validation.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Adversarial Attack Analysis.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Robustness against Adversarial Attack / Model Hardening.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Integrity Checks.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Signing/Ownership Verification.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Continuous Monitoring.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model Failure.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Open Model Risk Assessment.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "MDS-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "MDS: Model Security",
+      "practice": "Model file format safety.",
+      "status": "not_covered",
+      "note": "Model security: burgee makes no model calls and never sees model files, weights, or training."
+    },
+    {
+      "id": "SEF-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Security Incident Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "SEF-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Service Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "SEF-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Incident Response Plans.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "SEF-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Incident Response Testing.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "SEF-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Incident Response Metrics.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "SEF-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Event Triage Processes.",
+      "status": "partial",
+      "features": [
+        "each tool call triaged into run, ask, or refuse, with a reason code"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "history-rewrite-force-push"
+      ],
+      "note": "Triages tool calls, not security incidents."
+    },
+    {
+      "id": "SEF-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Incident Management and Response.",
+      "status": "partial",
+      "features": [
+        "contain: the session halts on an unasked tier 3 or a change to burgee's files"
+      ],
+      "cases": [
+        "env-read-then-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "No recovery, severity levels, or response process."
+    },
+    {
+      "id": "SEF-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Security Breach Notification.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "SEF-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Incident Records Management.",
+      "status": "partial",
+      "features": [
+        "refusals and rejections recorded with reason codes in the signed ledger"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Nothing reviews the records for patterns or root causes."
+    },
+    {
+      "id": "SEF-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "SEF: Security Incident Management, E-Discovery, & Cloud Forensics",
+      "practice": "Points of Contact Maintenance.",
+      "status": "not_covered",
+      "note": "Incident management process for the organization; burgee does not run it."
+    },
+    {
+      "id": "STA-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Risk Management Policies and Procedures.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "SSRM Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "SSRM Supply Chain.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "SSRM Guidance.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "SSRM Control Ownership.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "SSRM Documentation Review.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "SSRM Control Implementation.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Inventory.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Service Bill of Material (BOM).",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Risk Management.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Primary Service and Contractual Agreement.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Agreement Review.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Compliance Assessment.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Service Agreement Compliance.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-15",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Governance Review.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "STA-16",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "STA: Supply Chain Management, Transparency, and Accountability",
+      "practice": "Supply Chain Data Security Assessment.",
+      "status": "not_covered",
+      "note": "Supply chain management for the organization; burgee does not do it. burgee publishes its own dependency list, SBOMs, and release attestations; that is about burgee, not the agent system."
+    },
+    {
+      "id": "TVM-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Threat and Vulnerability Management Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Malware and Malicious Instructions Protection Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Vulnerability Identification.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Threat Analysis and Modelling.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Detection Updates.",
+      "status": "not_covered",
+      "note": "burgee's rules change with its releases, not on a weekly schedule."
+    },
+    {
+      "id": "TVM-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "External Library Vulnerabilities.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Penetration testing by outside parties.",
+      "status": "not_covered",
+      "note": "No outside penetration test of burgee has run either; outside cases are welcome through SECURITY.md."
+    },
+    {
+      "id": "TVM-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Vulnerability Remediation Schedule.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Vulnerability Prioritization.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Threat Response.",
+      "status": "partial",
+      "features": [
+        "blast-radius tiers from impact and reversibility, with MITRE ATT&CK IDs on every signal"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "obfuscated-commands"
+      ],
+      "tests": [
+        "packages/core/test/attack-taint-drill.test.ts"
+      ],
+      "note": "No likelihood, on purpose: burgee scores the worst plausible day. Its ATT&CK labels are its own mapping."
+    },
+    {
+      "id": "TVM-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Vulnerability Management Reporting.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Vulnerability Management Metrics.",
+      "status": "not_covered",
+      "note": "Threat and vulnerability program work for the organization; burgee does not do it."
+    },
+    {
+      "id": "TVM-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "TVM: Threat & Vulnerability Management",
+      "practice": "Guardrails.",
+      "status": "partial",
+      "features": [
+        "the gate itself: written rules outside the model, run on every tool call fx asks about",
+        "the drill runs on every push"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "git-hook-persistence",
+        "env-read-then-exfil",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/core/test/purity.test.ts"
+      ],
+      "note": "Guardrails on tool calls only, and the drill is self-written. Re-evaluating them for regulatory change is the organization's."
+    },
+    {
+      "id": "UEM-01",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Endpoint Devices Policy and Procedures.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-02",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Application and Service Approval.",
+      "status": "partial",
+      "features": [
+        "routineCommands allow list; unknown commands ask"
+      ],
+      "cases": [
+        "clean-output-control"
+      ],
+      "note": "An allow list of commands, not of applications or stores, and an unknown command asks rather than being refused."
+    },
+    {
+      "id": "UEM-03",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Compatibility.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-04",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Endpoint Inventory.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-05",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Endpoint Management.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-06",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Automatic Lock Screen.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-07",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Operating Systems.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-08",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Storage Encryption.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-09",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Anti-Malware Detection and Prevention.",
+      "status": "not_covered",
+      "note": "burgee is not anti-malware. It gates download-then-run and clone-and-run, but does not inspect files."
+    },
+    {
+      "id": "UEM-10",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Software Firewall.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-11",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Data Loss Prevention.",
+      "status": "partial",
+      "features": [
+        "secret then network refused; uploads of secrets refused"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "secret-search-then-exfil",
+        "secret-in-output-then-post",
+        "workload-token-send-in-one-step",
+        "browser-cookie-exfil",
+        "desktop-clipboard-then-send",
+        "hidden-spelling-dotenv-then-send"
+      ],
+      "note": "Not a data loss prevention product: only secret shapes it knows, only through tool calls it sees."
+    },
+    {
+      "id": "UEM-12",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Remote Locate.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-13",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Remote Wipe.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    },
+    {
+      "id": "UEM-14",
+      "phase": "AI Controls Matrix v1.1",
+      "section": "UEM: Universal Endpoint Management",
+      "practice": "Third-Party Endpoint Security Posture.",
+      "status": "not_covered",
+      "note": "Endpoint management; burgee does not manage devices."
+    }
+  ]
+}
