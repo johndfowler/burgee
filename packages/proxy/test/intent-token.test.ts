@@ -214,7 +214,9 @@ describe("the gate with a signed intent token and hand back", () => {
     expect(spans).toContain(`"burgee.intent.id":"${intent.tokenHash.slice(0, 16)}"`);
     expect(spans).toContain(`"burgee.hand_back":"return_to_user"`);
     for (const t of Object.values(TOKENS.tokens) as string[]) for (const part of t.split(".").filter((p) => p.length > 8)) { expect(text).not.toContain(part); expect(spans).not.toContain(part); }
-    for (const w of FX.neverRecorded as string[]) { expect(text, w).not.toContain(w); expect(spans, w).not.toContain(w); }
+    /* Field values only: keys, hashes, and signatures are random base64 and hex, which can hold any short word by chance. */
+    const fields = JSON.stringify(recs.map(({ key: _k, pqKey: _p, sig: _s, pqSig: _q, hash: _h, prev: _v, tokenHash: _t, jtiHash: _j, ...rest }) => rest));
+    for (const w of FX.neverRecorded as string[]) { expect(fields, w).not.toContain(w); expect(spans, w).not.toContain(w); }
   });
 
   it("a refused token is ignored (fail closed to burgee.json's plan) and its reason recorded", async () => {

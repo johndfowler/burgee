@@ -5,9 +5,9 @@
   "keys": {
     "keys": [
       {
+        "kty": "OKP",
         "crv": "Ed25519",
         "x": "0OHfiW3lesCTFaxBoGSv_FcxX0oAskdXFVWOBTu0rUA",
-        "kty": "OKP",
         "kid": "drill-issuer-1",
         "alg": "EdDSA",
         "use": "sig"

@@ -17,7 +17,9 @@ const issuerKey = ed25519("intent issuer");
 const forgerKey = ed25519("forger");
 const gateKey = ed25519("gate ledger key");
 const KID = "drill-issuer-1";
-const issuerJwk = { ...(await exportJWK(createPublicKey(issuerKey))), kid: KID, alg: "EdDSA", use: "sig" };
+/* Fixed member order, so the file is the same bytes whichever Node.js version exports the key. */
+const pub = await exportJWK(createPublicKey(issuerKey));
+const issuerJwk = { kty: pub.kty, crv: pub.crv, x: pub.x, kid: KID, alg: "EdDSA", use: "sig" };
 const gateJkt = await calculateJwkThumbprint(await exportJWK(createPublicKey(gateKey)), "sha256");
 
 const ISSUER = "https://issuer.example";
