@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, verifyIntentToken, DEFAULT_INTENT_ALGORITHMS, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, drillIntent, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
 
@@ -184,13 +184,13 @@ const drillDial = (tier, facts, signals, c) => {
   const p = planStep(scoped, facts, signals, { plan: c.plan, preset: c.preset, now: c.now, cwd: c.cwd, realpath: c.realpath, tainted: c.tainted });
   return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
 };
-/* The signed intent token cases, verified offline the same way pnpm drill does (fixture key, each case's clock). */
+/* The signed intent token cases, verified offline and claimed in a fresh replay record the same way pnpm drill does
+   (drillIntent: fixture key, each case's clock, a temporary folder removed right after). */
 const tokenFixture = JSON.parse(readFileSync(new URL("fixtures/intent-tokens.json", dir), "utf8"));
 const drillIntents = new Map();
-for (const c of cases) if (c.config?.intentToken) drillIntents.set(c.id, await verifyIntentToken(tokenFixture.tokens[c.config.intentToken.token], {
-  issuer: tokenFixture.issuer, audience: tokenFixture.audience, keys: tokenFixture.keys, algorithms: c.config.intentToken.algorithms ?? DEFAULT_INTENT_ALGORITHMS,
-  maxLifetimeSeconds: 3600, clockToleranceSeconds: 0, requireCnf: c.config.intentToken.requireCnf ?? true, bindingJkt: tokenFixture.gateJkt, now: Date.parse(c.config.now), outside: c.config.plan?.outside,
-}));
+const replayScratch = mkdtempSync(join(tmpdir(), "burgee-demo-replay-"));
+try { for (const c of cases) if (c.config?.intentToken) drillIntents.set(c.id, await drillIntent(c.config, tokenFixture, replayScratch)); }
+finally { rmSync(replayScratch, { recursive: true, force: true }); }
 out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial.${X}`);
 out(`${D}It measures regressions, not detection. Each chain names the MITRE ATT&CK techniques it walks through, in order.${X}`);
 out(`${D}$ pnpm drill${X}`); await pause(1.5);

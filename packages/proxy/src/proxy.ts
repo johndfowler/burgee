@@ -295,7 +295,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const tokenHash = intent.tokenHash;
     recordIntent({ status, reason, ...(tokenHash ? { id: intentIdOf(tokenHash) } : {}) });
     if (ledger?.event) {
-      try { ledger.event({ type: "intent_token", status, reason, session: sanitizeSessionId(id), ...(tokenHash ? { tokenHash } : {}), ...(status === "verified" && intent.status === "verified" ? { jtiHash: intent.jtiHash } : {}) }); }
+      try { ledger.event({ type: "intent_token", status, reason, session: sanitizeSessionId(id), ...(tokenHash ? { tokenHash } : {}), ...(intent.jtiHash ? { jtiHash: intent.jtiHash } : {}) }); }
       catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
     }
     opts.onIntent?.({ sessionId: id, status, reason, ...(tokenHash ? { id: intentIdOf(tokenHash) } : {}) });

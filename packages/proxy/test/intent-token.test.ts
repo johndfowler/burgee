@@ -11,6 +11,7 @@ import { runGate } from "../src/proxy.js";
 import { planMatchers } from "../src/plan.js";
 import { handBackOf, intentSettingsOf, intentTokenPaths, loadConfig, parseConfig, planOf } from "../src/config.js";
 import { DEFAULT_INTENT_ALGORITHMS, INTENT_REASONS, combinePlans, loadIntentKeys, verifyIntentToken, type IntentResult } from "../src/intent-token.js";
+import { claimIntentToken } from "../src/intent-replay.js";
 import { openLedger, verifyLedger } from "../src/ledger.js";
 import { formatHandBack, handBack, matchPlan, applyPlan, type Plan } from "../src/core/index.js";
 
@@ -229,6 +230,27 @@ describe("the gate with a signed intent token and hand back", () => {
     expect(g.intents).toEqual([{ sessionId: "S", status: "rejected", reason: "bad_signature", id: intent.tokenHash!.slice(0, 16) }]);
     const span = exporter.getFinishedSpans().find((s) => s.name === "burgee intent_token")!;
     expect(span.attributes).toMatchObject({ "burgee.intent.status": "rejected", "burgee.intent.reason": "bad_signature", "error.type": "intent_token_rejected" });
+  });
+
+  it("a replayed token is ignored like any refused one; the ledger records replayed with the token's and jti's hashes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "burgee-intent-replay-"));
+    const store = join(dir, "decisions.jsonl.intent-used.json");
+    const first = claimIntentToken(await verify("valid"), { file: store, now: NOW, clockToleranceSeconds: 0 });
+    expect(first.status).toBe("verified");
+    const again = claimIntentToken(await verify("valid"), { file: store, now: NOW, clockToleranceSeconds: 0 });
+    const ledgerPath = join(dir, "decisions.jsonl");
+    const g = gate({ plan: { ...FX.plan, intentToken: TOKEN_ONLY.plan.intentToken } }, again, ledgerPath);
+    await g.agent.send(perm(1, C.clean!) as any);
+    /* burgee.json's own plan still applies: the replayed token adds nothing and takes nothing away. */
+    expect((await answered(g, 1)).result._meta.burgee).toMatchObject({ tier: 1, plan: "in_plan" });
+    await g.close();
+    expect(g.intents.map((e) => `${e.status}:${e.reason}`)).toEqual(["rejected:replayed"]);
+    const text = readFileSync(ledgerPath, "utf8");
+    expect(verifyLedger(text).ok).toBe(true);
+    const ev = text.trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.type === "intent_token");
+    if (first.status !== "verified") throw new Error("fixture");
+    expect(ev).toEqual([expect.objectContaining({ status: "rejected", reason: "replayed", tokenHash: first.tokenHash, jtiHash: first.jtiHash })]);
+    expect(g.events[0].intent).toBeUndefined();
   });
 
   it("a token's return_to_user_actions hand a call back inside the plan", async () => {

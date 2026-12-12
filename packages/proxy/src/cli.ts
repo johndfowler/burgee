@@ -7,9 +7,10 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { intentSettingsOf, intentTokenPaths, ledgerPathsOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
+import { intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
 import { formatVerify, loadOrCreateKey, openLedger, verifyLedger } from "./ledger.js";
 import { jktOf, loadIntentKeys, verifyIntentToken, type IntentResult } from "./intent-token.js";
+import { claimIntentToken, replayLockOf } from "./intent-replay.js";
 import { formatSelfChange, ownProgramFiles, pinSelf, type SelfCheck } from "./integrity.js";
 import { wagClient } from "./wag.js";
 import { errorClassOf, runGate } from "./proxy.js";
@@ -148,6 +149,7 @@ if (config.selfCheck) {
    plan (or none) and records why (fail closed). A bad key file is an error: it is burgee's own settings. */
 let intent: IntentResult | undefined;
 const intentCfg = intentSettingsOf(config);
+const replayStore = replayStorePathOf(config, ledgerPaths);
 if (intentCfg) {
   let keys;
   try { keys = loadIntentKeys(intentCfg.keys); } catch (e) { process.stderr.write(`burgee: could not read the intent token keys: ${(e as Error).message}\n`); process.exit(2); }
@@ -156,11 +158,15 @@ if (intentCfg) {
   try { raw = readFileSync(intentCfg.file, "utf8"); } catch { raw = undefined; }
   const bindingJkt = ledgerPaths ? await jktOf(loadOrCreateKey(ledgerPaths.keyFile).publicKey) : undefined;
   intent = await verifyIntentToken(raw, { ...intentCfg, keys, now: Date.now(), outside: config.plan?.outside, ...(bindingJkt ? { bindingJkt } : {}) });
+  /* One token, one run: a verified token is claimed in the local record of used token ids (hashes only). A token seen
+     before is refused as replayed; a store burgee cannot use refuses it too (fail closed to burgee.json's plan). */
+  intent = claimIntentToken(intent, { file: replayStore, now: Date.now(), clockToleranceSeconds: intentCfg.clockToleranceSeconds,
+    onStoreError: (m) => { if (!quiet) process.stderr.write(`burgee: the intent token replay store could not be used: ${m}\n`); } });
   if (!quiet) process.stderr.write(intent.status === "verified"
     ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,

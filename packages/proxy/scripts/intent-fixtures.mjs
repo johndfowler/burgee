@@ -61,6 +61,9 @@ const tokens = {
   "step-up": await sign(claims({ jti: "drill-jti-stepup", authorization_details: [
     { ...BUILD_PLAN[0] }, { ...BUILD_PLAN[1], return_to_user_actions: ["rm -rf", "delete"] },
   ] })),
+  /* A second, different token with the first token's jti (same issuer): a replay record keyed on issuer and jti refuses
+     it after "valid" was used, even though its bytes and hash differ. */
+  "same-jti": await sign(claims({ intent: { intent_id: "drill-mandate-1", approval_context: "explicit_consent_ui", display_summary: "Clean up the build folder, again" } })),
 };
 /* A structurally valid JWS whose payload is not JSON claims, signed by the issuer: refused as malformed. */
 tokens["not-claims"] = await new CompactSign(new TextEncoder().encode("not a claims set")).setProtectedHeader({ alg: "EdDSA", typ: "intent+jwt", kid: KID }).sign(issuerKey);

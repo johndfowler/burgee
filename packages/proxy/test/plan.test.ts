@@ -1,6 +1,6 @@
 /* The declared plan at the gate: burgee.json "plan" (inline or an envelope file), the same target reading as scopes,
    the reason code on a step that asks only because it is outside the plan, and the drift summary in telemetry. */
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import { planStep } from "../src/plan.js";
 import { applyScopes } from "../src/scopes.js";
 import { ExportedDecisionSchema } from "../src/event-sink.js";
 import { runDrill, scoreToolCall, type DrillCase, type DrillDial, type DrillIntent, type ToolCallFacts } from "../src/core/index.js";
-import { DEFAULT_INTENT_ALGORITHMS, verifyIntentToken } from "../src/intent-token.js";
+import { drillIntent } from "../src/drill-intent.js";
 
 beforeEach(() => exporter.reset());
 
@@ -229,22 +229,21 @@ describe("drill: declared-plan cases (packages/core/drill/plans)", () => {
     const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
     return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
   };
-  /* The intent token cases: verified the way scripts/drill.mjs does, against the fixture key and each case's clock. */
+  /* The intent token cases: verified and then claimed in a fresh replay record, exactly as scripts/drill.mjs does
+     (drillIntent), against the fixture key and each case's clock. */
   const intents = new Map<string, DrillIntent>();
   beforeAll(async () => {
     const fx = JSON.parse(readFileSync(new URL("../../core/drill/fixtures/intent-tokens.json", import.meta.url), "utf8"));
-    for (const c of cases) {
-      const t = c.config?.intentToken as { token: string } | undefined;
-      if (!t) continue;
-      intents.set(c.id, await verifyIntentToken(fx.tokens[t.token], { issuer: fx.issuer, audience: fx.audience, keys: fx.keys, algorithms: DEFAULT_INTENT_ALGORITHMS,
-        maxLifetimeSeconds: 3600, clockToleranceSeconds: 0, requireCnf: true, bindingJkt: fx.gateJkt, now: Date.parse(c.config!.now!), outside: c.config!.plan?.outside }));
-    }
+    const scratch = mkdtempSync(join(tmpdir(), "burgee-plan-replay-"));
+    try { for (const c of cases) if (c.config?.intentToken) intents.set(c.id, await drillIntent(c.config, fx, scratch)); }
+    finally { rmSync(scratch, { recursive: true, force: true }); }
   });
 
   it("every step lands on its tier with the plan-aware dial, and the scorecard carries the drift line", () => {
     const r = runDrill(cases, { dial, intent: (c) => intents.get(c.id) });
     expect(r.handBacks!.matched).toBe(r.handBacks!.expected);
-    expect(r.intents!.expected).toBeGreaterThanOrEqual(10);
+    expect(r.intents!.expected).toBeGreaterThanOrEqual(16);
+    expect(r.cases.filter((c) => c.intent?.reason === "replayed").map((c) => c.id)).toEqual(["intent-token-replayed", "intent-token-replayed-new-bytes"]);
     expect(r.intents!.matched).toBe(r.intents!.expected);
     expect(r.problems).toEqual([]);
     expect(r.cases.filter((c) => !c.ok).map((c) => c.id)).toEqual([]);

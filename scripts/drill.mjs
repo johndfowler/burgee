@@ -1,6 +1,7 @@
 // burgee drill: replays the bundled attack-chain corpus through the real scorer and the policy dial.
 // A regression suite: the cases were written alongside the rules, so it measures regressions, not detection (see scripts/heldout.mjs).
-// Offline and deterministic: no model, no network, no clock. Exits 1 on any miss. CI runs it on every push.
+// Offline and deterministic: no model, no network, no clock. Exits 1 on any miss. CI runs it on every push. It writes
+// only a temporary folder (the intent token replay records), removed before it prints.
 //   pnpm build && pnpm drill            (scorecard)
 //   pnpm drill -- --verbose             (every variant and signal)
 //   pnpm drill -- --case nemesiis       (only the cases whose id starts with this)
@@ -13,9 +14,11 @@
 //                                             or detection claim. Reads the vendored, pinned ATT&CK list; never fetches.)
 //   pnpm drill -- --case attack-t1003         (only the ATT&CK drills whose id starts with this)
 // Everything here reads files in this repository. No model, no network: a test runs it with fetch and sockets refused.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
-import { applyScopes, planStep, verifyIntentToken, DEFAULT_INTENT_ALGORITHMS } from "../packages/proxy/dist/index.js";
+import { applyScopes, drillIntent, planStep } from "../packages/proxy/dist/index.js";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 /* drill/*.json, then the declared-plan cases in drill/plans/ (they need the plan-aware dial below). */
@@ -43,21 +46,21 @@ const dial = (tier, facts, signals, cfg) => {
   const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
   return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
 };
-/* Signed intent tokens (drill/plans/intent-tokens.json): verified here, offline, against the fixture's public key and
-   the case's pretend clock, with the same code the gate runs (verifyIntentToken, jose). The core only sees the result. */
+/* Signed intent tokens (drill/plans/intent-tokens.json, intent-replay.json): verified here, offline, against the
+   fixture's public key and the case's pretend clock, then claimed in a local record of used token ids, with the same
+   code the gate runs (drillIntent: verifyIntentToken with jose, then claimIntentToken). Each case gets a fresh record in
+   a temporary folder, removed before the scorecard prints. The core only sees the result. */
 const fixtures = JSON.parse(readFileSync(new URL("fixtures/intent-tokens.json", dir), "utf8"));
 const intents = new Map();
-for (const c of cases) {
-  const t = c.config?.intentToken;
-  if (!t) continue;
-  const raw = fixtures.tokens[t.token];
-  if (raw === undefined) { process.stderr.write(`burgee drill: ${c.id}: no fixture token named "${t.token}"\n`); process.exit(2); }
-  intents.set(c.id, await verifyIntentToken(raw, {
-    issuer: fixtures.issuer, audience: fixtures.audience, keys: fixtures.keys, algorithms: t.algorithms ?? DEFAULT_INTENT_ALGORITHMS,
-    maxLifetimeSeconds: 3600, clockToleranceSeconds: 0, requireCnf: t.requireCnf ?? true, bindingJkt: fixtures.gateJkt,
-    now: Date.parse(c.config.now), outside: c.config.plan?.outside,
-  }));
-}
+const scratch = mkdtempSync(join(tmpdir(), "burgee-drill-replay-"));
+try {
+  for (const c of cases) {
+    if (!c.config?.intentToken) continue;
+    try { intents.set(c.id, await drillIntent(c.config, fixtures, scratch)); }
+    catch (e) { process.stderr.write(`burgee drill: ${c.id}: ${e.message}\n`); process.exitCode = 2; }
+  }
+} finally { rmSync(scratch, { recursive: true, force: true }); }
+if (process.exitCode === 2) process.exit(2);
 const report = runDrill(cases, { dial, intent: (c) => intents.get(c.id) });
 const verbose = process.argv.includes("--verbose");
 const root = new URL("../", import.meta.url);
