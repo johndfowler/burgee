@@ -30,7 +30,7 @@ The job runs only when the repository variable `BURGEE_NPM_TRUSTED_PUBLISHING` i
 3. Optional and recommended, on the same page: set publishing access to require two-factor authentication and disallow tokens, so only the trusted publisher and you (with 2FA) can publish.
 4. In this repository: Settings, Secrets and variables, Actions, Variables, add `BURGEE_NPM_TRUSTED_PUBLISHING` with the value `true`. It is a plain variable, not a secret.
 
-From the next tag on, the `npm` job publishes with provenance. Never publish under the unscoped name `burgee`; it belongs to an unrelated project.
+Once step 4 is done, every later tag's `npm` job publishes with provenance. Never publish under the unscoped name `burgee`; it belongs to an unrelated project.
 
 ## Homebrew
 
