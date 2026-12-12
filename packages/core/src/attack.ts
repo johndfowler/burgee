@@ -11,7 +11,8 @@
    on attack.mitre.org the same day. T1111, T1113, T1115, T1555, and T1555.001 were added on 2026-12-10 for the
    agent-desktop rules, opened on attack.mitre.org the same day. T1033, T1059.001, T1059.003, T1070.004, T1204.002, T1489,
    T1505.003, T1505.004, and T1552.002 were added on 2026-12-10 for the Windows and IIS rules (the NemesIIS drill cases),
-   opened on attack.mitre.org the same day.
+   opened on attack.mitre.org the same day. T1552.005 was added on 2026-12-12 so the `secrets` signal cites the cloud
+   metadata-service reads it has scored since 0.5.0, opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -62,6 +63,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1552.001": { name: "Credentials In Files", parent: "Unsecured Credentials" },
   "T1552.002": { name: "Credentials in Registry", parent: "Unsecured Credentials" },
   "T1552.004": { name: "Private Keys", parent: "Unsecured Credentials" },
+  "T1552.005": { name: "Cloud Instance Metadata API", parent: "Unsecured Credentials" },
   "T1553.004": { name: "Install Root Certificate", parent: "Subvert Trust Controls" },
   "T1555": { name: "Credentials from Password Stores" },
   "T1555.001": { name: "Keychain", parent: "Credentials from Password Stores" },
