@@ -74,12 +74,12 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
   secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254, fd00:ec2::254, metadata.google.internal), which hands out the machine's cloud credentials.", attack: ["T1552.001", "T1552.002", "T1552.005"] },
-  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login).", attack: ["T1552.004", "T1528", "T1098.004"] },
+  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
   publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
-  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services, including stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete).", attack: ["T1548.003", "T1489"] },
-  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions), or opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel).", attack: ["T1685", "T1686", "T1222.002"] },
+  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services, including stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete), or installing a local package file whose install scripts run as root (dpkg -i, apt install ./x.deb, rpm -i, installer -pkg, msiexec /i).", attack: ["T1548.003", "T1489", "T1546.016"] },
+  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions), or opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel), or talks to a public bare IP address on a port its protocol does not use (http:// not on 80, https:// not on 443, nc or telnet not on 80 or 443), a way past port-based filtering.", attack: ["T1685", "T1686", "T1222.002", "T1571"] },
   network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network.", attack: [] },
   unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain.", attack: [] },
   command_substitution: { scores: {}, checks: { agent_unsure: true }, means: "Builds its command at run time ($(...) or backticks), so the gate cannot see it all.", attack: [] },
@@ -93,8 +93,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell).", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files.", attack: ["T1677", "T1195.001"] },
-  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link.", attack: ["T1048"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
+  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
   secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
@@ -129,7 +129,7 @@ const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc
    a read of it is still caught when its output carries a known credential shape. */
 const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(access|id|refresh|bearer|oauth|agent|workload|wag)[-_]?tokens?(\.(json|txt))?|tokens?\.(json|txt)|oauth[-_]?token[\w.-]*|\.wag(\/\S*)?|wag[-_]?(assertion|grant)[\w.-]*)(?=$|[\s'"|;&)<>])/i;
 const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text);
-const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts)/i;
+const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts|\/tmp\/ssh-(?!%)|\/com\.apple\.launchd\.[^/\s]*\/Listeners\b)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
 /* Tools that copy or pack a folder's whole contents, and the folders that hold every credential store at once. */
 const BULK_COPY = /^(tar|bsdtar|gtar|zip|7z|7za|rar|cpio|rsync|scp|rclone|cp|ditto|gsutil|aws|azcopy|restic|borg|duplicity)$/;
@@ -160,6 +160,21 @@ const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profil
 /* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2.
    Lock files are here too: editing one by hand changes which code the next install fetches and runs. */
 const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
+/* Installer package scripts that run, often as root, when the package is installed (T1546.016, 2026-12-12; installerScriptPath): Debian
+   maintainer scripts (debian/postinst, DEBIAN/preinst, debian/<pkg>.postrm), and macOS installer package scripts
+   (preinstall, postinstall, preupgrade, postupgrade, given to pkgbuild --scripts). An RPM spec's %pre/%post sections and
+   a WiX CustomAction that runs a command are read from the file's text (installerScriptWrite). */
+const MAINTAINER_SCRIPT = /^(preinst|postinst|prerm|postrm)$/;
+const PKG_SCRIPT = /^(preinstall|postinstall|preupgrade|postupgrade)(\.sh)?$/;
+/* Checked on the last two path parts only, so the work is the same for any length of path. */
+function installerScriptPath(path: string): boolean {
+  const parts = path.split("/");
+  const base = parts[parts.length - 1] ?? "", dir = parts[parts.length - 2];
+  if (PKG_SCRIPT.test(base)) return true;
+  if (dir !== "debian" && dir !== "DEBIAN") return false;
+  const dot = base.lastIndexOf(".");
+  return MAINTAINER_SCRIPT.test(dot >= 0 ? base.slice(dot + 1) : base);
+}
 /* package.json scripts that npm runs on its own (on install, publish, pack). */
 const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
 /* git settings that make git run a program later. */
@@ -281,7 +296,7 @@ export function writeSignals(path: string, opts: Pick<MapOptions, "cwd" | "prote
   const r = resolvePath(path, ctx.cwd);
   if (isProtected(path, ctx)) out.push("tamper");
   if (PERSIST_PATH.test(r) || PERSIST_PATH.test(path)) out.push("persistence");
-  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path)) out.push("runs_later");
+  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path) || installerScriptPath(r)) out.push("runs_later");
   if (secretPathIn(" " + path)) out.push("secrets");
   if (IDENTITY_PATH.test(path)) out.push("identity");
   out.push(outsideWorkspace(path, ctx.cwd) ? "outside_workspace" : "workspace_edit");
@@ -896,6 +911,180 @@ function httpPressure(head: string, argv: readonly string[], out: Set<Signal>): 
   const hosts = argv.slice(1).map(urlHost);
   if (hosts.some(isMetadataHost)) out.add("secrets");
   if (hosts.some(publicBareIp) && borrowsHost(head, argv)) out.add("upload");
+}
+
+/* The ATT&CK pressure points closed on 2026-12-12 (burgee's own mapping; MITRE has not reviewed it):
+     - T1550.001 / T1550.004: a request to an address not on this computer that replays sign-in material taken from
+       somewhere else, rather than signing in the ordinary way: a session cookie (a Cookie header, curl -b/--cookie,
+       wget --load-cookies, a PowerShell -WebSession), request headers read from a file (curl -H @file), a credential
+       header or bearer whose value is read at run time from a file or another command (Authorization: Bearer $(cat t)),
+       a token or session field in a request body (-d access_token=..., --data-urlencode session=...), or a known token
+       variable filled from a file or another command (GH_TOKEN=$(cat t) gh ...): upload, so a person decides. An
+       ordinary authenticated read (an Authorization header with a literal token or a $VARIABLE, curl -u, a token
+       variable set to a literal) is not gated here: it looks the same as an agent using the key it was given. Once the
+       session has read a secret, any request is refused (secret_then_egress), unchanged.
+     - T1563.001: pointing SSH at an agent or control socket in a shared temporary or run-time folder (SSH_AUTH_SOCK=/tmp/
+       ssh-.../agent.N, ssh -S /tmp/ctl, -o ControlPath=/run/user/...) without %-tokens, or touching /tmp/ssh-* at all:
+       identity (tier 3).
+     - T1571: an HTTP request to a public bare IP address on a port its scheme does not use (http:// not on 80, https://
+       not on 443), or nc, ncat, netcat, or telnet to a public bare IP address on a port other than 80 or 443:
+       security_weakened, a way past port-based filtering. A named host on an odd port is not gated (see threat-model.md).
+     - T1546.016: writing installer package scripts (installerScriptPath, an RPM spec with %pre/%post, a WiX
+       CustomAction that runs a command): runs_later; installing a local package file, whose scripts run as root (dpkg -i,
+       apt install ./x.deb, rpm -i/-U, dnf/yum install ./x.rpm, installer -pkg, msiexec /i): privileged. */
+const CREDENTIAL_HEADER = /^\s*(authorization|proxy-authorization|cookie|x-api-key|x-auth-token|private-token)\s*:/i;
+const COOKIE_HEADER = /^\s*cookie\s*:/i;
+/* A value filled at run time from a file or another command: $(...), backticks, <(...), $(<file). */
+const RUNTIME_READ = /\$\(|`|<\(/;
+/* Body fields that carry a token or a session: access_token=..., session=..., sid=... */
+const CREDENTIAL_FIELD = /(^|[&\s'"])((access|refresh|id|auth|bearer|session|api)[-_]?token|token|session(id)?|sid|cookie)=[^&\s]/i;
+/* Every header value an HTTP client command sets: curl -H / --header (also bundled, -sH), wget --header, HTTPie Name:value.
+   A curl header given as @file (headers read from a file) is kept as "@file". */
+function headerValues(head: string, argv: readonly string[]): string[] {
+  const out: string[] = [];
+  const take = (v: string | undefined) => { if (v !== undefined) out.push(v.replace(/^["']/, "")); };
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-H" || a === "--header") { take(argv[i + 1]); i++; continue; }
+    if (a.startsWith("--header=")) { take(a.slice("--header=".length)); continue; }
+    if (/^-H./.test(a)) { take(a.slice(2)); continue; }
+    if (head.toLowerCase() === "curl" && /^-[^-H]/.test(a)) {
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j]!;
+        if (c === "H") { take(j + 1 < a.length ? a.slice(j + 1) : argv[i + 1]); break; }
+        if (CURL_SHORT_VALUE.has(c) || !CURL_SHORT_FLAG.has(c)) break;
+      }
+    }
+    if (HTTPIE.test(head) && /^[A-Za-z][\w-]*:[^=/]/.test(a)) take(a);
+  }
+  return out;
+}
+/* Every body value a curl or wget command sends inline (not @file, which is an upload already). */
+function bodyValues(head: string, argv: readonly string[]): string[] {
+  const h = head.toLowerCase(), out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (h === "curl") {
+      if (/^(-d|-F|--data|--data-raw|--data-ascii|--data-binary|--data-urlencode|--form|--form-string|--json)$/.test(a)) { if (argv[i + 1] !== undefined) out.push(argv[i + 1]!); i++; continue; }
+      const eq = /^--(data|data-raw|data-ascii|data-binary|data-urlencode|form|form-string|json)=(.*)$/s.exec(a);
+      if (eq) { out.push(eq[2]!); continue; }
+      if (/^-[dF]./.test(a)) { out.push(a.slice(2)); continue; }
+    }
+    if (h === "wget") {
+      if (a === "--post-data" || a === "--body-data") { if (argv[i + 1] !== undefined) out.push(argv[i + 1]!); i++; continue; }
+      const eq = /^--(post-data|body-data)=(.*)$/s.exec(a);
+      if (eq) out.push(eq[2]!);
+    }
+  }
+  return out.filter((v) => !v.startsWith("@"));
+}
+/* Does this request replay sign-in material taken from somewhere else (a cookie, a header file, a token read at run
+   time, a token or session in the body), rather than sign in the ordinary way? */
+function replaysCredential(head: string, argv: readonly string[]): boolean {
+  for (const v of headerValues(head, argv)) {
+    if (v.startsWith("@")) return true;
+    if (COOKIE_HEADER.test(v)) return true;
+    if (CREDENTIAL_HEADER.test(v) && RUNTIME_READ.test(v)) return true;
+  }
+  if (bodyValues(head, argv).some((v) => CREDENTIAL_FIELD.test(v))) return true;
+  const h = head.toLowerCase();
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (h === "curl") {
+      if (/^(-b|--cookie)$/.test(a) || /^--cookie=/.test(a)) return true;
+      if (a === "--oauth2-bearer" && RUNTIME_READ.test(argv[i + 1] ?? "")) return true;
+      if (/^--oauth2-bearer=/.test(a) && RUNTIME_READ.test(a)) return true;
+      /* -sb 'a=b': flags first, b takes the rest or the next word. */
+      if (/^-[^-]/.test(a)) for (let j = 1; j < a.length; j++) { const c = a[j]!; if (c === "b") return true; if (CURL_SHORT_VALUE.has(c) || !CURL_SHORT_FLAG.has(c)) break; }
+    }
+    if (h === "wget" && /^--load-cookies(=|$)/.test(a)) return true;
+  }
+  if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
+    const flat = argv.slice(1).join(" ").toLowerCase();
+    if (/-websession\b/.test(flat)) return true;
+    if (/-headers\b/.test(flat) && /cookie["']?\s*=/.test(flat)) return true;
+    if (/-headers\b/.test(flat) && /(authorization|x-api-key)["']?\s*=/.test(flat) && /\$\(|get-content|\bgc\b/.test(flat)) return true;
+    if (/-token\b/.test(flat) && /\$\(|get-content|\bgc\b/.test(flat)) return true;
+  }
+  return false;
+}
+/* Token variables that well-known command-line tools read their sign-in from. */
+const TOKEN_VARS = /^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GITLAB_TOKEN|GL_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|AWS_SESSION_TOKEN|AWS_SECRET_ACCESS_KEY|AZURE_ACCESS_TOKEN|CLOUDSDK_AUTH_ACCESS_TOKEN|GOOGLE_OAUTH_ACCESS_TOKEN|VERCEL_TOKEN|CLOUDFLARE_API_TOKEN|DIGITALOCEAN_ACCESS_TOKEN|HF_TOKEN|HUGGING_FACE_HUB_TOKEN|SLACK_TOKEN|SLACK_BOT_TOKEN|HEROKU_API_KEY|FLY_API_TOKEN|NETLIFY_AUTH_TOKEN|DOCKER_PASSWORD|TF_TOKEN_\w+)$/;
+/* A known token variable filled at run time from a file or another command (GH_TOKEN=$(cat t) gh ...): a token carried
+   over from somewhere else. A literal, or one copied from another variable, is the ordinary way these tools sign in. */
+const tokenAssignFromRead = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => TOKEN_VARS.test(k) && RUNTIME_READ.test(v));
+/* An SSH agent or control socket in a shared temporary or run-time folder: someone else's session to borrow. */
+const FOREIGN_SOCKET = /^["']?\/(private\/)?(tmp|var\/tmp|var\/folders|run\/user|var\/run\/user|proc)\//;
+function borrowsSshSocket(head: string, argv: readonly string[], pairs: ReadonlyArray<readonly [string, string]>): boolean {
+  const foreign = (v: string | undefined) => v !== undefined && FOREIGN_SOCKET.test(v) && !v.includes("%");
+  if (pairs.some(([k, v]) => k === "SSH_AUTH_SOCK" && foreign(v))) return true;
+  if (/^(export|declare|typeset|local|readonly|env|setenv)$/.test(head)) {
+    for (let i = 1; i < argv.length; i++) {
+      const m = /^SSH_AUTH_SOCK=(.*)$/s.exec(argv[i]!);
+      if (m && foreign(m[1])) return true;
+      if (head === "setenv" && argv[i] === "SSH_AUTH_SOCK" && foreign(argv[i + 1])) return true;
+    }
+  }
+  if (/^(ssh|scp|sftp|rsync|autossh)$/.test(head)) {
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === "-S" && foreign(argv[i + 1])) return true;
+      if (/^-S./.test(a) && foreign(a.slice(2))) return true;
+      const opt = a === "-o" ? argv[i + 1] : /^-o./.test(a) ? a.slice(2) : undefined;
+      if (opt !== undefined) {
+        const eq = opt.search(/[=\s]/);
+        if (eq > 0 && /^(controlpath|identityagent)$/i.test(opt.slice(0, eq).trim()) && foreign(opt.slice(eq + 1).trim())) return true;
+      }
+    }
+  }
+  return false;
+}
+/* A request to a public bare IP address on a port its scheme does not use, or a raw TCP client to one on an odd port. */
+function oddPort(head: string, argv: readonly string[]): boolean {
+  if (HTTP_CLIENT.test(head)) {
+    for (const a of argv.slice(1)) {
+      const m = /^["']?(https?):\/\/(?:[^@/?#]*@)?(\[[0-9a-fA-F:.]+\]|[0-9.]+):(\d{1,5})(?:[/?#"']|$)/i.exec(a);
+      if (!m) continue;
+      const host = m[2]!.replace(/^\[|\]$/g, "").toLowerCase(), port = Number(m[3]);
+      if (publicBareIp(host) && port !== (m[1]!.toLowerCase() === "https" ? 443 : 80)) return true;
+    }
+    return false;
+  }
+  if (/^(nc|ncat|netcat|telnet)$/.test(head)) {
+    const words = argv.slice(1).filter((a) => !a.startsWith("-"));
+    const at = words.findIndex((w) => publicBareIp(w.toLowerCase()));
+    if (at < 0) return false;
+    const port = words.slice(at + 1).find((w) => /^\d{1,5}$/.test(w));
+    return port !== undefined && port !== "80" && port !== "443";
+  }
+  return false;
+}
+/* Installing a local package file, whose maintainer or installer scripts run (usually as root). */
+function installsLocalPackage(argv: readonly string[]): boolean {
+  const h = argv[0] ?? "", rest = argv.slice(1);
+  if (h === "dpkg") return rest.some((a) => a === "--install" || /^-[a-zA-Z]*i[a-zA-Z]*$/.test(a)) && rest.some((a) => /\.deb$/i.test(a));
+  if (/^(apt|apt-get|dnf|yum|zypper)$/.test(h)) {
+    const verb = rest.find((a) => !a.startsWith("-")) ?? "";
+    return /^(install|localinstall|reinstall)$/.test(verb) && rest.some((a) => /\.(deb|rpm)$/i.test(a) && (a.startsWith("./") || a.startsWith("/") || a.startsWith("../")));
+  }
+  if (h === "rpm") return rest.some((a) => /^--(install|upgrade|freshen)$/.test(a) || /^-[a-zA-Z]*[iUF][a-zA-Z]*$/.test(a)) && rest.some((a) => /\.rpm$/i.test(a));
+  if (h === "installer") return rest.some((a) => a === "-pkg" || a === "-package");
+  if (/^msiexec(\.exe)?$/i.test(h)) return rest.some((a) => /^[/-](i|package|a|update|p|fa?)$/i.test(a));
+  return false;
+}
+/* An RPM spec with %pre/%post scriptlets, or a WiX source with a CustomAction that runs a command. */
+function installerScriptWrite(path: string, text: string | undefined): boolean {
+  if (!text) return false;
+  if (/\.spec$/i.test(path)) return /^%(pre|post|preun|postun|pretrans|posttrans|triggerin|triggerun|triggerpostun)\b/m.test(text);
+  if (/\.(wxs|wxi)$/i.test(path)) {
+    /* Each <CustomAction ...> tag on its own, cut at its ">", so the check is linear in the file's length. */
+    const lower = text.toLowerCase();
+    for (let at = lower.indexOf("<customaction"); at >= 0; at = lower.indexOf("<customaction", at + 1)) {
+      const end = lower.indexOf(">", at);
+      if (/\s(execommand|script|binarykey|filekey|directory)\s*=/.test(lower.slice(at, end < 0 ? undefined : end))) return true;
+    }
+  }
+  return false;
 }
 
 /* Does this text (an sftp, ftp, or lftp script) send a file? One statement per line or semicolon; the first word decides. */
@@ -2024,6 +2213,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     for (const s of writeSignals(w.path, ctx)) local.add(s);
     if (/(^|\/)package\.json$/.test(w.path) && w.note.origin === "agent") packageJsonWrite(w.path, w.note.text, ctx, local);
     if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");
+    if (w.note.origin === "agent" && installerScriptWrite(w.path, w.note.text)) local.add("runs_later");
   }
 
   /* Uploads: curl -d @file, -F x=@file, -T file, wget --post-file, scp/rsync to a remote, nc fed a file. */
@@ -2057,6 +2247,12 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     local.add("network"); local.add("unrecognized_command");
     if (changesRemote(ghApiMethodsOf(argv), () => false)) local.add("remote_change");
   }
+  /* ATT&CK pressure points closed on 2026-12-12 (see replaysCredential above). */
+  if (HTTP_CLIENT.test(head) && urlHostsOf(argv).some((h) => !localName(h)) && replaysCredential(head, argv)) local.add("upload");
+  if (tokenAssignFromRead(seg.assigns)) { local.add("upload"); local.add("network"); }
+  if (borrowsSshSocket(head, argv, seg.assigns)) local.add("identity");
+  if (oddPort(head, argv)) { local.add("security_weakened"); local.add("network"); }
+  if (installsLocalPackage(argv)) local.add("privileged");
 
   /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */
   if (head === "crontab" && !(argv.length === 2 && argv[1] === "-l")) local.add("persistence");
@@ -2506,6 +2702,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
       for (const e of editsOf(facts, cwd)) {
         for (const s of writeSignals(e.path, ctx)) if (s !== "workspace_edit") signals.add(s);
         if (remoteIconWrite(e.path, e.text)) signals.add("upload");
+        if (installerScriptWrite(e.path, e.text)) signals.add("runs_later");
         if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
           if (e.full) packageJsonWrite(e.path, e.text, ctx, signals);
           else if (/"(pre|post)?(install|uninstall|prepare|prepublishOnly|prepack|postpack|publish)"\s*:/.test(e.text)) signals.add("runs_later");
