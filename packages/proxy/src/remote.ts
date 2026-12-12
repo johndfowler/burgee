@@ -6,10 +6,11 @@
    to any second opinion). On any error or timeout the local tier stands.
    Before the first call, the tool's definition (description, input schema, title) is fingerprinted with the
    AI SDK's fingerprintTools and compared with a pinned digest using detectToolDrift. If the server ever
-   serves a different score_action definition, remote scoring turns off for the rest of the process. */
+   serves a different score_action definition, remote scoring turns off for the rest of the process.
+   The AI SDK and its MCP client load on the first remote call, not when burgee starts: most runs never score remotely. */
 import { context, trace, SpanStatusCode } from "@opentelemetry/api";
-import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
-import { fingerprintTools, detectToolDrift, type ToolSet } from "ai";
+import type { createMCPClient, MCPClient } from "@ai-sdk/mcp";
+import type { ToolSet } from "ai";
 import type { Answers } from "./core/index.js";
 import { startRemoteSpan, VERSION } from "./telemetry.js";
 
@@ -18,12 +19,16 @@ export type RemoteScorer = { score(answers: Answers): Promise<1 | 2 | 3 | undefi
 /* fingerprintTools digest of score_action on https://mcp.johndfowler.com/mcp, taken 2026-12-08 (server 1.0.1). */
 export const PINNED_SCORE_ACTION = "QAwz8GLmxGoYkGvhTB8gnwk6ngLAKHwG5HY1yySv4Sw";
 
-export function remoteScorer(url: string, timeoutMs: number, connect: typeof createMCPClient = createMCPClient, pin: string | null = PINNED_SCORE_ACTION, onDrift?: () => void): RemoteScorer {
+export function remoteScorer(url: string, timeoutMs: number, connect?: typeof createMCPClient, pin: string | null = PINNED_SCORE_ACTION, onDrift?: () => void): RemoteScorer {
   let client: Promise<MCPClient> | undefined;
   let checked = pin === null;
   let drifted = false;
   const host = new URL(url).hostname;
-  const get = () => (client ??= connect({ transport: { type: "http", url, redirect: "error" }, clientName: "burgee", version: VERSION, initializationOptions: { timeout: timeoutMs } }) as Promise<MCPClient>);
+  const open = async (): Promise<MCPClient> => {
+    const create = connect ?? (await import("@ai-sdk/mcp")).createMCPClient;
+    return create({ transport: { type: "http", url, redirect: "error" }, clientName: "burgee", version: VERSION, initializationOptions: { timeout: timeoutMs } });
+  };
+  const get = () => (client ??= open());
   return {
     async score(answers) {
       if (drifted) return undefined;
@@ -31,6 +36,7 @@ export function remoteScorer(url: string, timeoutMs: number, connect: typeof cre
       try {
         const c = await get();
         if (!checked) {
+          const { fingerprintTools, detectToolDrift } = await import("ai");
           const tools = (await c.tools()) as ToolSet;
           const current = tools.score_action ? await fingerprintTools({ score_action: tools.score_action }) : {};
           const drift = detectToolDrift(current, { score_action: pin! });

@@ -2,11 +2,12 @@
    verify a case's token the same way the gate does: verifyIntentToken (jose, offline, the fixture's public key and the
    case's pretend clock), then claimIntentToken in a local record of used token ids. Each case gets a fresh record in
    its own folder under scratch (the caller makes and removes scratch). A case may name earlier runs (replay.before:
-   fixture tokens claimed first) or a record burgee cannot use (replay.store: "corrupt", "locked", or "none"). */
+   fixture tokens claimed first) or a record burgee cannot use (replay.store: "corrupt", "locked", or "none").
+   The token check (jose) loads on the first case that has a token, so the light dial entry stays light. */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JSONWebKeySet } from "jose";
-import { DEFAULT_INTENT_ALGORITHMS, verifyIntentToken, type IntentAlgorithm, type IntentResult } from "./intent-token.js";
+import type { IntentAlgorithm, IntentResult } from "./intent-token.js";
 import { claimIntentToken, replayLockOf, replayStoreNextTo } from "./intent-replay.js";
 
 export type DrillTokenFixtures = { issuer: string; audience: string; keys: JSONWebKeySet; gateJkt: string; tokens: Record<string, string> };
@@ -24,6 +25,7 @@ export async function drillIntent(cfg: { now?: string; plan?: { outside?: "ask" 
   if (!Number.isFinite(now)) throw new Error("a case with an intent token needs now");
   const replay = t.replay ?? {};
   if (replay.store !== undefined && !["corrupt", "locked", "none"].includes(replay.store)) throw new Error("replay.store must be corrupt, locked, or none");
+  const { DEFAULT_INTENT_ALGORITHMS, verifyIntentToken } = await import("./intent-token.js");
   const verify = (name: string) => {
     const raw = fixtures.tokens[name];
     if (raw === undefined) throw new Error(`no fixture token named "${name}"`);

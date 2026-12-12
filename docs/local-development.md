@@ -50,6 +50,8 @@ node packages/proxy/dist/cli.js --version
 node packages/proxy/dist/cli.js -- fx acp --ask      # needs fx installed
 ```
 
+`--help` and `--version` answer before the rest of the gate loads; the AI SDK loads only with `--remote`, and the OpenTelemetry SDK only with `--trace-file`. `@johndfowler/burgee/dial` (`dist/dial.js`) is the policy dial alone (presets, scopes, the declared plan, the drill's intent token check) without the protocol, model, or tracing SDKs; the drill, the held-out check, and the ATT&CK map import it.
+
 It refuses to start an agent with a flag that turns off permission questions (for example `--yolo`) and reminds you when fx runs without `--ask`. Its tests include a replay of a recorded fx session and checks that spans never contain commands or paths.
 
 ### `packages/scorer` (`@johndfowler/burgee-scorer`)

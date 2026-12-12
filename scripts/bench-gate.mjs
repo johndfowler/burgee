@@ -2,7 +2,7 @@
 // ask, then on the in-progress update learnToolCall + learnToolRun, with scopes and the plan dial in between.
 // scripts/bench.mjs times it per step. Keep it in step with proxy.ts when the gate's sequence changes.
 import { mapToolCall, score, emptySession, learnToolCall, learnToolRun } from "../packages/core/dist/index.js";
-import { applyScopes, planStep } from "../packages/proxy/dist/index.js";
+import { applyScopes, planStep } from "../packages/proxy/dist/dial.js";
 
 const cwd = "/work/demo";
 const scopes = { paths: [], branches: [], hosts: [] };
