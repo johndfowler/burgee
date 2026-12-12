@@ -2,7 +2,7 @@
    (spend only when it fits, refund when a person says no): spent is never negative and never over the cap. */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_BUDGET, costOf, decide, fits, newBudget, refund, spend, validBudget, type BudgetConfig, type BudgetState } from "../../src/index.js";
+import { DEFAULT_BUDGET, ackHandBack, budgetHandBack, costOf, decide, fits, handBackMark, newBudget, refund, spend, validBudget, type BudgetConfig, type BudgetState } from "../../src/index.js";
 import { params, TIMEOUT } from "./settings.js";
 
 const config: fc.Arbitrary<BudgetConfig> = fc.oneof(
@@ -59,6 +59,39 @@ describe("budget", () => {
         expect(spent + costOf(t, budget)).toBeLessThanOrEqual(budget.cap);
       }
       expect(r.cost).toBeGreaterThanOrEqual(0);
+    }), params());
+  }, TIMEOUT);
+
+  /* Hand back near the cap (budget.handBackAt): it only turns an allow into a forward, never a deny into anything else. */
+  const fraction = fc.oneof(fc.constant(null), fc.double({ min: 0.001, max: 0.999, noNaN: true }));
+  it("the hand-back never lets through more than the cap allows, never touches tier 3, and only adds asks", () => {
+    fc.assert(fc.property(config, fraction, tier, fc.nat(2_000_000), fc.boolean(), fc.boolean(), fc.constantFrom<"deny" | "forward">("deny", "forward"), (base, handBackAt, t, spent, acked, person, whenNoPerson) => {
+      const budget = { ...base, handBackAt };
+      expect(validBudget(budget)).toBe(true);
+      const state: BudgetState = { spent, actions: 0, ...(acked ? { handedBack: true } : {}) };
+      const r = decide(t, state, { budget, whenNoPerson }, person);
+      const off = decide(t, state, { budget: { ...base, handBackAt: null }, whenNoPerson }, person);
+      if (r.decision !== "deny") expect(spent + costOf(t, budget)).toBeLessThanOrEqual(budget.cap);
+      if (t === 3) expect(r).toEqual(off);
+      if (r.reason === "budget_hand_back") {
+        expect(r.decision).toBe("forward");
+        expect(acked).toBe(false);
+        expect(spent).toBeGreaterThanOrEqual(handBackMark(budget)!);
+      }
+      /* Compared with the hand-back off: the same answer, or an allow that became a forward (or, with nobody to ask, a deny). */
+      if (r.decision !== off.decision) expect(off.decision).toBe("allow");
+      if (off.decision === "deny") expect(r).toEqual(off);
+    }), params());
+  }, TIMEOUT);
+
+  it("a yes to the hand-back survives any sequence of spends and refunds", () => {
+    fc.assert(fc.property(config, fc.array(step, { maxLength: 100 }), (cfg, steps) => {
+      let s: BudgetState = ackHandBack(newBudget());
+      for (const { tier: t, refunded } of steps) {
+        if (fits(s, t, cfg)) { s = spend(s, t, cfg); if (refunded) s = refund(s, t, cfg); }
+        expect(s.handedBack).toBe(true);
+        expect(budgetHandBack(s, t, { ...cfg, handBackAt: 0.5 })).toBe(false);
+      }
     }), params());
   }, TIMEOUT);
 });

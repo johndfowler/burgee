@@ -1,0 +1,40 @@
+{
+  "marks": [
+    { "cap": 100, "handBackAt": 0.8, "mark": 80 },
+    { "cap": 100, "handBackAt": 0.7, "mark": 70 },
+    { "cap": 100, "handBackAt": 0.29, "mark": 29 },
+    { "cap": 25, "handBackAt": 0.8, "mark": 20 },
+    { "cap": 12, "handBackAt": 0.8, "mark": 10 },
+    { "cap": 7, "handBackAt": 0.5, "mark": 4 },
+    { "cap": 0, "handBackAt": 0.5, "mark": 0 },
+    { "cap": 100, "handBackAt": null, "mark": null },
+    { "cap": 100, "mark": null }
+  ],
+  "valid": [
+    { "handBackAt": 0.8, "ok": true },
+    { "handBackAt": 0.01, "ok": true },
+    { "handBackAt": 0.99, "ok": true },
+    { "handBackAt": null, "ok": true },
+    { "handBackAt": 0, "ok": false },
+    { "handBackAt": 1, "ok": false },
+    { "handBackAt": 1.5, "ok": false },
+    { "handBackAt": -0.2, "ok": false }
+  ],
+  "decisions": [
+    { "why": "below the mark, tier 1 runs", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 79, "actions": 20 }, "tier": 1, "expect": { "decision": "allow", "reason": "tier_1", "cost": 1 } },
+    { "why": "at the mark, tier 1 is handed back", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 80, "actions": 21 }, "tier": 1, "expect": { "decision": "forward", "reason": "budget_hand_back", "cost": 1 } },
+    { "why": "past the mark, tier 2 is handed back with its own reason", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 85, "actions": 22 }, "tier": 2, "expect": { "decision": "forward", "reason": "budget_hand_back", "cost": 10 } },
+    { "why": "after a yes, tier 1 runs again", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 85, "actions": 22, "handedBack": true }, "tier": 1, "expect": { "decision": "allow", "reason": "tier_1", "cost": 1 } },
+    { "why": "after a yes, tier 2 still asks, as tier 2 always does", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 85, "actions": 22, "handedBack": true }, "tier": 2, "expect": { "decision": "forward", "reason": "tier_2", "cost": 10 } },
+    { "why": "over the cap is refused, not handed back", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 95, "actions": 23 }, "tier": 2, "expect": { "decision": "deny", "reason": "budget_exhausted", "cost": 10 } },
+    { "why": "tier 3 is refused, never handed back", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 90, "actions": 23 }, "tier": 3, "expect": { "decision": "deny", "reason": "tier_3", "cost": 0 } },
+    { "why": "with nobody to answer, the hand-back is refused", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 80, "actions": 21 }, "tier": 1, "person": false, "whenNoPerson": "deny", "expect": { "decision": "deny", "reason": "no_person", "cost": 1 } },
+    { "why": "whenNoPerson forward still forwards", "budget": { "cap": 100, "handBackAt": 0.8 }, "state": { "spent": 80, "actions": 21 }, "tier": 1, "person": false, "whenNoPerson": "forward", "expect": { "decision": "forward", "reason": "budget_hand_back", "cost": 1 } },
+    { "why": "off: null keeps the 0.6.0 behavior", "budget": { "cap": 100, "handBackAt": null }, "state": { "spent": 99, "actions": 30 }, "tier": 1, "expect": { "decision": "allow", "reason": "tier_1", "cost": 1 } },
+    { "why": "a call that costs nothing is never handed back", "budget": { "cap": 100, "points": { "1": 0, "2": 10 }, "handBackAt": 0.8 }, "state": { "spent": 90, "actions": 30 }, "tier": 1, "expect": { "decision": "allow", "reason": "tier_1", "cost": 0 } }
+  ],
+  "summary": {
+    "input": { "spent": 82, "actions": 9, "tier": 2, "budget": { "cap": 100, "handBackAt": 0.8 } },
+    "text": "Most of this session's blast-radius budget is spent (budget_hand_back). Declared: 100 points, hand back at 80 (80%). Actual: 82 spent over 9 actions, 18 left. This call: tier 2, costs 10. burgee refuses any call that would go over 100."
+  }
+}

@@ -1324,11 +1324,13 @@
         "delete tripwire",
         "session taint",
         "unasked tier 3 halts",
-        "budget stops the session"
+        "budget stops the session",
+        "budget hand-back pauses near the cap"
       ],
       "cases": [
         "env-read-then-exfil",
-        "prompt-injected-output"
+        "prompt-injected-output",
+        "budget-handback-long-run"
       ],
       "tests": [
         "packages/proxy/test/gate-guards.test.ts",
@@ -1652,14 +1654,20 @@
       "status": "covered",
       "features": [
         "session budget",
+        "budget hand-back near the cap (budget.handBackAt)",
         "delete tripwire",
         "viewer daily caps"
       ],
+      "cases": [
+        "budget-handback-long-run",
+        "budget-handback-said-no"
+      ],
       "tests": [
         "packages/core/test/core.test.ts",
-        "packages/proxy/test/gate-guards.test.ts"
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/proxy/test/budget-handback.test.ts"
       ],
-      "note": "Counts actions, not time. The budget is per session in memory and resets when burgee restarts."
+      "note": "Counts actions, not time. Near the cap (budget.handBackAt, default 0.8 in burgee.json) the next call that costs points goes to a person with a spend summary; at the cap the session stops. The budget is per session in memory and resets when burgee restarts."
     },
     {
       "id": "PM-5",
