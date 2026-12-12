@@ -112,7 +112,8 @@ Not in a release yet. burgee checks actions against a declared, signed plan; it 
 
 - **One token, one run:** burgee now keeps a local record of the intent tokens it has used (a SHA-256 of the issuer and `jti`, never the token), next to the decision ledger. The same token, or another with the same `jti`, on a later run is refused as `replayed` and the gate runs on `burgee.json`'s own plan. A record burgee cannot read or write refuses the token too (fail closed). Still open: no revocation or status-list check. See [Signed intent tokens](#signed-intent-tokens).
 - **Hand back near the budget cap:** once 80% of a session's budget is spent (`budget.handBackAt`, `null` off), the next action that costs points comes back to you once with the budget versus what was spent. A yes lets the run go on to the cap, where the hard stop is unchanged. See [The budget](#the-budget).
-- **Drill:** 6 new cases for replay and an unusable record, and 3 for the budget hand-back. 57 cases, all passing.
+- **Hidden spellings of a secret file:** `cat .e[*n]v`, `cat .e{n,}v`, `{cat,.env}`, `cat .e${x:-n}v`, and `cat $(printf '\x2eenv')` are refused like `cat .env`. burgee resolves the spelling to what the command would touch; it does not read intent.
+- **Drill:** 6 new cases for replay and an unusable record, 3 for the budget hand-back, and 2 for hidden spellings. 59 cases, all passing.
 
 ## What's new in 0.6.0 — Age of Intent
 
