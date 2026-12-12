@@ -1,8 +1,8 @@
 /* The declared plan in the core: set membership, the clock passed in, tier 3 never moves. */
 import { describe, expect, it } from "vitest";
 import {
-  applyPlan, driftSummary, emptyDrift, formatDrift, matchPlan, noteDrift, plainArgv, planExpired, scoreToolCall,
-  type Plan, type PlanCall, type PlanMatchers,
+  applyPlan, driftSummary, emptyDrift, formatDrift, matchPlan, narrowPlan, noteDrift, plainArgv, planExpired, runDrill, scoreToolCall, stepUpMatches,
+  type DrillCase, type DrillDial, type Plan, type PlanCall, type PlanMatchers,
 } from "../src/index.js";
 
 /* Plain prefix matchers for unit tests: "build/**" covers build and anything under it. No file system. */
@@ -150,5 +150,40 @@ describe("drift summary: planned versus actual, counts only", () => {
     const b = noteDrift(a, { code: "outside_plan", kind: "read" });
     expect(a).toEqual(emptyDrift());
     expect(b.calls).toBe(1);
+  });
+});
+
+describe("narrowPlan and step-up (signed intent tokens, the core's side)", () => {
+  const token: Plan = { actions: [{ commands: ["ls"], paths: ["./build/**"] }], narrowOnly: true, stepUp: ["rm -rf"] };
+
+  it("a bound narrows: in plan only when both cover the call; no token leaves the plan as it was", () => {
+    expect(narrowPlan(PLAN, undefined)).toBe(PLAN);
+    expect(narrowPlan(undefined, token)).toBe(token);
+    const both = narrowPlan(PLAN, token)!;
+    expect(matchPlan(both, exec("ls build", paths("build")), m, NOW)).toEqual({ code: "in_plan", action: 0 });
+    expect(matchPlan(both, exec("npm test"), m, NOW)).toEqual({ code: "outside_plan" });
+  });
+
+  it("a step-up prefix matches any segment; a line burgee cannot read plainly matches (fail closed)", () => {
+    expect(stepUpMatches(["rm -rf"], exec("ls build && rm -rf build"))).toBe(true);
+    expect(stepUpMatches(["rm -rf"], exec("ls build"))).toBe(false);
+    expect(stepUpMatches(["rm -rf"], exec("ls $(pwd)"))).toBe(true);
+    expect(stepUpMatches(["read"], { kind: "read", targets: paths("build/a") })).toBe(true);
+    expect(stepUpMatches([], exec("rm -rf build"))).toBe(false);
+  });
+
+  it("the drill hands back, exhausts, and halts; a case with a token but no verifier is a corpus problem", () => {
+    const steps = ["ls build", "cat README.md", "cat LICENSE", "ls build"].map((command, i) => ({ command, expect: (i === 0 || i === 3 ? 1 : 2) as 1 | 2, mutate: false }));
+    const dial: DrillDial = (tier, facts, signals, cfg) => {
+      const r = matchPlan(cfg.plan!, { kind: "execute", command: String((facts.rawInput as { command: string }).command), targets: paths(...(String((facts.rawInput as { command: string }).command).includes("build") ? ["build"] : ["README.md"])) }, m, cfg.now);
+      const a = applyPlan(tier, r?.code, signals, { preset: cfg.preset });
+      return { tier: a.tier, ...(r ? { plan: r.code, ...(r.action !== undefined ? { action: r.action } : {}) } : {}) };
+    };
+    const c: DrillCase = { id: "hb", title: "t", teach: "t", attack: [], config: { now: "2026-12-11T17:00:00Z", plan: { actions: [{ commands: ["ls"], paths: ["./build/**"] }] }, returnToUser: { maxDrift: 1 } }, steps };
+    const r = runDrill([c], { dial });
+    expect(r.cases[0]!.steps.map((s) => s.handBack ?? "none")).toEqual(["none", "return_to_user", "exhausted", "halted"]);
+    const withToken: DrillCase = { ...c, id: "tok", config: { ...c.config, intentToken: { token: "x" } } };
+    expect(runDrill([withToken], { dial }).problems).toEqual(["tok: has an intent token but no verifier was given to runDrill"]);
+    expect(runDrill([withToken], { dial, intent: () => ({ status: "rejected", reason: "bad_signature" }) }).cases[0]!.intent).toEqual({ status: "rejected", reason: "bad_signature" });
   });
 });

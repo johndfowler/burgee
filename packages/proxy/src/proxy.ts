@@ -13,7 +13,10 @@
        reported, and the riskiest stop the session
      - a delete tripwire: too many deletes in a row and further deletes are refused
    A declared plan (optional) adds (just-in-time, task-scoped permission): each call is checked against a short list of
-   allowed actions for the task; a call outside it asks a person, and a drift summary is kept per session.
+   allowed actions for the task; a call outside it is handed back to a person with a plain summary (return_to_user),
+   too many such calls stop the session (drift_exhausted), and a drift summary is kept per session. The plan may come
+   from a signed intent token (intent-token.ts), verified once at start and bound to the first session; it can only
+   narrow what burgee.json allows.
    A self-check (optional, integrity.ts) runs before each decision: when burgee's own settings or program files changed
    after it started, every session is stopped and every later request and prompt is refused (fail closed).
    An exception while scoring or learning a step also fails closed: that one step is refused (reason internal_error,
@@ -23,11 +26,12 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { decide, driftSummary, emptyDrift, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
-import { budgetOf, effectiveOf, planOf, policyOf, type GateConfig } from "./config.js";
+import { decide, driftCount, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
+import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { planStep } from "./plan.js";
 import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
-import { recordDecision, recordDrift, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
+import { recordDecision, recordDrift, recordIntent, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, type PersonAnswerCode } from "./status.js";
@@ -63,6 +67,8 @@ export type GateEvent = {
   scoped?: boolean;
   /* With a declared plan: whether this call was inside it (in_plan), outside it (outside_plan), or the plan had expired. */
   plan?: PlanCode;
+  /* With a plan: the call was handed back to a person (return_to_user), or drifted once too often (exhausted). */
+  handBack?: Exclude<HandBack, "none">;
   /* The signals behind the tier, and the MITRE ATT&CK technique IDs they can be evidence of (empty when none fits). */
   signals?: Signal[];
   attack?: string[];
@@ -140,6 +146,11 @@ export type GateOptions = {
   now?: () => number;
   /* Called once per session that had a declared plan, when the gate closes: planned versus actual, counts only. */
   onDrift?: (d: DriftSummary & { sessionId: string }) => void;
+  /* A signed intent token, already verified (intent-token.ts, verifyIntentToken). A verified one narrows the plan of the
+     first session only (bound to it); a rejected one is ignored and its reason recorded (fail closed to burgee.json). */
+  intent?: IntentResult;
+  /* Called when the token is bound to a session, or refused for one. Fixed codes and the token's hash prefix only. */
+  onIntent?: (e: { sessionId?: string; status: "verified" | "rejected"; reason: string; id?: string }) => void;
   /* With a Workload Authorization Grant: which agent the grant names. When it returns one, the budget is kept per agent
      (across every session of that agent in this burgee process, so a new session does not reset it), the local
      approval prompt names the agent, and telemetry carries the agent's salted hash. */
@@ -172,6 +183,10 @@ type SessionState = {
   fullAccessIds: Set<string>;
   /* Planned versus actual, when a plan is declared. */
   drift: DriftState;
+  /* The plan this session is checked against: burgee.json's, narrowed by the intent token when it is bound here. */
+  plan?: Plan;
+  /* The bound intent token's id (first 16 hex characters of its SHA-256), when one narrows this session. */
+  intent?: string;
 };
 const MAX_SEEN = 2000;
 
@@ -189,6 +204,8 @@ type DecisionMeta = {
   agentHash?: string;
   attack?: readonly string[];
   scoped?: boolean;
+  handBack?: Exclude<HandBack, "none">;
+  intent?: string;
 };
 type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
 const key = (id: unknown) => JSON.stringify(id);
@@ -248,14 +265,41 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const scopesDeclared = cfg.scopes.paths.length + cfg.scopes.branches.length + cfg.scopes.hosts.length > 0;
   const dial = (tier: 1 | 2 | 3, facts: ToolCallFacts, signals: readonly Signal[], cwd: string | undefined) =>
     applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath });
-  const plan = planOf(cfg);
+  const localPlan = planOf(cfg);
+  const handBackCfg = handBackOf(cfg);
   const now = opts.now ?? (() => Date.now());
+  /* The intent token binds to the first session the gate sees; any later session runs on burgee.json's plan alone. */
+  const intent = opts.intent;
+  let intentBoundTo: string | undefined;
 
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
-    if (!s) { s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift() }; sessions.set(id, s); }
+    if (!s) {
+      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), ...(localPlan ? { plan: localPlan } : {}) };
+      sessions.set(id, s);
+      bindIntent(id, s);
+    }
     return s;
   };
+  function bindIntent(id: string, s: SessionState): void {
+    if (!intent) return;
+    let status: "verified" | "rejected" = intent.status;
+    let reason: string = intent.reason;
+    if (intent.status === "verified") {
+      if (intentBoundTo === undefined) {
+        intentBoundTo = id;
+        s.plan = combinePlans(localPlan, intent.plan);
+        s.intent = intentIdOf(intent.tokenHash);
+      } else { status = "rejected"; reason = "bound_to_another_session"; }
+    }
+    const tokenHash = intent.tokenHash;
+    recordIntent({ status, reason, ...(tokenHash ? { id: intentIdOf(tokenHash) } : {}) });
+    if (ledger?.event) {
+      try { ledger.event({ type: "intent_token", status, reason, session: sanitizeSessionId(id), ...(tokenHash ? { tokenHash } : {}), ...(status === "verified" && intent.status === "verified" ? { jtiHash: intent.jtiHash } : {}) }); }
+      catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
+    opts.onIntent?.({ sessionId: id, status, reason, ...(tokenHash ? { id: intentIdOf(tokenHash) } : {}) });
+  }
   /* The budget key is fixed when a session first spends, so a refund lands where the reservation was made. */
   const budgetKey = (s: string): string => {
     let k = budgetKeys.get(s);
@@ -277,6 +321,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           ...(meta.signals ? { signals: meta.signals } : {}), attack: meta.attack ?? [], decision: meta.decision, reason: meta.reason, cost: meta.cost,
           spent, cap: budget.cap, scorer: meta.scorer, ...(meta.plan ? { plan: meta.plan } : {}), ...(meta.scoped ? { scoped: true } : {}),
           ...(personAnswer ? { personAnswer } : {}), ...(meta.agentHash ? { agentHash: meta.agentHash } : {}),
+          ...(meta.handBack ? { handBack: meta.handBack } : {}), ...(meta.intent ? { intent: meta.intent } : {}),
         });
       } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
     }
@@ -389,6 +434,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const auditNow = (status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined;
     if (auditNow) st.audited.add(id);
     let audit: { tool?: string; kind: string; tier: 1 | 2 | 3; signals: Signal[] } | undefined;
+    let driftStop = false;
     try {
       /* Learn when the call's input arrives, or when it carries a file diff (not on every chunk of command output). */
       if (u.rawInput !== undefined || (Array.isArray(u.content) && u.content.some((c) => (c as { type?: unknown })?.type === "diff"))) st.memory = learnToolCall(st.memory, facts, { cwd });
@@ -398,8 +444,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       if (auditNow) {
         const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
         const scoped = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
-        const planned = planStep(scoped, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted: isTainted(st.memory) });
+        const planned = planStep(scoped, facts, mapped.signals, { plan: st.plan, preset: cfg.preset, now: now(), cwd, realpath, tainted: isTainted(st.memory) });
         if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
+        /* An unasked call cannot be handed back (it already ran), but it counts as drift, and too much drift stops the session. */
+        if (handBack(planned.code, { drift: driftCount(st.drift), tier: planned.tier, config: handBackCfg }) === "exhausted") driftStop = true;
         audit = { tool: toolLabel(facts), kind: mapped.kind, tier: planned.tier, signals: mapped.signals };
       }
     } catch (e) {
@@ -412,6 +460,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       notice({ sessionId, code: "unasked_action", ...(audit.tool ? { tool: audit.tool } : {}), kind: audit.kind, tier: audit.tier, signals: audit.signals, action: stop ? "halt" : "warn" });
       if (stop) await halt(sessionId, "session_halted");
     }
+    if (driftStop) await halt(sessionId, "drift_exhausted");
   }
 
   const pick = (options: PermissionOption[], kind: "allow_once" | "reject_once" | "allow_always"): PermissionOption | undefined =>
@@ -488,27 +537,38 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       const scopedStep = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
       /* Then the declared plan: inside it a tier 2 step may drop to tier 1; outside it a tier 1 step (even one a scope
          lowered) goes back to a person. Tier 3 never moves. */
-      const planned = planStep(scopedStep.tier, facts, mapped.signals, { plan, preset: cfg.preset, now: now(), cwd, realpath, tainted });
+      const planned = planStep(scopedStep.tier, facts, mapped.signals, { plan: st.plan, preset: cfg.preset, now: now(), cwd, realpath, tainted });
       const dialed = { tier: planned.tier, scoped: scopedStep.scoped && !planned.raised };
       const state = stateOf(p.sessionId);
       const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
       const decided = decide(dialed.tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
       if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
-      const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}), ...(planned.code ? { plan: planned.code } : {}) };
-      scored = { mapped, scorer, planned, dialed, state, decided, extra, tier: dialed.tier };
+      /* Hand back on drift: off the plan (or past it) the call pauses for a person; one drift too many stops the session. */
+      const hb = handBack(planned.code, { stepUp: planned.stepUp, drift: driftCount(st.drift), tier: dialed.tier, config: handBackCfg });
+      const summary = hb === "return_to_user" && planned.code && st.plan
+        ? formatHandBack({ code: planned.code, stepUp: planned.stepUp, planned: st.plan.actions.length, used: st.drift.used.length, kind: mapped.kind, tier: dialed.tier, signals: mapped.signals, drift: driftCount(st.drift), maxDrift: handBackCfg!.maxDrift })
+        : undefined;
+      const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}), ...(planned.code ? { plan: planned.code } : {}), ...(hb !== "none" ? { handBack: hb } : {}), ...(summary ? { summary } : {}) };
+      scored = { mapped, scorer, planned, dialed, state, decided, extra, tier: dialed.tier, hb, summary };
     } catch (e) {
       internalError(p.sessionId, "permission", e);
       selfCheck();
       await refuseInternal(msg, p.sessionId, tool, span, who?.hash);
       return;
     }
-    const { mapped, scorer, planned, dialed, state, extra, tier } = scored;
+    const { mapped, scorer, planned, dialed, state, extra, tier, summary } = scored;
+    let hb = scored.hb;
     const changed = selfCheck();
     if (changed) for (const sid of new Set([p.sessionId, ...sessions.keys()])) await halt(sid, "self_changed");
     let { decision, reason, cost } = changed ? { decision: "deny" as const, reason: "self_changed" as Reason, cost: 0 }
-      : st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 } : scored.decided;
+      : st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 }
+      : hb === "exhausted" ? { decision: "deny" as const, reason: "drift_exhausted" as Reason, cost: 0 } : scored.decided;
     /* A step that asks a person only because it is outside (or past) the plan says so. */
     if (decision === "forward" && planned.raised && planned.code && planned.code !== "in_plan") reason = planned.code;
+    /* A step handed back to a person says why: outside the plan, past it, or a step-up action inside it. */
+    if (decision === "forward" && hb === "return_to_user" && planned.code) reason = planned.stepUp || planned.code === "in_plan" ? "return_to_user" : planned.code;
+    if (hb === "return_to_user" && decision !== "forward") hb = "none";
+    if (reason === "drift_exhausted") await halt(p.sessionId, "drift_exhausted");
     const options = p.options as PermissionOption[];
     let chosen: PermissionOption | undefined;
     if (decision === "allow") {
@@ -517,9 +577,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     }
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
     const planCode = planned.code;
-    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) };
-    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}) });
-    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
+    const hbCode = hb !== "none" && (hb !== "exhausted" || reason === "drift_exhausted") ? hb : undefined;
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) };
+    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) });
+    opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(hbCode ? { handBack: hbCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
     if (decision === "allow") {
@@ -542,7 +603,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cost,
             spent,
             cap: budget.cap,
-            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}) }),
+            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(hbCode && summary ? { handBack: summary } : {}) }),
           });
         } catch {
           outcome = "reject";
@@ -590,7 +651,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
-        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}) }), tier, reason) : msg as AnyMessage);
+        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(hbCode && summary ? { handBack: summary } : {}) }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();
@@ -742,8 +803,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     emitDecision(p.meta, spent, "cancelled");
   }
   /* Planned versus actual, once per session that had a plan. Counts and fixed codes only. */
-  if (plan) for (const [sessionId, st] of sessions) {
-    const d = driftSummary(plan, st.drift);
+  for (const [sessionId, st] of sessions) {
+    if (!st.plan) continue;
+    const d = driftSummary(st.plan, st.drift);
     recordDrift(d);
     opts.onDrift?.({ ...d, sessionId });
   }

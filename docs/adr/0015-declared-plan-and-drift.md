@@ -43,8 +43,8 @@ Audit: each decision span carries `burgee.plan` (`in_plan`, `outside_plan`, `pla
 ## What is out of scope
 
 - **Turning a request into a plan.** That is a translation step outside burgee. It may be a person, a script, or a model. burgee checks drift from the plan it is given; whether that plan matches what the person wanted is decided before burgee runs, by whoever wrote or approved it.
-- **Signed plans.** This version reads a plain JSON envelope (`"typ": "burgee-plan+json"`) and checks its shape, not who wrote it. It refuses a file that claims to be an `intent+jwt`. Verifying a signed token belongs outside the core, with a maintained library such as `jose`, never hand-rolled; it is the next step.
-- **Step-up inside the plan** (the draft's `return_to_user_actions`): not built. Tier 2 steps that a scope could not cover still ask a person, plan or not.
+- **Signed plans.** This version reads a plain JSON envelope (`"typ": "burgee-plan+json"`) and checks its shape, not who wrote it. It refuses a file that claims to be an `intent+jwt`. Verifying a signed token belongs outside the core, with a maintained library such as `jose`, never hand-rolled. (Built later, in the proxy: [ADR 0018](0018-signed-intent-tokens-and-hand-back.md).)
+- **Step-up inside the plan** (the draft's `return_to_user_actions`): not built here. Tier 2 steps that a scope could not cover still ask a person, plan or not. (Built later, with hand back on drift: [ADR 0018](0018-signed-intent-tokens-and-hand-back.md).)
 
 ## Consequences
 

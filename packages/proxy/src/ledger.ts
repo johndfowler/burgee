@@ -55,6 +55,10 @@ export type LedgerDecision = {
   scoped?: boolean;
   personAnswer?: string;
   agentHash?: string;
+  /* With a plan: "return_to_user" (handed back to a person) or "exhausted" (drift stopped the session). */
+  handBack?: string;
+  /* With a bound intent token: the first 16 hex characters of the token's SHA-256. Never the token. */
+  intent?: string;
 };
 
 export type LedgerRecord = Record<string, unknown> & { v: number; seq: number; prev: string; alg: LedgerAlg; hash: string; sig: string; pqSig?: string };
@@ -128,7 +132,10 @@ export function loadOrCreatePqKey(file: string, backend: MlDsaBackend = mlDsa())
 /* A self-check event (integrity.ts): what burgee pinned at start, or the first change it found. Roles and hashes only. */
 export type LedgerSelfEvent =
   | { type: "self_pinned"; self: string; config: number; program: number }
-  | { type: "self_changed"; role: "config" | "program"; problem: "changed" | "missing" | "unreadable"; pinned: string; found?: string };
+  | { type: "self_changed"; role: "config" | "program"; problem: "changed" | "missing" | "unreadable"; pinned: string; found?: string }
+  /* A signed intent token bound to a session (verified) or refused for it, with a fixed reason code. The token's and its
+     jti's SHA-256 only, never the token, its claims, or its plan. */
+  | { type: "intent_token"; status: "verified" | "rejected"; reason: string; session: string; tokenHash?: string; jtiHash?: string };
 
 export type Ledger = { append(d: LedgerDecision): void; event?(e: LedgerSelfEvent): void; head(): { seq: number; hash: string } };
 
@@ -201,11 +208,15 @@ export function openLedger(o: LedgerOptions): Ledger {
         ...(d.signals ? { signals: [...d.signals] } : {}), attack: [...d.attack], decision: d.decision, reason: d.reason, cost: d.cost,
         spent: d.spent, cap: d.cap, scorer: d.scorer, ...(d.plan ? { plan: d.plan } : {}), ...(d.scoped ? { scoped: true } : {}),
         ...(d.personAnswer ? { personAnswer: d.personAnswer } : {}), ...(d.agentHash ? { agentHash: d.agentHash } : {}),
+        ...(d.handBack ? { handBack: d.handBack } : {}), ...(d.intent ? { intent: d.intent } : {}),
       });
     },
     event(e) {
-      const hex = (v: string) => { if (!/^[0-9a-f]{64}$/.test(v)) throw new Error("burgee: a self-check hash must be 64 hex characters"); return v; };
-      if (e.type === "self_pinned") write({ type: e.type, self: hex(e.self), config: e.config, program: e.program });
+      const hex = (v: string) => { if (!/^[0-9a-f]{64}$/.test(v)) throw new Error("burgee: a ledger hash must be 64 hex characters"); return v; };
+      if (e.type === "intent_token") {
+        if (!/^[a-z_]{1,40}$/.test(e.reason)) throw new Error("burgee: an intent token reason must be a fixed code");
+        write({ type: e.type, status: e.status, reason: e.reason, session: e.session, ...(e.tokenHash ? { tokenHash: hex(e.tokenHash) } : {}), ...(e.jtiHash ? { jtiHash: hex(e.jtiHash) } : {}) });
+      } else if (e.type === "self_pinned") write({ type: e.type, self: hex(e.self), config: e.config, program: e.program });
       else write({ type: e.type, role: e.role, problem: e.problem, pinned: hex(e.pinned), ...(e.found ? { found: hex(e.found) } : {}) });
     },
     head: () => ({ seq, hash: prev }),
