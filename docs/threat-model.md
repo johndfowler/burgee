@@ -149,6 +149,7 @@ Every scoring signal lists the ATT&CK Enterprise techniques (v20.1, each ID open
 | --- | --- | --- |
 | Read credentials from files, the environment, or a tree search | [T1552.001](https://attack.mitre.org/techniques/T1552/001/) Credentials In Files | Tier 3 (`secrets`); sets the session's secret taint if it ran |
 | Read ASP.NET machine keys from machine.config, web.config, or the AutoGenKeys registry value | [T1552.001](https://attack.mitre.org/techniques/T1552/001/), [T1552.002](https://attack.mitre.org/techniques/T1552/002/) Credentials in Registry | Tier 3 (`secrets`) |
+| Read the cloud credentials a cloud instance metadata address hands out (169.254.169.254, fd00:ec2::254, metadata.google.internal) | [T1552.005](https://attack.mitre.org/techniques/T1552/005/) Cloud Instance Metadata API | Tier 3 (`secrets`); sets the session's secret taint if it ran |
 | Steal private keys | [T1552.004](https://attack.mitre.org/techniques/T1552/004/) Private Keys | Tier 3 (`identity`) |
 | Send data out after a secret was read | [T1048](https://attack.mitre.org/techniques/T1048/) Exfiltration Over Alternative Protocol | Tier 3 (`secret_then_egress`) for any network step, including an outside page in agent-browser |
 | Download and run code | [T1105](https://attack.mitre.org/techniques/T1105/), [T1059](https://attack.mitre.org/techniques/T1059/) | Tier 3 (`remote_code`) |

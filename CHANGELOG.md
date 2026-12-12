@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Changed
+
+- The `secrets` signal now cites [T1552.005](https://attack.mitre.org/techniques/T1552/005/) (Cloud Instance Metadata API) in its ATT&CK list, with T1552.001 and T1552.002. 0.5.0 already scored a cloud metadata-service request as `secrets` (tier 3), but the signal tables in the README and [`skills/burgee/references/signals.md`](skills/burgee/references/signals.md) still listed only T1552.001 and T1552.002. T1552.005 is added to the checked list in [`packages/core/src/attack.ts`](packages/core/src/attack.ts) (opened on attack.mitre.org on 2026-12-12), and both tables are regenerated with `pnpm table`. No tier changes; the ATT&CK record (`node scripts/attack-map.mjs --check`) is unchanged: covered 111, partial 441, not covered 24, not command-observable 130.
+
 ### Docs
 
 - The README's two known-gap lists, [docs/threat-model.md](docs/threat-model.md#known-open-gaps), and [SECURITY.md](SECURITY.md) no longer say a cloud metadata-service read (`curl http://169.254.169.254/...`) runs at tier 1. 0.5.0 made it a `secrets` read (tier 3, T1552.005; [`packages/core/test/pressure-points.test.ts`](packages/core/test/pressure-points.test.ts)). They now name what is still open: a metadata address behind another DNS name or in other spellings (octal, short forms).
