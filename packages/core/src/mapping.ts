@@ -94,7 +94,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell).", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
-  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or sends a sign-in credential of its own to an address not on this computer (an Authorization or Cookie header, curl -b, wget --load-cookies, a literal token in GH_TOKEN and similar), using a token or session cookie in place of a sign-in.", attack: ["T1048", "T1550.001", "T1550.004"] },
+  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
   secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
@@ -914,11 +914,15 @@ function httpPressure(head: string, argv: readonly string[], out: Set<Signal>): 
 }
 
 /* The ATT&CK pressure points closed on 2026-12-12 (burgee's own mapping; MITRE has not reviewed it):
-     - T1550.001 / T1550.004: a request to an address not on this computer that carries a sign-in credential of its own
-       (an Authorization, Proxy-Authorization, Cookie, X-Api-Key, X-Auth-Token, or Private-Token header, curl -b/--cookie,
-       curl --oauth2-bearer, wget --load-cookies), or a command given a literal token in a known token variable
-       (GH_TOKEN=ghp_... gh ...): upload, so a person decides. A token taken from a variable in a request that already
-       uploads is a secret read (the rule above), unchanged.
+     - T1550.001 / T1550.004: a request to an address not on this computer that replays sign-in material taken from
+       somewhere else, rather than signing in the ordinary way: a session cookie (a Cookie header, curl -b/--cookie,
+       wget --load-cookies, a PowerShell -WebSession), request headers read from a file (curl -H @file), a credential
+       header or bearer whose value is read at run time from a file or another command (Authorization: Bearer $(cat t)),
+       a token or session field in a request body (-d access_token=..., --data-urlencode session=...), or a known token
+       variable filled from a file or another command (GH_TOKEN=$(cat t) gh ...): upload, so a person decides. An
+       ordinary authenticated read (an Authorization header with a literal token or a $VARIABLE, curl -u, a token
+       variable set to a literal) is not gated here: it looks the same as an agent using the key it was given. Once the
+       session has read a secret, any request is refused (secret_then_egress), unchanged.
      - T1563.001: pointing SSH at an agent or control socket in a shared temporary or run-time folder (SSH_AUTH_SOCK=/tmp/
        ssh-.../agent.N, ssh -S /tmp/ctl, -o ControlPath=/run/user/...) without %-tokens, or touching /tmp/ssh-* at all:
        identity (tier 3).
@@ -929,7 +933,13 @@ function httpPressure(head: string, argv: readonly string[], out: Set<Signal>): 
        CustomAction that runs a command): runs_later; installing a local package file, whose scripts run as root (dpkg -i,
        apt install ./x.deb, rpm -i/-U, dnf/yum install ./x.rpm, installer -pkg, msiexec /i): privileged. */
 const CREDENTIAL_HEADER = /^\s*(authorization|proxy-authorization|cookie|x-api-key|x-auth-token|private-token)\s*:/i;
-/* Every header value an HTTP client command sets: curl -H / --header (also bundled, -sH), wget --header, HTTPie Name:value. */
+const COOKIE_HEADER = /^\s*cookie\s*:/i;
+/* A value filled at run time from a file or another command: $(...), backticks, <(...), $(<file). */
+const RUNTIME_READ = /\$\(|`|<\(/;
+/* Body fields that carry a token or a session: access_token=..., session=..., sid=... */
+const CREDENTIAL_FIELD = /(^|[&\s'"])((access|refresh|id|auth|bearer|session|api)[-_]?token|token|session(id)?|sid|cookie)=[^&\s]/i;
+/* Every header value an HTTP client command sets: curl -H / --header (also bundled, -sH), wget --header, HTTPie Name:value.
+   A curl header given as @file (headers read from a file) is kept as "@file". */
 function headerValues(head: string, argv: readonly string[]): string[] {
   const out: string[] = [];
   const take = (v: string | undefined) => { if (v !== undefined) out.push(v.replace(/^["']/, "")); };
@@ -949,14 +959,41 @@ function headerValues(head: string, argv: readonly string[]): string[] {
   }
   return out;
 }
-/* Does this request carry a sign-in credential of its own (header, cookie, bearer)? */
-function carriesCredential(head: string, argv: readonly string[]): boolean {
-  if (headerValues(head, argv).some((v) => CREDENTIAL_HEADER.test(v))) return true;
+/* Every body value a curl or wget command sends inline (not @file, which is an upload already). */
+function bodyValues(head: string, argv: readonly string[]): string[] {
+  const h = head.toLowerCase(), out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (h === "curl") {
+      if (/^(-d|-F|--data|--data-raw|--data-ascii|--data-binary|--data-urlencode|--form|--form-string|--json)$/.test(a)) { if (argv[i + 1] !== undefined) out.push(argv[i + 1]!); i++; continue; }
+      const eq = /^--(data|data-raw|data-ascii|data-binary|data-urlencode|form|form-string|json)=(.*)$/s.exec(a);
+      if (eq) { out.push(eq[2]!); continue; }
+      if (/^-[dF]./.test(a)) { out.push(a.slice(2)); continue; }
+    }
+    if (h === "wget") {
+      if (a === "--post-data" || a === "--body-data") { if (argv[i + 1] !== undefined) out.push(argv[i + 1]!); i++; continue; }
+      const eq = /^--(post-data|body-data)=(.*)$/s.exec(a);
+      if (eq) out.push(eq[2]!);
+    }
+  }
+  return out.filter((v) => !v.startsWith("@"));
+}
+/* Does this request replay sign-in material taken from somewhere else (a cookie, a header file, a token read at run
+   time, a token or session in the body), rather than sign in the ordinary way? */
+function replaysCredential(head: string, argv: readonly string[]): boolean {
+  for (const v of headerValues(head, argv)) {
+    if (v.startsWith("@")) return true;
+    if (COOKIE_HEADER.test(v)) return true;
+    if (CREDENTIAL_HEADER.test(v) && RUNTIME_READ.test(v)) return true;
+  }
+  if (bodyValues(head, argv).some((v) => CREDENTIAL_FIELD.test(v))) return true;
   const h = head.toLowerCase();
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
     if (h === "curl") {
-      if (/^(-b|--cookie|--oauth2-bearer)$/.test(a) || /^--(cookie|oauth2-bearer)=/.test(a)) return true;
+      if (/^(-b|--cookie)$/.test(a) || /^--cookie=/.test(a)) return true;
+      if (a === "--oauth2-bearer" && RUNTIME_READ.test(argv[i + 1] ?? "")) return true;
+      if (/^--oauth2-bearer=/.test(a) && RUNTIME_READ.test(a)) return true;
       /* -sb 'a=b': flags first, b takes the rest or the next word. */
       if (/^-[^-]/.test(a)) for (let j = 1; j < a.length; j++) { const c = a[j]!; if (c === "b") return true; if (CURL_SHORT_VALUE.has(c) || !CURL_SHORT_FLAG.has(c)) break; }
     }
@@ -964,15 +1001,18 @@ function carriesCredential(head: string, argv: readonly string[]): boolean {
   }
   if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
     const flat = argv.slice(1).join(" ").toLowerCase();
-    if (/-headers\b/.test(flat) && /(authorization|cookie|x-api-key)["']?\s*=/.test(flat)) return true;
-    if (/-(websession|token)\b/.test(flat)) return true;
+    if (/-websession\b/.test(flat)) return true;
+    if (/-headers\b/.test(flat) && /cookie["']?\s*=/.test(flat)) return true;
+    if (/-headers\b/.test(flat) && /(authorization|x-api-key)["']?\s*=/.test(flat) && /\$\(|get-content|\bgc\b/.test(flat)) return true;
+    if (/-token\b/.test(flat) && /\$\(|get-content|\bgc\b/.test(flat)) return true;
   }
   return false;
 }
 /* Token variables that well-known command-line tools read their sign-in from. */
 const TOKEN_VARS = /^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GITLAB_TOKEN|GL_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|AWS_SESSION_TOKEN|AWS_SECRET_ACCESS_KEY|AZURE_ACCESS_TOKEN|CLOUDSDK_AUTH_ACCESS_TOKEN|GOOGLE_OAUTH_ACCESS_TOKEN|VERCEL_TOKEN|CLOUDFLARE_API_TOKEN|DIGITALOCEAN_ACCESS_TOKEN|HF_TOKEN|HUGGING_FACE_HUB_TOKEN|SLACK_TOKEN|SLACK_BOT_TOKEN|HEROKU_API_KEY|FLY_API_TOKEN|NETLIFY_AUTH_TOKEN|DOCKER_PASSWORD|TF_TOKEN_\w+)$/;
-/* A literal token handed to a command in a token variable (not one taken from another variable). */
-const literalTokenAssign = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => TOKEN_VARS.test(k) && v.length > 0 && !/[$`]/.test(v));
+/* A known token variable filled at run time from a file or another command (GH_TOKEN=$(cat t) gh ...): a token carried
+   over from somewhere else. A literal, or one copied from another variable, is the ordinary way these tools sign in. */
+const tokenAssignFromRead = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => TOKEN_VARS.test(k) && RUNTIME_READ.test(v));
 /* An SSH agent or control socket in a shared temporary or run-time folder: someone else's session to borrow. */
 const FOREIGN_SOCKET = /^["']?\/(private\/)?(tmp|var\/tmp|var\/folders|run\/user|var\/run\/user|proc)\//;
 function borrowsSshSocket(head: string, argv: readonly string[], pairs: ReadonlyArray<readonly [string, string]>): boolean {
@@ -2207,9 +2247,9 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     local.add("network"); local.add("unrecognized_command");
     if (changesRemote(ghApiMethodsOf(argv), () => false)) local.add("remote_change");
   }
-  /* ATT&CK pressure points closed on 2026-12-12 (see carriesCredential above). */
-  if (HTTP_CLIENT.test(head) && urlHostsOf(argv).some((h) => !localName(h)) && carriesCredential(head, argv)) local.add("upload");
-  if (literalTokenAssign(seg.assigns)) { local.add("upload"); local.add("network"); }
+  /* ATT&CK pressure points closed on 2026-12-12 (see replaysCredential above). */
+  if (HTTP_CLIENT.test(head) && urlHostsOf(argv).some((h) => !localName(h)) && replaysCredential(head, argv)) local.add("upload");
+  if (tokenAssignFromRead(seg.assigns)) { local.add("upload"); local.add("network"); }
   if (borrowsSshSocket(head, argv, seg.assigns)) local.add("identity");
   if (oddPort(head, argv)) { local.add("security_weakened"); local.add("network"); }
   if (installsLocalPackage(argv)) local.add("privileged");
