@@ -8,6 +8,7 @@ export { approvalText, createStatusLine, statusLineFor, formatStatus, noColor, q
 export { wagClient, readGrant, hashAgent, agentLabel, WAG_TYP, JWT_BEARER, WAG_ASSERTION_ENV, TELEMETRY_SALT_ENV, type WagClient, type WagSettings, type AgentIdentity } from "./wag.js";
 export { ledgerPathsOf, loadConfig, loadPlanEnvelope, planEnvelopePath, intentTokenPaths, replayStorePathOf, handBackOf, intentSettingsOf, parseConfig, planOf, skipsPermissions, effectiveOf, wagResourceOf, ConfigSchema, PlanActionSchema, PlanEnvelopeSchema, DEFAULT_REMOTE_URL, PRESETS, type GateConfig, type PlanEnvelope } from "./config.js";
 export { planStep, planCallOf, planMatchers } from "./plan.js";
+export { gateStep, drillDial, type GateStepOptions } from "./gate-step.js";
 export { verifyIntentToken, loadIntentKeys, planOfClaims, combinePlans, jktOf, intentIdOf, INTENT_ALGORITHMS, DEFAULT_INTENT_ALGORITHMS, INTENT_REASONS, INTENT_TYP, BURGEE_RAR_TYPE, APPROVAL_CONTEXTS, type IntentResult, type IntentReason, type IntentSettings, type IntentAlgorithm } from "./intent-token.js";
 export { claimIntentToken, recordUse, admit, parseReplayStore, formatReplayStore, replayIdOf, replayStoreNextTo, replayLockOf, MAX_USED_ENTRIES, REPLAY_STORE_VERSION, REPLAY_LOCK_WAIT_MS, type ReplayStore, type UsedEntry } from "./intent-replay.js";
 export { drillIntent, type DrillTokenFixtures, type DrillIntentConfig } from "./drill-intent.js";

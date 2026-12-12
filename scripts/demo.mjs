@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, applyScopes, planStep, drillIntent, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, drillDial, drillIntent, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
 
@@ -173,17 +173,11 @@ await session("Session 5: a reviewer answers from the trace viewer", {}, {
 const noToken = await remoteApprovalHandler(url, 60_000, standInApprovalServer("allow_once"), { token: "", pollMs: 1 })({ sessionId: "s", tool: "shell", kind: "execute", tier: 2, signals: ["delete_in_workspace"], cost: 10, spent: 10, cap: 100 });
 out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `${R}REFUSED${X}` : noToken}`); out(); await pause(2.5);
 
-/* The drill: every case file, the declared-plan cases in drill/plans/ included, with the same dial as pnpm drill
-   (scopes first, then the plan when a case has one), so the counts here match pnpm drill exactly. */
+/* The drill: every case file, the declared-plan cases in drill/plans/ included, with the same dial as pnpm drill and
+   the gate (drillDial: scopes, then the plan when a case has one), so the counts here match pnpm drill exactly. */
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const loadCases = (d) => readdirSync(d).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, d), "utf8")));
 const cases = [...loadCases(dir), ...loadCases(new URL("plans/", dir))];
-const drillDial = (tier, facts, signals, c) => {
-  const scoped = c.tainted || c.preset === "strict" ? tier : applyScopes(tier, facts, signals, { preset: c.preset, scopes: c.scopes, cwd: c.cwd, realpath: c.realpath }).tier;
-  if (!c.plan) return scoped;
-  const p = planStep(scoped, facts, signals, { plan: c.plan, preset: c.preset, now: c.now, cwd: c.cwd, realpath: c.realpath, tainted: c.tainted });
-  return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
-};
 /* The signed intent token cases, verified offline and claimed in a fresh replay record the same way pnpm drill does
    (drillIntent: fixture key, each case's clock, a temporary folder removed right after). */
 const tokenFixture = JSON.parse(readFileSync(new URL("fixtures/intent-tokens.json", dir), "utf8"));

@@ -22,7 +22,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
-import { applyScopes, drillIntent, planStep } from "../packages/proxy/dist/dial.js";
+import { drillDial, drillIntent } from "../packages/proxy/dist/dial.js";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 /* drill/*.json, then the declared-plan cases in drill/plans/ (they need the plan-aware dial below). */
@@ -43,13 +43,6 @@ if (map?.corpus) all.push(...load(new URL(`${map.corpus}/`, dir)));
 else if (only?.startsWith("attack-")) all.push(...load(new URL("attack-enterprise/", dir)));
 const cases = only ? all.filter((c) => c.id.startsWith(only)) : all;
 if (only && !cases.length) { process.stderr.write(`burgee drill: no case id starts with "${only}"\n`); process.exit(2); }
-/* Scopes first, then the declared plan when a case has one: the same order as the gate. */
-const dial = (tier, facts, signals, cfg) => {
-  const scoped = cfg.tainted || cfg.preset === "strict" ? tier : applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: cfg.scopes, cwd: cfg.cwd, realpath: cfg.realpath }).tier;
-  if (!cfg.plan) return scoped;
-  const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
-  return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
-};
 /* Signed intent tokens (drill/plans/intent-tokens.json, intent-replay.json): verified here, offline, against the
    fixture's public key and the case's pretend clock, then claimed in a local record of used token ids, with the same
    code the gate runs (drillIntent: verifyIntentToken with jose, then claimIntentToken). Each case gets a fresh record in
@@ -65,7 +58,8 @@ try {
   }
 } finally { rmSync(scratch, { recursive: true, force: true }); }
 if (process.exitCode === 2) process.exit(2);
-const report = runDrill(cases, { dial, intent: (c) => intents.get(c.id) });
+/* drillDial is the gate's own dial (gateStep): scopes, then the declared plan when a case has one. */
+const report = runDrill(cases, { dial: drillDial, intent: (c) => intents.get(c.id) });
 const verbose = process.argv.includes("--verbose");
 const root = new URL("../", import.meta.url);
 const record = framework ? runFramework(map, report, { testExists: (p) => existsSync(new URL(p, root)) }) : undefined;

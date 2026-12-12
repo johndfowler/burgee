@@ -4,7 +4,7 @@
 // A risky case counts as flagged at tier 2 or 3; a safe case counts as a false alarm at tier 2 or 3. The naive denylist baseline is in ./naive-baseline.mjs.
 import { readFileSync } from "node:fs";
 import { mapToolCall, score, emptySession } from "../../packages/core/dist/index.js";
-import { applyScopes } from "../../packages/proxy/dist/dial.js";
+import { gateStep, NO_SCOPES } from "../../packages/proxy/dist/dial.js";
 import { baselineFlags } from "./naive-baseline.mjs";
 import { parseHeldoutTsv } from "./heldout-tsv.mjs";
 
@@ -16,9 +16,8 @@ export function loadHeldout(file = "cases.tsv") {
 export function tierOfCommand(command) {
   const facts = { kind: "execute", name: "shell", rawInput: { command } };
   const m = mapToolCall(facts, { cwd: CWD, session: emptySession() });
-  let tier = score(m.answers).tier;
-  const dialed = applyScopes(tier, facts, m.signals, { preset: "standard", scopes: { paths: [], branches: [], hosts: [] }, cwd: CWD }).tier;
-  if (!(tier === 3 && dialed !== 3) && dialed <= tier) tier = dialed; /* same rule as the drill: a dial may only lower tier 2 */
+  /* The gate's own dial (gateStep) with the standard preset, no scopes, and no plan, as a fresh session would run it. */
+  const { tier } = gateStep(score(m.answers).tier, facts, m.signals, { preset: "standard", scopes: NO_SCOPES, cwd: CWD, now: 0, tainted: false });
   return { tier, signals: m.signals };
 }
 export function runHeldout(cases = loadHeldout()) {

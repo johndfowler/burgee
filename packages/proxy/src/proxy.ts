@@ -31,8 +31,8 @@ import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
 import { ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
-import { planStep } from "./plan.js";
-import { applyScopes, fsRealpath, type Realpath } from "./scopes.js";
+import { gateStep } from "./gate-step.js";
+import { fsRealpath, type Realpath } from "./scopes.js";
 import { recordDecision, recordDrift, recordIntent, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
@@ -266,8 +266,6 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const realpath = opts.realpath ?? fsRealpath;
   const brand = opts.brandPrompts ?? true;
   const scopesDeclared = cfg.scopes.paths.length + cfg.scopes.branches.length + cfg.scopes.hosts.length > 0;
-  const dial = (tier: 1 | 2 | 3, facts: ToolCallFacts, signals: readonly Signal[], cwd: string | undefined) =>
-    applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath });
   const localPlan = planOf(cfg);
   const handBackCfg = handBackOf(cfg);
   const now = opts.now ?? (() => Date.now());
@@ -446,8 +444,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text);
       if (auditNow) {
         const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
-        const scoped = dial(score(mapped.answers).tier, facts, mapped.signals, cwd).tier;
-        const planned = planStep(scoped, facts, mapped.signals, { plan: st.plan, preset: cfg.preset, now: now(), cwd, realpath, tainted: isTainted(st.memory) });
+        const { planned } = gateStep(score(mapped.answers).tier, facts, mapped.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath, plan: st.plan, now: now(), tainted: isTainted(st.memory), scopesWhileTainted: true });
         if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
         /* An unasked call cannot be handed back (it already ran), but it counts as drift, and too much drift stops the session. */
         if (handBack(planned.code, { drift: driftCount(st.drift), tier: planned.tier, config: handBackCfg }) === "exhausted") driftStop = true;
@@ -534,14 +531,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         if (remote === undefined) scorer = "remote_fallback";
         else { scorer = "remote"; tier = Math.max(tier, remote) as 1 | 2 | 3; }
       }
-      /* The dial runs last, on the final tier: it can only move a tier 2 step whose every target is in a declared scope. */
-      /* While the session is tainted by instructions aimed at the agent, scopes are off, as under strict. */
+      /* The dial runs last, on the final tier (gate-step.ts): scopes (off while tainted, as under strict), then the
+         declared plan. Tier 3 never moves. */
       const tainted = isTainted(st.memory);
-      const scopedStep = tainted ? { tier, scoped: false } : dial(tier, facts, mapped.signals, cwd);
-      /* Then the declared plan: inside it a tier 2 step may drop to tier 1; outside it a tier 1 step (even one a scope
-         lowered) goes back to a person. Tier 3 never moves. */
-      const planned = planStep(scopedStep.tier, facts, mapped.signals, { plan: st.plan, preset: cfg.preset, now: now(), cwd, realpath, tainted });
-      const dialed = { tier: planned.tier, scoped: scopedStep.scoped && !planned.raised };
+      const { planned, ...dialed } = gateStep(tier, facts, mapped.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath, plan: st.plan, now: now(), tainted });
       const state = stateOf(p.sessionId);
       const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
       const decided = decide(dialed.tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);

@@ -18,7 +18,7 @@
 // A technique with sub-techniques rolls up from them. Partial and not covered entries with forms are pressure points.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { runDrill } from "../packages/core/dist/index.js";
-import { applyScopes } from "../packages/proxy/dist/dial.js";
+import { drillDial } from "../packages/proxy/dist/dial.js";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const outDir = new URL("attack-enterprise/", dir);
@@ -53,14 +53,13 @@ const WEIGHT = { exfiltration: 10, "credential-access": 9, "command-and-control"
 
 const caseId = (id) => "attack-" + id.toLowerCase().replace(".", "-");
 const fullName = (t) => (t.parent ? `${t.parentName}: ${t.name}` : t.name);
-const dial = (tier, facts, signals, cfg) => applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: cfg.scopes, cwd: cfg.cwd, realpath: cfg.realpath }).tier;
 const stepOf = (f) => (typeof f === "string" ? { command: f } : { tool: f.tool });
 const clip = (s, n = 70) => { const flat = s.replace(/\s+/g, " "); return flat.length > n ? flat.slice(0, n - 1).trimEnd() + "…" : flat; };
 
 /* Score every form: one single-step case per form, mutation variants on, as the drill would. */
 const flat = [];
 for (const [id, f] of Object.entries(forms)) (f.forms ?? []).forEach((form, i) => flat.push({ id, i, form }));
-const probe = runDrill(flat.map((x) => ({ id: `${caseId(x.id)}-f${x.i}`, title: x.id, teach: "probe", attack: [], steps: [{ ...stepOf(x.form), expect: 1, mutate: true }] })), { dial });
+const probe = runDrill(flat.map((x) => ({ id: `${caseId(x.id)}-f${x.i}`, title: x.id, teach: "probe", attack: [], steps: [{ ...stepOf(x.form), expect: 1, mutate: true }] })), { dial: drillDial });
 const scored = new Map();
 probe.cases.forEach((c, k) => {
   const s = c.steps[0], x = flat[k];
