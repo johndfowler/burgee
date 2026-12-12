@@ -73,3 +73,7 @@ Added 2026-12-12, six cases in `packages/core/drill/plans/intent-replay.json`: t
 - Held-out numbers are unchanged: the held-out sets have no plan.
 - Since 2026-12-12 a token works for one run. A person who restarts burgee needs a new token (a new `jti`). A setup with `requireCnf: false` and no ledger now needs `replayStore` set, or every token is refused (`no_replay_store`).
 - A token-only plan asks more than no plan (every tier 1 call off the token's list is handed back) and never less.
+
+## Notes
+
+- 2026-12-12: the same hand-back now also comes from the budget, not only the plan. `budget.handBackAt` (default 0.8 in `burgee.json`, `null` off) sends the next call that costs points to a person once the points spent reach that fraction of the cap, with reason `budget_hand_back` and a spend summary (declared budget versus actual, numbers only). It uses the same forward-to-a-person path and the same approval text slot as `return_to_user`; a yes stops the asking for that budget, a no keeps it armed, and the hard stop at the cap is unchanged. With a plan, both summaries are shown and the plan code and `handBack` stay on the record. Drill cases: `packages/core/drill/budget-handback.json` (steps may name `expectBudget` and `answer`).

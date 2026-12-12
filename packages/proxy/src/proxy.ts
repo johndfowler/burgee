@@ -4,6 +4,8 @@
      - tier 1, within budget  -> answers "allow once" itself
      - tier 2, within budget  -> forwards it to the client, so a person decides
      - tier 3, or over budget -> answers "reject" itself
+     - past budget.handBackAt of the cap (default 0.8), the next tier 1 or 2 call goes to a person once, with a spend
+       summary (budget_hand_back), on the same forward path as the plan's hand-back
    Framing uses the ACP TypeScript SDK's ndJsonStream; message shapes are the SDK's types.
    Everything the gate does not understand passes through untouched, so ACP extensions keep working.
    0.2.0 adds four guards around that seam:
@@ -26,7 +28,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { decide, driftCount, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { planStep } from "./plan.js";
@@ -207,7 +209,8 @@ type DecisionMeta = {
   handBack?: Exclude<HandBack, "none">;
   intent?: string;
 };
-type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta };
+/* budgetBack: the request was the budget hand-back; a yes to it means the budget does not ask again (ackHandBack). */
+type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta; budgetBack?: boolean };
 const key = (id: unknown) => JSON.stringify(id);
 
 /* The text a tool call update carries back: text content blocks and a string rawOutput. Anything else is not read. */
@@ -548,15 +551,20 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       const summary = hb === "return_to_user" && planned.code && st.plan
         ? formatHandBack({ code: planned.code, stepUp: planned.stepUp, planned: st.plan.actions.length, used: st.drift.used.length, kind: mapped.kind, tier: dialed.tier, signals: mapped.signals, drift: driftCount(st.drift), maxDrift: handBackCfg!.maxDrift })
         : undefined;
+      /* Hand back near the cap (budget.handBackAt): the policy forwarded this call because the budget is nearly spent. */
+      const budgetSummary = decided.reason === "budget_hand_back" && dialed.tier !== 3
+        ? formatBudgetHandBack({ spent: state.spent, actions: state.actions, tier: dialed.tier, cfg: budget })
+        : undefined;
       const extra = { ...(mapped.attack.length ? { attack: mapped.attack } : {}), ...(tainted ? { tainted: true } : {}), ...(planned.code ? { plan: planned.code } : {}), ...(hb !== "none" ? { handBack: hb } : {}), ...(summary ? { summary } : {}) };
-      scored = { mapped, scorer, planned, dialed, state, decided, extra, tier: dialed.tier, hb, summary };
+      scored = { mapped, scorer, planned, dialed, state, decided, extra, tier: dialed.tier, hb, summary, budgetSummary };
     } catch (e) {
       internalError(p.sessionId, "permission", e);
       selfCheck();
       await refuseInternal(msg, p.sessionId, tool, span, who?.hash);
       return;
     }
-    const { mapped, scorer, planned, dialed, state, extra, tier, summary } = scored;
+    const { mapped, scorer, planned, dialed, state, tier, summary, budgetSummary } = scored;
+    let extra: Record<string, unknown> = scored.extra;
     let hb = scored.hb;
     const changed = selfCheck();
     if (changed) for (const sid of new Set([p.sessionId, ...sessions.keys()])) await halt(sid, "self_changed");
@@ -568,6 +576,13 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     /* A step handed back to a person says why: outside the plan, past it, or a step-up action inside it. */
     if (decision === "forward" && hb === "return_to_user" && planned.code) reason = planned.stepUp || planned.code === "in_plan" ? "return_to_user" : planned.code;
     if (hb === "return_to_user" && decision !== "forward") hb = "none";
+    /* The budget hand-back: still a forward after every override above. Its reason wins (the plan code and the drift
+       hand-back stay on the record in their own fields), and its spend summary goes with the plan's, if any. */
+    const budgetBack = decision === "forward" && budgetSummary !== undefined;
+    if (budgetBack) {
+      reason = "budget_hand_back";
+      extra = { ...extra, budgetHandBack: true, summary: typeof extra.summary === "string" ? `${extra.summary} ${budgetSummary}` : budgetSummary };
+    }
     if (reason === "drift_exhausted") await halt(p.sessionId, "drift_exhausted");
     const options = p.options as PermissionOption[];
     let chosen: PermissionOption | undefined;
@@ -578,6 +593,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
     const planCode = planned.code;
     const hbCode = hb !== "none" && (hb !== "exhausted" || reason === "drift_exhausted") ? hb : undefined;
+    /* What the person reads with the approval: the plan's hand-back summary, the budget's, or both. */
+    const handBackText = [hbCode && summary ? summary : undefined, budgetBack ? budgetSummary : undefined].filter(Boolean).join(" ") || undefined;
     const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) };
     recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(hbCode ? { handBack: hbCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
@@ -603,7 +620,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cost,
             spent,
             cap: budget.cap,
-            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(hbCode && summary ? { handBack: summary } : {}) }),
+            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }),
           });
         } catch {
           outcome = "reject";
@@ -643,15 +660,15 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         if (code === "reject" || code === "cancelled") {
           setBudget(p.sessionId, refund(stateOf(p.sessionId), tier, budget));
           if (isDelete(mapped.signals) && st.deletesInARow > 0) st.deletesInARow--;
-        }
+        } else if (budgetBack) setBudget(p.sessionId, ackHandBack(stateOf(p.sessionId)));
         const finalSpent = stateOf(p.sessionId).spent;
         recordPersonAnswer(span, code, finalSpent);
         span.end();
         emitDecision(meta, finalSpent, code);
         await answer(msg.id, response, extra);
       } else {
-        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta });
-        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(hbCode && summary ? { handBack: summary } : {}) }), tier, reason) : msg as AnyMessage);
+        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, ...(budgetBack ? { budgetBack: true } : {}) });
+        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();
@@ -685,7 +702,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       setBudget(pending.sessionId, refund(stateOf(pending.sessionId), pending.tier, budget));
       const st = sessionOf(pending.sessionId);
       if (pending.deleted && st.deletesInARow > 0) st.deletesInARow--;
-    }
+    } else if (pending.budgetBack) setBudget(pending.sessionId, ackHandBack(stateOf(pending.sessionId)));
     const finalSpent = stateOf(pending.sessionId).spent;
     recordPersonAnswer(pending.span, code, finalSpent);
     pending.span.end();

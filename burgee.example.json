@@ -5,7 +5,7 @@
     "branches": ["feat/*", "scratch/**"],
     "hosts": ["localhost", "127.0.0.1"]
   },
-  "budget": { "cap": 100, "points": { "1": 1, "2": 10 } },
+  "budget": { "cap": 100, "points": { "1": 1, "2": 10 }, "handBackAt": 0.8 },
   "whenNoPerson": "deny",
   "allowAlways": "downgrade",
   "routineCommands": [],

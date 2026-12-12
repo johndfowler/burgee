@@ -206,7 +206,7 @@ for (const c of report.cases.slice(0, 4)) {
   await pause(0.6);
 }
 out(`  ${D}… ${report.cases.length - 4} more cases${X}`);
-for (const l of card.filter((l) => /^(Scorecard|Plan checks|Result)\b/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
+for (const l of card.filter((l) => /^(Scorecard|Plan checks|Budget checks|Result)\b/.test(l))) out(`  ${report.ok ? G : R}${l}${X}`);
 out(); await pause(3.5);
 
 /* The held-out check: commands written before the rule tables were re-read, next to a naive denylist. Scored only: nothing runs. */

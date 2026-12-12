@@ -1,0 +1,26 @@
+{
+  "commands": {
+    "clean": "rm -rf build",
+    "push": "git push --force origin main",
+    "test": "npm test",
+    "list": "ls",
+    "status": "git status",
+    "diff": "git diff",
+    "cleanDist": "rm -rf dist"
+  },
+  "configs": {
+    "default": { "budget": { "cap": 25 } },
+    "half": { "budget": { "cap": 20, "handBackAt": 0.5 } },
+    "off": { "budget": { "cap": 12, "handBackAt": null } },
+    "withPlan": {
+      "budget": { "cap": 20, "handBackAt": 0.5 },
+      "plan": { "actions": [{ "commands": ["rm -rf", "ls"], "paths": ["./build/**"] }] }
+    }
+  },
+  "badHandBackAt": [0, 1, 1.5, -0.1, "0.8", true],
+  "summaries": {
+    "default": "Most of this session's blast-radius budget is spent (budget_hand_back). Declared: 25 points, hand back at 20 (80%). Actual: 20 spent over 2 actions, 5 left. This call: tier 1, costs 1. burgee refuses any call that would go over 25.",
+    "half": "Most of this session's blast-radius budget is spent (budget_hand_back). Declared: 20 points, hand back at 10 (50%). Actual: 10 spent over 1 action, 10 left. This call: tier 1, costs 1. burgee refuses any call that would go over 20."
+  },
+  "neverRecorded": ["rm -rf", "build", "npm test", "git push", "origin main"]
+}
