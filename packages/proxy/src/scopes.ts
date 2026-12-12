@@ -13,7 +13,7 @@
    folder that points outside it is out of scope. */
 import { posix } from "node:path";
 import { realpathSync } from "node:fs";
-import { parseShell, resolvePath, SCOPABLE_STANDARD, SCOPABLE_RELAXED, type ToolCallFacts, type Signal } from "./core/index.js";
+import { commandOf, parseShell, resolvePath, SCOPABLE_STANDARD, SCOPABLE_RELAXED, type ToolCallFacts, type Signal } from "./core/index.js";
 
 export type Preset = "strict" | "standard" | "relaxed";
 export type Scopes = { paths: readonly string[]; branches: readonly string[]; hosts: readonly string[] };
@@ -63,7 +63,8 @@ export function targetsOf(facts: ToolCallFacts): Targets | undefined {
   const raw = facts.rawInput;
   const kind = str(facts.kind);
   if (kind === "execute") {
-    const line = field(raw, "command", "cmd", "script")[0];
+    /* The same command line the scorer read (commandOf in the core), so scopes never judge a different one. */
+    const line = commandOf(raw);
     return line === undefined ? undefined : commandTargets(line);
   }
   if (kind === "fetch") {

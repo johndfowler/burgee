@@ -1,16 +1,14 @@
 /* The gate's side of the declared plan: turns a tool call into what the core's matchPlan needs, with the same
    target reading and symbolic-link-aware path checks as declared scopes. The rules themselves live in the core
    (packages/core/src/plan.ts): set membership, pure, the clock passed in. */
-import { applyPlan, matchPlan, type Plan, type PlanCall, type PlanCode, type PlanMatchers, type Signal, type ToolCallFacts } from "./core/index.js";
+import { applyPlan, commandOf, matchPlan, type Plan, type PlanCall, type PlanCode, type PlanMatchers, type Signal, type ToolCallFacts } from "./core/index.js";
 import { branchInScope, hostInScope, pathInScope, targetsOf, type Preset, type Realpath } from "./scopes.js";
-
-const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : undefined);
 
 /* What the plan check reads from one call: its kind, its command line (execute), and every target the gate can name. */
 export function planCallOf(facts: ToolCallFacts): PlanCall {
-  const kind = str(facts.kind) ?? "unknown";
-  const raw = (facts.rawInput ?? {}) as Record<string, unknown>;
-  const command = kind === "execute" ? str(raw.command) ?? str(raw.cmd) ?? str(raw.script) : undefined;
+  const kind = typeof facts.kind === "string" && facts.kind.length > 0 ? facts.kind : "unknown";
+  /* The same command line the scorer read (commandOf in the core). */
+  const command = kind === "execute" ? commandOf(facts.rawInput) : undefined;
   const targets = targetsOf(facts);
   return { kind, ...(command !== undefined ? { command } : {}), ...(targets ? { targets } : {}) };
 }
