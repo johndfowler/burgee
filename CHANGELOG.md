@@ -2,6 +2,12 @@
 
 All notable changes to burgee. Dates are UTC.
 
+## Unreleased
+
+### Docs
+
+- The container image is described as what it is: published on GHCR (`ghcr.io/johndfowler/burgee`) from 0.5.0 on. The README install channels, official sources, SECURITY.md, VERIFY.md, RELEASING.md, the threat model, and the roadmap said "from the next release", "the next tag", or "the first release after 2026-12-11". npm and Homebrew are still marked not published.
+
 ## 0.7.0 (2026-12-12)
 
 burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and no package dependency was added. ATT&CK labels are burgee's own mapping; MITRE has not reviewed it.
@@ -87,6 +93,15 @@ burgee's own mapping; MITRE has not reviewed it. Folded into existing signals, w
 ### Docs
 
 - The README's two known-gap lists, [docs/threat-model.md](docs/threat-model.md#known-open-gaps), and [SECURITY.md](SECURITY.md) no longer say a cloud metadata-service read (`curl http://169.254.169.254/...`) runs at tier 1. 0.5.0 made it a `secrets` read (tier 3, T1552.005; [`packages/core/test/pressure-points.test.ts`](packages/core/test/pressure-points.test.ts)). They now name what is still open: a metadata address behind another DNS name or in other spellings (octal, short forms).
+
+### deepsec scan (run after release, 2026-12-12)
+
+The deepsec free regex scan ran on the release tag (`v0.7.0` at `a8021b4`) after it was published. Only the free commands ran (`scan`, `status`, `export`); no Vercel sign-in, no AI model, no `process` step.
+
+- 77 of 198 pattern checks applied (Node.js, GitHub Actions, Docker). 195 pattern matches in 63 files (166 in 59 at 0.5.0). These are leads for a person to read, not confirmed problems.
+- New since 0.5.0, all in the intent-token, replay-record, and hand-back code, read and judged by design or false alarms: the JWT and algorithm matches are `jose`'s `jwtVerify` with an allowlist that can name only asymmetric algorithms, the header's `alg` checked before any key is used, and `none` refused; the "none" matches are the reason-code list and comments. The "secret in error" matches name a file path, a fixture name, or a fixed code, never token text. The "timing-unsafe comparison" in `ledger.ts` is a byte-form check on a file with no secret; signatures are checked with `crypto.verify` and ML-DSA verify. The new trace attributes are fixed codes, counts, and a 16-hex hash prefix. The "weak cipher" and "redirect" matches are ordinary words.
+- The other classes are the ones the 0.5.0 scan listed, with the same judgment. No confirmed medium or higher finding; nothing changed for the scan.
+- `export` lists 0 findings, because the free scan does not produce findings; only the paid AI step does, and it was not run.
 
 ## 0.6.0 (2026-12-11)
 

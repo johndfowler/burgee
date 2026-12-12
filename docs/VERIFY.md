@@ -16,7 +16,7 @@ From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.g
 
 Each tarball, SBOM, and `burgee.rb` also has a build provenance attestation: a signed statement, in the [SLSA provenance](https://slsa.dev/spec/v1.0/provenance) format, that names the file's SHA-256, this repository, the workflow, and the commit it ran on. It is signed without any stored key ("keyless"): GitHub gives the release workflow's publish job a short-lived identity token (that job never checks out or installs anything; it signs the files the read-only build job made, after re-checking `SHA256SUMS`), [Sigstore](https://www.sigstore.dev/) issues a certificate for that one job, and the signature is recorded in Sigstore's public transparency log. No signing key, token, or secret is kept in this repository, its Actions settings, or anywhere else.
 
-Releases made before then (0.4.0 and earlier) have none of these files. From the next release, the same tag also pushes a container image and, once npm trusted publishing is switched on, publishes to npm; both are checked below. Nothing is published on npm, GHCR, or Homebrew yet. How each channel is fed: [RELEASING.md](RELEASING.md).
+Releases made before then (0.4.0 and earlier) have none of these files. From 0.5.0 on, the same tag also pushes a container image to GHCR. Once npm trusted publishing is switched on, it also publishes to npm. Both are checked below. Nothing is published on npm or Homebrew yet. How each channel is fed: [RELEASING.md](RELEASING.md).
 
 ## Check a download
 
@@ -123,7 +123,7 @@ npm view @johndfowler/burgee@X.Y.Z dist.attestations.provenance
 
 ## Homebrew
 
-From the next published release: `brew install johndfowler/tap/burgee`. The formula comes from the tap repository `johndfowler/homebrew-tap`; each release attaches the same `burgee.rb`, listed in `SHA256SUMS` and attested, so you can compare the tap's copy with it:
+Not published yet: the tap has no formula. Once it does: `brew install johndfowler/tap/burgee`. The formula comes from the tap repository `johndfowler/homebrew-tap`; each release attaches the same `burgee.rb`, listed in `SHA256SUMS` and attested, so you can compare the tap's copy with it:
 
 ```sh
 gh release download vX.Y.Z --repo johndfowler/burgee --pattern burgee.rb --dir burgee-formula
