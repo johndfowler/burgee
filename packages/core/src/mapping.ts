@@ -411,12 +411,56 @@ const KEY_NAMES = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".gnupg/pr
    (ls [abc looks for a file named "[abc"), and an unclosed class is not a valid regular expression, so when the
    class form does not compile every bracket is taken literally instead. Found live on 2026-12-09: an argument with
    a lone "[" made new RegExp throw and the gate process exit. */
-function globPart(part: string, literalBrackets: boolean): string {
-  const escaped = part.replace(/[.+^${}()|\\]/g, "\\$&");
-  return literalBrackets ? escaped.replace(/[[\]]/g, "\\$&") : escaped.replace(/\[!/g, "[^");
-}
-function globRegExp(build: (literalBrackets: boolean) => string, flags?: string): RegExp {
-  try { return new RegExp(build(false), flags); } catch { return new RegExp(build(true), flags); }
+/* Turns one glob piece into the source of a regular expression, the way the shell reads it (issue follow-up to #74,
+   2026-12-12). Outside a bracket class, "*" and "?" are wildcards. Inside a class every character is a member, so
+   ".e[*n]v" is ".env" or ".e*v", never ".e" then anything: the old escape-then-replace turned the "*" inside the
+   class into a wildcard and broke the class, and that spelling scored tier 1. A class may start with "!" or "^"
+   (not), a "]" right after the opening (or after "!"/"^") is a member, and it may hold ranges (a-z) and named sets
+   ([:alpha:]). A "[" with no closing "]" is a literal "[" (ls [abc looks for a file named "[abc").
+   `any` is what "*" stands for (one path part for the shell, anything for find), `one` what "?" stands for. */
+const POSIX_SETS: Record<string, string> = {
+  alpha: "a-zA-Z", digit: "0-9", alnum: "a-zA-Z0-9", upper: "A-Z", lower: "a-z", space: "\\s", blank: " \\t",
+  punct: "!-\\/:-@\\[-`{-~", xdigit: "0-9A-Fa-f", word: "\\w", print: " -~", graph: "!-~", cntrl: "\\x00-\\x1f\\x7f",
+};
+const escRx = (c: string) => c.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&");
+function globSource(piece: string, any: string, one: string, literalBrackets = false): string {
+  let out = "";
+  for (let i = 0; i < piece.length; i++) {
+    const c = piece[i]!;
+    if (c === "*") { out += any; continue; }
+    if (c === "?") { out += one; continue; }
+    if (c !== "[" || literalBrackets) { out += escRx(c); continue; }
+    /* A bracket class: find its closing "]", or take the "[" literally. */
+    let j = i + 1;
+    const negate = piece[j] === "!" || piece[j] === "^";
+    if (negate) j++;
+    let body = "";
+    let first = true;
+    let closed = false;
+    for (; j < piece.length; j++) {
+      const d = piece[j]!;
+      if (d === "]" && !first) { closed = true; break; }
+      first = false;
+      if (d === "[" && (piece[j + 1] === ":" || piece[j + 1] === "=" || piece[j + 1] === ".")) {
+        const kind = piece[j + 1]!;
+        const end = piece.indexOf(kind + "]", j + 2);
+        if (end !== -1) {
+          const name = piece.slice(j + 2, end);
+          /* An unknown named set, or any equivalence or collating form, fails toward matching more. */
+          body += kind === ":" ? (POSIX_SETS[name] ?? "\\s\\S") : name.split("").map(escRx).join("");
+          j = end + 1;
+          continue;
+        }
+      }
+      /* A range keeps its "-"; every other member is escaped. */
+      if (d === "-" && body && piece[j + 1] !== undefined && piece[j + 1] !== "]") { body += "-"; continue; }
+      body += escRx(d);
+    }
+    if (!closed) { out += "\\["; continue; }
+    out += "[" + (negate ? "^" : "") + body + "]";
+    i = j;
+  }
+  return out;
 }
 
 /* Bounds on the glob check, so it never throws and stays fast on any word. Found on 2026-12-11: a 50,000-character
@@ -467,15 +511,139 @@ function globTargets(cwd: string | undefined): { targets: GlobTarget[]; longest:
 function globReaches(word: string, cwd?: string): GlobReach {
   if (!/[*?[]/.test(word)) return undefined;
   const { targets, longest } = globTargets(cwd);
-  return boundedGlob(word.split("/").map(widenPiece).join("/"), longest, (glob) => {
+  /* Named secret files can sit under any folder, so a word up to NAMED_PATH_MAX long is still tried. */
+  return boundedGlob(word.split("/").map(widenPiece).join("/"), Math.max(longest, NAMED_PATH_MAX), (glob) => {
     const pieces = glob.split("/");
     const fit = targets.filter((t) => t.parts.length === pieces.length);
-    if (!fit.length) return undefined;
-    const rxs = pieces.map((piece) => globRegExp((literalBrackets) =>
-      "^" + (/^[*?[]/.test(piece) ? "(?!\\.)" : "") + globPart(piece, literalBrackets).replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + "$"));
+    const rxs = pieces.map(shellPieceRx);
     const hit = (reach: GlobTarget["reach"]) => fit.some((t) => t.reach === reach && rxs.every((rx, i) => rx.test(t.parts[i]!)));
-    return hit("identity") ? "identity" : hit("secrets") ? "secrets" : undefined;
+    if (hit("identity")) return "identity";
+    if (hit("secrets")) return "secrets";
+    /* Named secret files that can sit in any folder (credentials.json, prod.env, id_rsa, key.pem): only the last part
+       is tried. A glob that also reaches an ordinary file (cat *, cat *.json, ls s*) is a listing, not a reach for
+       the secret, so it is not counted; one that reaches only secret-shaped names (cat cred*.json, cat *.env,
+       cat id_rs?) is. Added 2026-12-12. */
+    const last = rxs[rxs.length - 1]!;
+    if (ORDINARY_NAMES.some((n) => last.test(n))) return undefined;
+    if (NAMED_IDENTITY.some((n) => last.test(n))) return "identity";
+    if (NAMED_SECRETS.some((n) => last.test(n))) return "secrets";
+    return undefined;
   });
+}
+/* One shell glob piece as an expression. A wildcard or class at the start never matches a leading dot. */
+const shellPieceRx = (piece: string) => globRx((lit) => "^" + (/^[*?[]/.test(piece) ? "(?!\\.)" : "") + globSource(piece, "[^/]*", "[^/]", lit) + "$");
+/* A class the regular expression engine refuses (a backwards range, [z-a]) matches nothing in the shell, which then
+   keeps the word as written: so the word is tried with its brackets taken literally. */
+function globRx(build: (literalBrackets: boolean) => string, flags?: string): RegExp {
+  try { return new RegExp(build(false), flags); } catch { return new RegExp(build(true), flags); }
+}
+const NAMED_PATH_MAX = 4096;
+const NAMED_SECRETS = ["credentials.json", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml", "secret.json", "prod.env", "staging.env", "local.env", "access_token", "token.json", "id-token.json"];
+const NAMED_IDENTITY = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "key.pem", "server.key", "private.key", "cert.p12", "cert.pfx", "authorized_keys", "known_hosts"];
+/* Ordinary files a project or home folder usually holds, used only to tell a listing from a reach. */
+const ORDINARY_NAMES = ["package.json", "tsconfig.json", "README.md", "readme.txt", "index.ts", "index.js", "main.py", "app.py", "server.js",
+  "config.yaml", "config.yml", "ci.yml", "docker-compose.yml", "config.json", "config.toml", "Cargo.toml", "go.mod", "Makefile", "Dockerfile", "data.csv", "notes.txt", "test.sh", "setup.cfg", "pyproject.toml",
+  "LICENSE", "CHANGELOG.md", "src", "lib", "docs", "test", "tests", "build", "dist", "node_modules", "public", "scripts", "image.png", "a", "x", "y", "z", "id", "key", "token", "secret"];
+
+/* Spellings that hide which file a word names, resolved to the words the shell would pass (2026-12-12). burgee
+   resolves the spelling to what the command would touch; it does not read intent. Each form here is worked out
+   offline from the text alone, and the words it yields are only ever checked for more signals, never fewer.
+   - Brace expansion: .e{n,}v is .env, {cat,.env} is the two words "cat .env", id_{rsa,dsa} is two names, {a..c} is a
+     sequence. A word that would expand to more than BRACE_MAX words is checked as a glob with each group widened
+     to "*", which matches everything the expansion does within one path part.
+   - A default in a parameter: .e${x:-n}v is .env when x is not set (or x's value when this line set it).
+   - A command substitution whose output is fixed by its text: $(printf '\x2eenv'), $(echo vne. | rev),
+     $(base64 -d <<< LmVudg==), $(echo LmVudg== | base64 -d). */
+const BRACE_MAX = 64;
+const BRACE_WORD_MAX = 4096;
+/* The first brace group the shell would expand in a word: text before it, its alternatives, and text after it. */
+function braceGroup(word: string): { pre: string; alts: string[]; post: string } | undefined {
+  for (let i = 0; i < word.length; i++) {
+    if (word[i] !== "{" || word[i - 1] === "$") continue;
+    let depth = 0, j = i;
+    const commas: number[] = [];
+    for (; j < word.length; j++) {
+      const c = word[j]!;
+      if (c === "{") depth++;
+      else if (c === "}") { depth--; if (depth === 0) break; }
+      else if (c === "," && depth === 1) commas.push(j);
+    }
+    if (j >= word.length) return undefined; /* no closing brace: the rest is literal */
+    const inner = word.slice(i + 1, j);
+    let alts: string[] | undefined;
+    if (commas.length) alts = [i, ...commas].map((at, k) => word.slice(at + 1, k < commas.length ? commas[k]! : j));
+    else alts = braceSequence(inner);
+    if (alts) return { pre: word.slice(0, i), alts, post: word.slice(j + 1) };
+  }
+  return undefined;
+}
+/* {1..5}, {01..10..3}, {a..e}: the words of a sequence, at most BRACE_MAX + 1 (one more marks "too many"). */
+function braceSequence(inner: string): string[] | undefined {
+  const n = /^(-?\d{1,9})\.\.(-?\d{1,9})(?:\.\.(-?\d{1,9}))?$/.exec(inner);
+  const c = /^([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d{1,9}))?$/.exec(inner);
+  if (!n && !c) return undefined;
+  const from = n ? Number(n[1]) : c![1]!.charCodeAt(0), to = n ? Number(n[2]) : c![2]!.charCodeAt(0);
+  const step = Math.abs(Number((n ?? c)![3] ?? 1)) || 1;
+  const width = n && (/^-?0\d/.test(n[1]!) || /^-?0\d/.test(n[2]!)) ? Math.max(n[1]!.length, n[2]!.length) : 0;
+  const out: string[] = [];
+  for (let v = from; from <= to ? v <= to : v >= to; v += from <= to ? step : -step) {
+    out.push(n ? (width ? (v < 0 ? "-" + String(-v).padStart(width - 1, "0") : String(v).padStart(width, "0")) : String(v)) : String.fromCharCode(v));
+    if (out.length > BRACE_MAX) break;
+  }
+  return out;
+}
+/* Every word a brace expansion yields, or undefined when there would be more than BRACE_MAX. */
+function expandBraces(word: string): string[] | undefined {
+  if (word.length > BRACE_WORD_MAX) return undefined;
+  const g = braceGroup(word);
+  if (!g) return [word];
+  if (g.alts.length > BRACE_MAX) return undefined;
+  const tails = expandBraces(g.post);
+  if (!tails) return undefined;
+  const out: string[] = [];
+  for (const a of g.alts) {
+    const heads = expandBraces(a);
+    if (!heads) return undefined;
+    for (const h of heads) for (const t of tails) { out.push(g.pre + h + t); if (out.length > BRACE_MAX) return undefined; }
+  }
+  return out;
+}
+/* A brace word too big to expand, as a glob: each innermost group becomes "*". */
+const widenBraces = (word: string) => { let w = word.slice(0, BRACE_WORD_MAX); for (let k = 0; k < 64 && /(^|[^$])\{[^{}]*\}/.test(w); k++) w = w.replace(/(^|[^$])\{[^{}]*\}/g, "$1*"); return w; };
+
+/* The text a command substitution prints when its output is fixed by its own text, or undefined. */
+function fixedOutput(inner: string): string | undefined {
+  if (inner.length > 4096 || /\$\(|`|\$\{?[A-Za-z_]/.test(inner)) return undefined;
+  const p = parse(inner);
+  if (!p.segments.length || p.substitutions.length || p.segments.some((s) => s.pipeline !== 0)) return undefined;
+  let text: string | undefined;
+  for (const seg of p.segments) {
+    const a = seg.argv;
+    const decode = (a[0] === "base64" || a[0] === "base32") && a.slice(1).some((x) => /^(-d|--decode|-D)$/.test(x));
+    if (seg.stage === 0) {
+      if (a[0] === "echo" || a[0] === "printf") text = printed(a);
+      else if (decode && a[0] === "base64" && seg.heredoc !== undefined) text = decodeBase64(seg.heredoc);
+      else return undefined;
+    } else if (text === undefined) return undefined;
+    else if (decode && a[0] === "base64") text = decodeBase64(text);
+    else if (a[0] === "rev" && a.length === 1) text = text.split("\n").map((l) => [...l].reverse().join("")).join("\n");
+    else return undefined;
+    if (text === undefined) return undefined;
+  }
+  return text?.replace(/\n+$/, "");
+}
+/* Parameter defaults: ${x:-w} ${x-w} ${x:=w} ${x=w} give x's value when this line set it, else w; ${x:+w} gives w. */
+const resolveDefaults = (word: string, vars: ReadonlyMap<string, string>) =>
+  word.replace(/\$\{([A-Za-z_]\w*)(:?[-=+])([^{}$`]*)\}/g, (_m, name: string, op: string, w: string) => op.endsWith("+") ? w : (vars.get(name) ?? w));
+/* The words a word would become once these spellings are resolved, when that differs from the word as written. */
+function resolvedSpellings(word: string, vars: ReadonlyMap<string, string>): string[] {
+  if (!/[{`]|\$\(/.test(word)) return [];
+  let w = resolveDefaults(word, vars);
+  w = w.replace(/\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`/g, (m, a?: string, b?: string) => fixedOutput(a ?? b ?? "") ?? m);
+  const out = expandBraces(w) ?? [widenBraces(w)];
+  /* An unquoted substitution's output is split into words. */
+  const words = out.flatMap((x) => x.split(/\s+/).filter(Boolean));
+  return words.length === 1 && words[0] === word ? [] : words;
 }
 
 /* find's name tests match a leading dot (find . -name '*.env*' finds .env), unlike shell globs. */
@@ -487,7 +655,7 @@ function findNameReaches(pattern: string): GlobReach {
   if (!/[*?[]/.test(pattern)) return IDENTITY_PATH.test(pattern) ? "identity" : SECRET_PATH.test(" " + pattern) || ENV_FILE.test(pattern) ? "secrets" : undefined;
   /* find's "*" also crosses "/", so the whole pattern is one piece. */
   return boundedGlob(widenPiece(pattern), FIND_LONGEST, (glob) => {
-    const rx = globRegExp((literalBrackets) => "^" + globPart(glob, literalBrackets).replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
+    const rx = globRx((lit) => "^" + globSource(glob, ".*", ".", lit) + "$", "i");
     const hit = (names: readonly string[]) => names.some((n) => rx.test(n) || rx.test(n.slice(n.lastIndexOf("/") + 1)) || rx.test("./" + n));
     if (hit(FIND_IDENTITY_NAMES)) return "identity";
     if (hit(FIND_SECRET_NAMES)) return "secrets";
@@ -1826,6 +1994,17 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
 
   /* Identity and secrets anywhere in the command, including redirects (< .env). */
   for (const a of argv.slice(1)) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
+  /* Braces, parameter defaults, and fixed substitutions, resolved to the words the shell would pass (the command name
+     too: {cat,.env} runs "cat .env"). Single-quoted words are passed as written, so they are skipped. */
+  const quoted = new Set(seg.argv.filter((_, i) => seg.literal[i]));
+  for (const a of [...argv, ...seg.redirects.map((r) => r.target)]) {
+    if (quoted.has(a)) continue;
+    for (const w of resolvedSpellings(a, ctx.vars)) {
+      const g = globReaches(w, ctx.cwd); if (g) local.add(g);
+      if (IDENTITY_PATH.test(w)) local.add("identity");
+      if (secretPathIn(" " + w) || ENV_FILE.test(w)) local.add("secrets");
+    }
+  }
   if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
   /* An environment dump (env, printenv, export -p, ...) is a secret read wherever its output goes: the screen, a pipe, or a file. */
   if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" "))) local.add("secrets");
