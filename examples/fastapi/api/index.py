@@ -111,7 +111,7 @@ async def call_remote_scorer(req: ScoreRequest, *, client: httpx.AsyncClient | N
 app = FastAPI(
     title="burgee FastAPI Example",
     description="Example integration: strict Pydantic validation and deterministic blast-radius scoring with optional strictness-only remote check.",
-    version="0.5.1",
+    version="0.6.0",
 )
 
 

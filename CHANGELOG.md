@@ -4,6 +4,16 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+## 0.6.0 (2026-12-11)
+
+"Age of Intent". burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and no package dependency was added.
+
+In short:
+
+- **Signed intent tokens** (`plan.intentToken`): a plan carried in an `intent+jwt` (IETF individual draft draft-chen-oauth-agent-intent-token-05, a work in progress), verified once, offline, with jose against local public keys: an explicit asymmetric algorithm allowlist, `typ`, `iss`, `aud`, `exp`, `nbf`, `iat`, a maximum lifetime, and `cnf.jkt` bound to this burgee's ledger key and to one session. A token can only narrow `burgee.json`'s plan; a token that does not verify is ignored with a recorded reason (fail closed). The ledger and spans carry its SHA-256, never the token.
+- **Hand back on drift** (`plan.returnToUser`, on by default with a plan): a call off the plan pauses and goes to a person with a plain summary, planned versus actual; after `maxDrift` such calls the session stops (`drift_exhausted`), like the blast-radius budget.
+- **Drill:** 11 new cases (forged signature, `alg` `none`, `HS256`, expired, wrong audience, another burgee's key, bearer, widening attempt, step-up, a verified token that narrows, drift until the session stops). `pnpm drill`: 48/48 cases, 197/197 steps, 1,507/1,507 variants. Held-out sets unchanged.
+
 ### Added: signed intent tokens that only narrow, and hand back on drift (2026-12-11)
 
 burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, and the scoring core still has no runtime dependencies.
