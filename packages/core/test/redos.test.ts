@@ -141,6 +141,8 @@ describe("ReDoS: the next five pressure-point checks (2026-12-11) finish in a ti
     expect(timed(() => exec("ssh -o 'ProxyCommand " + "a ".repeat(N / 2) + "' h"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("ssh -o '" + " ".repeat(N) + "=x' h"))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec("ssh h " + "sh -s ".repeat(N / 6)))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh h sh " + "-s ".repeat(N / 3) + "x <<< 'id'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh -o 'GatewayPorts" + " ".repeat(N) + "x' -L 1:a:1 h"))).toBeLessThan(BOUND_MS);
   });
   it("transfer clients: many get statements, many '-o', a huge scp source", () => {
     expect(timed(() => exec("sftp h <<< '" + "get a b;".repeat(N / 8) + "'"))).toBeLessThan(BOUND_MS);

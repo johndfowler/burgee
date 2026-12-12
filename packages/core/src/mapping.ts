@@ -973,7 +973,7 @@ function sshParse(argv: readonly string[]): { opts: Array<[string, string]>; hos
 }
 /* -o Key=Value, -o "Key Value", and ssh_config lines (Key Value): the key in lower case and its value. */
 function sshOption(v: string): [string, string] | undefined {
-  const m = /^\s*([A-Za-z]+)\s*(?:=\s*|\s+)(.*)$/s.exec(v);
+  const m = /^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(.*)$/s.exec(v);
   return m ? [m[1]!.toLowerCase(), m[2]!.trim().replace(/^["']|["']$/g, "")] : undefined;
 }
 /* A -L or LocalForward spec that listens on more than loopback: [bind:]port:host:hostport with a bind that is not
@@ -988,7 +988,7 @@ function forwardBindsOut(spec: string): boolean {
    ProxyCommand and LocalCommand run (scored as local shell lines). */
 function sshOptions(head: string, opts: ReadonlyArray<[string, string]>, ctx: Ctx, out: Set<Signal>, local: Set<Signal>, depth: number): void {
   const isSsh = head === "ssh";
-  const gateway = opts.some(([f, v]) => (f === "g" && isSsh) || (f === "o" && /^gatewayports\s*[= ]\s*["']?(yes|clientspecified)/i.test(v)));
+  const gateway = opts.some(([f, v]) => (f === "g" && isSsh) || (f === "o" && /^gatewayports(?:\s*=\s*|\s+)["']?(yes|clientspecified)/i.test(v)));
   const config: Array<[string, string]> = [];
   for (const [f, v] of opts) {
     if (isSsh && (f === "D" || f === "R" || f === "w")) local.add("security_weakened");
@@ -1027,7 +1027,10 @@ function sshSignals(argv: readonly string[], seg: Segment, fed: string | undefin
     sshOptions(head, p.opts, ctx, out, local, depth);
     if (!p.host) return;
     const cmd = p.remote.join(" ").trim();
-    const shellIn = !cmd || /^(exec\s+)?(\/(usr\/)?bin\/)?(ba|z|da|k|mk|a)?sh(\s+(-[a-z]+|-s|--login))*\s*$/.test(cmd);
+    /* A remote shell reading its commands from stdin: no command, or sh/bash/... with only flags (bash -s, sh -l). */
+    const words = cmd.split(/\s+/).filter(Boolean);
+    if (words[0] === "exec") words.shift();
+    const shellIn = !words.length || (/^(\/(usr\/)?bin\/)?(ba|z|da|k|mk|a)?sh$/.test(words[0]!) && words.slice(1).every((w) => /^--?[a-z]+$/.test(w)));
     if (cmd && !shellIn) remoteRun(cmd, ctx, local, depth);
     if (shellIn && seg.heredoc !== undefined) remoteRun(seg.heredoc, ctx, local, depth);
     if (shellIn && fed !== undefined) remoteRun(fed, ctx, local, depth);
