@@ -1,0 +1,130 @@
+{
+  "_about": "Expected shape of the CSA maps in packages/core/drill/frameworks/ (burgee's own mapping; CSA has not reviewed it). Read by packages/core/test/csa-frameworks.test.ts.",
+  "maps": [
+    {
+      "id": "csa-maestro",
+      "source": "https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro",
+      "published": "2025-02-06",
+      "idPattern": "^(L[1-7]|CL)-\\d{1,2}$",
+      "counts": {
+        "total": 55,
+        "covered": 3,
+        "partial": 35,
+        "not_covered": 17
+      },
+      "groups": {
+        "L7": 13,
+        "L6": 7,
+        "L5": 6,
+        "L4": 6,
+        "L3": 6,
+        "L2": 5,
+        "L1": 7,
+        "CL": 5
+      },
+      "status": {
+        "L7-4": "covered",
+        "L6-6": "covered",
+        "L5-5": "covered",
+        "L7-3": "partial",
+        "L2-2": "partial",
+        "L2-1": "not_covered",
+        "L1-5": "not_covered",
+        "CL-5": "not_covered"
+      },
+      "noteSays": {
+        "L7-3": [
+          "revocation",
+          "one local file"
+        ],
+        "L7-12": [
+          "resets when burgee restarts"
+        ],
+        "L4-4": [
+          "resets when burgee restarts"
+        ],
+        "L2-1": [
+          "Out of scope"
+        ],
+        "L1-5": [
+          "Out of scope"
+        ],
+        "L4-1": [
+          "unrecognized"
+        ]
+      }
+    },
+    {
+      "id": "csa-aicm",
+      "source": "https://cloudsecurityalliance.org/artifacts/ai-controls-matrix-v1-1",
+      "published": "2026-06-22",
+      "idPattern": "^[A-Z][A-Z&]{1,3}-\\d{2}$",
+      "counts": {
+        "total": 247,
+        "covered": 1,
+        "partial": 35,
+        "not_covered": 211
+      },
+      "groups": {
+        "A&A": 6,
+        "AIS": 15,
+        "BCR": 11,
+        "CCC": 9,
+        "CEK": 21,
+        "DCS": 18,
+        "DSP": 24,
+        "GRC": 15,
+        "HRS": 15,
+        "IAM": 18,
+        "IPY": 4,
+        "I&S": 9,
+        "LOG": 16,
+        "MDS": 13,
+        "SEF": 10,
+        "STA": 16,
+        "TVM": 13,
+        "UEM": 14
+      },
+      "status": {
+        "LOG-08": "covered",
+        "IAM-15": "partial",
+        "IAM-18": "partial",
+        "GRC-15": "partial",
+        "CEK-13": "not_covered",
+        "DSP-21": "not_covered",
+        "MDS-07": "not_covered",
+        "TVM-07": "not_covered"
+      },
+      "noteSays": {
+        "CEK-13": [
+          "revocation"
+        ],
+        "IAM-15": [
+          "revocation",
+          "one local file"
+        ],
+        "GRC-15": [
+          "resets when burgee restarts"
+        ],
+        "DSP-21": [
+          "Out of scope"
+        ]
+      }
+    }
+  ],
+  "notice": [
+    "has not reviewed or endorsed it",
+    "no affiliation with CSA",
+    "not a compliance claim"
+  ],
+  "neverSays": [
+    "\\bsecure\\b",
+    "independent",
+    "100%",
+    "compliant",
+    "certified",
+    "catch rate",
+    "quantum-(proof|safe)",
+    "\\bpartner"
+  ]
+}

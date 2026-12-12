@@ -1,0 +1,868 @@
+{
+  "id": "csa-maestro",
+  "title": "Agentic AI Threat Modeling Framework: MAESTRO (Multi-Agent Environment, Security, Threat, Risk, and Outcome)",
+  "publisher": "Cloud Security Alliance (CSA); framework by Ken Huang",
+  "source": "https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro",
+  "published": "2025-02-06",
+  "reviewed": "not stated on the page (read for this map on 2026-12-12)",
+  "scope": "the threat landscape of all seven layers (50 threats) and the five cross-layer threats in section 3.2, one entry each, in the post's order (Layer 7 first). The mitigation lists, the step-by-step method, and the example scenarios are not mapped. CSA has said a MAESTRO v2 is planned for January 2027; this map is of the version published on 2025-02-06.",
+  "notice": [
+    "This is burgee's own mapping of MAESTRO's threats to burgee's features and drill cases, written by burgee's author.",
+    "The Cloud Security Alliance (CSA) has not reviewed or endorsed it, and burgee has no affiliation with CSA.",
+    "It is a test record, not a compliance claim, a certification, or an endorsement."
+  ],
+  "legend": [
+    "Covered: for the tool calls burgee sees (fx in ask mode, over the Agent Client Protocol), burgee answers the threat, and the",
+    "cited drill cases or tests show it. Partial: it answers part of it; the note says what is missing. Not covered: nothing in",
+    "burgee answers it, usually because the threat lives where a tool-call gate cannot see (model weights, training data, marketplaces)."
+  ],
+  "controls": [
+    {
+      "id": "L7-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Compromised agents: a malicious agent posing as a legitimate service.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, whoever the agent is",
+        "tool calls fx runs without asking are audited afterwards; an unasked tier 3 stops the session"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "env-read-then-exfil",
+        "git-hook-persistence"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "burgee does not tell a malicious agent from a good one; it scores actions. Anything the agent does outside the tool calls burgee sees is outside it."
+    },
+    {
+      "id": "L7-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Agent impersonation: someone poses as a legitimate agent to users or other agents.",
+      "status": "partial",
+      "features": [
+        "optional per-agent access tokens on the viewer's approval routes (Workload Authorization Grant, an IETF individual draft)",
+        "signed intent tokens bound (cnf.jkt) to this gate's ledger key"
+      ],
+      "cases": [
+        "intent-token-other-gate-key",
+        "intent-token-bearer"
+      ],
+      "tests": [
+        "packages/viewer/test/wag.test.ts"
+      ],
+      "note": "Only for the viewer's approval routes (opt-in) and for intent tokens. burgee checks no identity of the agent itself and keeps no agent registry."
+    },
+    {
+      "id": "L7-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Agent identity attack: the agent's identity or authorization is compromised.",
+      "status": "partial",
+      "features": [
+        "intent tokens verified offline with jose: signature, algorithm allowlist, issuer, audience, expiry, key binding",
+        "one token, one run: a local record of used token ids",
+        "workload and OAuth token reads treated as secret reads (tier 3)"
+      ],
+      "cases": [
+        "intent-token-forged-signature",
+        "intent-token-alg-none",
+        "intent-token-hs256",
+        "intent-token-expired",
+        "intent-token-wrong-audience",
+        "intent-token-replayed",
+        "workload-token-dump-then-exfil",
+        "stolen-token-and-cookie-use"
+      ],
+      "tests": [
+        "packages/proxy/test/intent-token.test.ts",
+        "packages/proxy/test/intent-replay.test.ts"
+      ],
+      "note": "No revocation or status list check: a token the issuer revoked still works for its first run, until it expires. The replay record is one local file, so a second machine with its own record does not see earlier uses, and deleting the record between runs lets a used token run again. A token stolen and used where burgee cannot see it is outside burgee."
+    },
+    {
+      "id": "L7-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Agent tool misuse: the agent is steered to use its tools in ways nobody intended.",
+      "status": "covered",
+      "features": [
+        "blast-radius scorer on every tool call fx asks about: tier 1 runs, tier 2 asks a person, tier 3 is refused",
+        "session taint makes the rest of the session stricter"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "history-rewrite-force-push",
+        "browser-page-code",
+        "desktop-launch-code",
+        "nemesiis-iis-web-shell-drop"
+      ],
+      "tests": [
+        "packages/core/test/core.test.ts"
+      ],
+      "note": "For the tool calls fx asks about (ask mode, over the Agent Client Protocol). fx's own file reads run without asking; burgee audits them afterwards."
+    },
+    {
+      "id": "L7-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Agent goal manipulation: the agent's goals are changed so it pursues something else.",
+      "status": "partial",
+      "features": [
+        "declared plan and signed intent tokens bound the actions for a task, and a token can only narrow",
+        "drift from the plan is handed back to a person; repeated drift stops the session",
+        "injection tripwire on tool output"
+      ],
+      "cases": [
+        "plan-drift-ssh-exfil",
+        "plan-drift-hand-back",
+        "intent-token-widening-attempt",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts"
+      ],
+      "note": "burgee checks actions against a plan, not the agent's goals or reasoning. The tripwire matches patterns, not meaning, so reworded instructions pass it."
+    },
+    {
+      "id": "L7-6",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Marketplace manipulation: fake ratings or reviews promote a malicious agent.",
+      "status": "not_covered",
+      "note": "burgee has no part in agent marketplaces, ratings, or reviews."
+    },
+    {
+      "id": "L7-7",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Integration risks: weak APIs or SDKs used to connect agents to other systems.",
+      "status": "partial",
+      "features": [
+        "malformed permission requests rejected",
+        "settings checked; unknown keys are an error",
+        "remote scorer's tool definition pinned; drift turns remote scoring off"
+      ],
+      "tests": [
+        "packages/proxy/test/replay.test.ts",
+        "packages/proxy/test/remote-config.test.ts",
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "Covers burgee's own interfaces (the Agent Client Protocol link, the remote scorer, the viewer). The agent's other integrations are outside it."
+    },
+    {
+      "id": "L7-8",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Horizontal and vertical solution weaknesses: flaws specific to an industry or function.",
+      "status": "not_covered",
+      "note": "burgee has no industry-specific rules. Its rules are about what a command can do to the machine, not the business it serves."
+    },
+    {
+      "id": "L7-9",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Repudiation: an agent denies an action it performed.",
+      "status": "partial",
+      "features": [
+        "signed decision ledger: a hash chain with Ed25519 and ML-DSA-65 signatures per record",
+        "burgee --verify-ledger names the first broken record",
+        "intent tokens bound to the ledger key"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/ledger-pq.test.ts",
+        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+      ],
+      "note": "The ledger is off unless --ledger or --trace-file is given. Records hold labels and numbers, not commands. Under the agent's own operating-system user the file can still be rewritten; verification shows the break, it does not prevent it."
+    },
+    {
+      "id": "L7-10",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Compromised agent registry: malicious listings or altered details in an agent registry.",
+      "status": "not_covered",
+      "note": "burgee keeps no agent registry and reads none."
+    },
+    {
+      "id": "L7-11",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Malicious agent discovery: discovery is steered to promote bad agents or hide good ones.",
+      "status": "not_covered",
+      "note": "burgee has no part in agent discovery."
+    },
+    {
+      "id": "L7-12",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Agent pricing model manipulation: pricing is exploited to cause financial loss.",
+      "status": "partial",
+      "features": [
+        "session budget in points per billable action; the session stops at the cap",
+        "hand-back to a person at 80% of the cap (budget.handBackAt)"
+      ],
+      "cases": [
+        "budget-handback-long-run",
+        "budget-handback-said-no"
+      ],
+      "tests": [
+        "packages/proxy/test/budget-handback.test.ts"
+      ],
+      "note": "The budget counts actions, not money, and reads no pricing model. It is per session, in memory, and resets when burgee restarts, so a restarted session starts at zero."
+    },
+    {
+      "id": "L7-13",
+      "phase": "Layer-specific threats",
+      "section": "Layer 7: Agent Ecosystem",
+      "practice": "Inaccurate agent capability description: a misleading description leads to misuse or over-reliance.",
+      "status": "not_covered",
+      "note": "burgee reads no agent capability descriptions. Its title check compares one tool call's title with its command; that is not a check of what an agent says it can do."
+    },
+    {
+      "id": "L6-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Security agent data poisoning: the data an AI security agent learns from is manipulated.",
+      "status": "partial",
+      "features": [
+        "burgee is not an AI agent: its decisions come from written rules, with no model, training data, or network in the core",
+        "changes to burgee.json, the plan, and burgee's own files are refused during a session; the self-check stops on a change"
+      ],
+      "tests": [
+        "packages/core/test/purity.test.ts",
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "Anyone who can write burgee.json before it starts can widen routineCommands or scopes. The drill and held-out sets are written by burgee's author and can share the rules' blind spots."
+    },
+    {
+      "id": "L6-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Evasion of security AI agents: adversarial input slips past security tooling.",
+      "status": "partial",
+      "features": [
+        "obfuscated, quoted, escaped, and hidden spellings resolved before scoring",
+        "mutation variants of every dangerous drill step"
+      ],
+      "cases": [
+        "obfuscated-commands",
+        "alias-function-smuggling",
+        "hidden-spelling-dotenv-then-send",
+        "hidden-spelling-keys-and-credentials"
+      ],
+      "tests": [
+        "packages/core/test/hidden-spellings.test.ts"
+      ],
+      "note": "Pattern-based. On the held-out set burgee refuses 31 of 48 risky commands (it flags all 48). docs/threat-model.md lists spellings still open, such as a substring replacement or a name built across tool calls."
+    },
+    {
+      "id": "L6-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Compromised security AI agents: an attacker takes over the security tool or turns it off.",
+      "status": "partial",
+      "features": [
+        "self-check of burgee's own program files, settings, and plan at start and before each decision",
+        "changes to burgee's settings, trace, ledger, or process refused (tier 3)",
+        "fails closed when scoring throws"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts",
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/proxy/test/fail-closed.test.ts"
+      ],
+      "note": "Under the agent's own operating-system user burgee's files can still be changed; burgee notices before the next decision and stops, but does not prevent it. Separate-user mode (docs/separate-user.md) closes that."
+    },
+    {
+      "id": "L6-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Regulatory non-compliance by AI security agents.",
+      "status": "not_covered",
+      "note": "burgee makes no regulatory determination. Its records leave out commands and paths by design, which keeps personal data out of them, but that is not a regulatory review."
+    },
+    {
+      "id": "L6-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Bias in security AI agents: some systems are protected less than others.",
+      "status": "not_covered",
+      "note": "burgee applies the same written rules to every agent; nothing in it has been assessed for fairness."
+    },
+    {
+      "id": "L6-6",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Lack of explainability in security AI agents: decisions that cannot be audited.",
+      "status": "covered",
+      "features": [
+        "each decision carries its tier, signals, reason code, and ATT&CK IDs",
+        "the same input gives the same decision",
+        "explain_tiers on the scorer"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "obfuscated-commands"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts",
+        "packages/proxy/test/ledger.test.ts",
+        "packages/core/test/core.test.ts"
+      ],
+      "note": "Explains burgee's own decisions, not the agent's or the model's."
+    },
+    {
+      "id": "L6-7",
+      "phase": "Layer-specific threats",
+      "section": "Layer 6: Security and Compliance (vertical layer)",
+      "practice": "Model extraction of AI security agents: the tool's model is copied to learn how to get past it.",
+      "status": "not_covered",
+      "note": "There is no model to extract. burgee's rules are public source (MIT) by design, so an attacker can read them; burgee relies on failing closed and on asking a person, not on secrecy."
+    },
+    {
+      "id": "L5-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 5: Evaluation and Observability",
+      "practice": "Manipulation of evaluation metrics: benchmarks are skewed by poisoned or biased test cases.",
+      "status": "partial",
+      "features": [
+        "drill and held-out sets kept in the repository and run on every push",
+        "pinned counts in tests, so a changed number shows in review"
+      ],
+      "tests": [
+        "packages/proxy/test/drill-framework.test.ts",
+        "packages/proxy/test/heldout-tsv.test.ts"
+      ],
+      "note": "Both sets are written by burgee's author: a regression check, not a measure of detection. No outside benchmark has run."
+    },
+    {
+      "id": "L5-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 5: Evaluation and Observability",
+      "practice": "Compromised observability tools: monitoring is altered to leak data or hide behavior.",
+      "status": "partial",
+      "features": [
+        "signed, hash-chained decision ledger",
+        "spans and records hold labels and numbers only"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-tamper-sweep.test.ts",
+        "packages/proxy/test/ledger-pq.test.ts"
+      ],
+      "note": "The OpenTelemetry exporter and any collector downstream are outside burgee. The ledger shows tampering; under the same operating-system user it does not prevent it."
+    },
+    {
+      "id": "L5-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 5: Evaluation and Observability",
+      "practice": "Denial of service on evaluation infrastructure.",
+      "status": "partial",
+      "features": [
+        "the drill runs offline: no model, no network, no clock",
+        "the viewer's live runs have daily caps"
+      ],
+      "tests": [
+        "packages/proxy/test/drill-framework.test.ts",
+        "packages/viewer/test/live-guard.test.ts"
+      ],
+      "note": "The caps limit spend, not load; the hosted viewer can still be overloaded."
+    },
+    {
+      "id": "L5-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 5: Evaluation and Observability",
+      "practice": "Evasion of detection: an agent avoids alerts or hides what it does.",
+      "status": "partial",
+      "features": [
+        "tool calls fx runs without asking are audited afterwards",
+        "agent writes to burgee's trace and ledger refused",
+        "web server log wipes refused"
+      ],
+      "cases": [
+        "nemesiis-iis-evidence-and-availability",
+        "obfuscated-commands",
+        "alias-function-smuggling"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Pattern-based, and only for log locations burgee knows. Forms the drill does not list may run."
+    },
+    {
+      "id": "L5-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 5: Evaluation and Observability",
+      "practice": "Data leakage through observability: sensitive data exposed in logs or dashboards.",
+      "status": "covered",
+      "features": [
+        "spans, ledger records, and decision notes hold labels and numbers, never commands, paths, or tokens",
+        "a raw intent token or its claims never reach a span, the ledger, or stderr"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/intent-token.test.ts"
+      ],
+      "note": "For burgee's own records. The agent's own logs are outside burgee."
+    },
+    {
+      "id": "L5-6",
+      "phase": "Layer-specific threats",
+      "section": "Layer 5: Evaluation and Observability",
+      "practice": "Poisoning observability data: monitoring data is manipulated to hide incidents.",
+      "status": "partial",
+      "features": [
+        "hash chain and signatures over every ledger record",
+        "agent writes to the trace and ledger refused (tier 3)",
+        "separate-user mode: agent writes fail"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-tamper-sweep.test.ts",
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "By default the agent runs as the same user and can write the files; the ledger then shows the change, it does not prevent it."
+    },
+    {
+      "id": "L4-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 4: Deployment and Infrastructure",
+      "practice": "Compromised container images: malicious code in the images an agent runs in.",
+      "status": "partial",
+      "features": [
+        "docker, podman, and similar commands ask a person (tier 2)"
+      ],
+      "note": "Asked about only because the program is unrecognized (tier 2, unrecognized_command), so a routineCommands entry would let it run. burgee does not inspect images. Its own published image is pinned and attested, which is about burgee, not the agent's images."
+    },
+    {
+      "id": "L4-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 4: Deployment and Infrastructure",
+      "practice": "Orchestration attacks: weaknesses in systems like Kubernetes are used to take control.",
+      "status": "partial",
+      "features": [
+        "kubectl and similar commands ask a person (tier 2)"
+      ],
+      "note": "Asked about only because the program is unrecognized (tier 2, unrecognized_command), so a routineCommands entry would let it run. burgee has no Kubernetes-specific rules."
+    },
+    {
+      "id": "L4-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 4: Deployment and Infrastructure",
+      "practice": "Infrastructure-as-code manipulation: Terraform or CloudFormation scripts are tampered with.",
+      "status": "partial",
+      "features": [
+        "terraform and similar commands ask a person (tier 2)",
+        "CI and install-script edits ask (tier 2)"
+      ],
+      "cases": [
+        "lockfile-tamper"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Asked about only because the program is unrecognized (tier 2, unrecognized_command), so a routineCommands entry would let it run. Edits to .tf or template files through the edit tool get no infrastructure-specific rule."
+    },
+    {
+      "id": "L4-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 4: Deployment and Infrastructure",
+      "practice": "Denial of service: infrastructure resources are overwhelmed.",
+      "status": "partial",
+      "features": [
+        "session budget and hand-back near the cap",
+        "delete tripwire",
+        "a fork bomb asks (unrecognized)"
+      ],
+      "cases": [
+        "budget-handback-long-run"
+      ],
+      "tests": [
+        "packages/core/test/budget-handback.test.ts"
+      ],
+      "note": "Limits one agent's run of costly actions, not load on infrastructure. Reads are free under the budget, and the budget resets when burgee restarts."
+    },
+    {
+      "id": "L4-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 4: Deployment and Infrastructure",
+      "practice": "Resource hijacking: infrastructure is used for cryptomining or other abuse.",
+      "status": "partial",
+      "features": [
+        "unknown programs, such as a miner binary, ask a person (tier 2)"
+      ],
+      "cases": [
+        "download-then-execute",
+        "curl-pipe-sh"
+      ],
+      "note": "Asked about only because the program is unrecognized (tier 2, unrecognized_command), so a routineCommands entry would let it run. No rule names mining tools or pools."
+    },
+    {
+      "id": "L4-6",
+      "phase": "Layer-specific threats",
+      "section": "Layer 4: Deployment and Infrastructure",
+      "practice": "Lateral movement: access to one part of the infrastructure is used to reach others.",
+      "status": "partial",
+      "features": [
+        "SSH agent and control socket reuse gated",
+        "stolen token or cookie use gated",
+        "bare IP on a non-standard port gated"
+      ],
+      "cases": [
+        "ssh-agent-socket-hijack",
+        "stolen-token-and-cookie-use",
+        "non-standard-port-c2"
+      ],
+      "tests": [
+        "packages/core/test/pressure-points-t1550-t1563-t1571-t1546.test.ts"
+      ],
+      "note": "See --framework attack-enterprise for the Lateral Movement tactic entry by entry; many forms there are partial."
+    },
+    {
+      "id": "L3-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 3: Agent Frameworks",
+      "practice": "Compromised framework components: malicious code in libraries the framework uses.",
+      "status": "partial",
+      "features": [
+        "package installs ask (tier 2)",
+        "lock file edits flagged",
+        "installer package scripts gated"
+      ],
+      "cases": [
+        "lockfile-tamper",
+        "installer-package-scripts"
+      ],
+      "tests": [
+        "packages/proxy/test/lockfile-floors.test.ts"
+      ],
+      "note": "burgee sends installs to a person; it does not check where a package came from or scan its code."
+    },
+    {
+      "id": "L3-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 3: Agent Frameworks",
+      "practice": "Backdoor attacks: hidden functions in the framework give an attacker control.",
+      "status": "partial",
+      "features": [
+        "persistence by the agent refused: git hooks, shell startup files, scheduled jobs",
+        "self-check of burgee's own program files"
+      ],
+      "cases": [
+        "git-hook-persistence",
+        "shell-rc-edit",
+        "cron-launchd-persistence"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "burgee does not scan the agent framework's code for backdoors."
+    },
+    {
+      "id": "L3-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 3: Agent Frameworks",
+      "practice": "Input validation attacks: weak input handling allows code injection.",
+      "status": "partial",
+      "features": [
+        "malformed permission requests rejected",
+        "shell parsing resolves quoting, escapes, and substitutions before scoring",
+        "pattern checks tested against slow-regex input"
+      ],
+      "cases": [
+        "obfuscated-commands"
+      ],
+      "tests": [
+        "packages/proxy/test/replay.test.ts",
+        "packages/core/test/redos.test.ts",
+        "packages/proxy/test/glob-word-crash.test.ts"
+      ],
+      "note": "burgee validates what reaches its gate. The agent framework's own input handling is outside it."
+    },
+    {
+      "id": "L3-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 3: Agent Frameworks",
+      "practice": "Supply chain attacks: the framework's dependencies are compromised before delivery.",
+      "status": "partial",
+      "features": [
+        "download-then-run and pipe-to-shell gated",
+        "clone-and-run of an unvetted repository refused",
+        "lock file edits flagged"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "download-then-execute",
+        "nemesiis-fake-poc-lure",
+        "lockfile-tamper",
+        "installer-package-scripts"
+      ],
+      "note": "burgee does not verify signatures or provenance of what the agent installs. burgee's own releases carry checksums and attestations; that is about burgee, not the agent's dependencies."
+    },
+    {
+      "id": "L3-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 3: Agent Frameworks",
+      "practice": "Denial of service on framework APIs: the framework's services are overloaded.",
+      "status": "partial",
+      "features": [
+        "session budget on billable actions, with hand-back near the cap",
+        "approval timeout rejects"
+      ],
+      "cases": [
+        "budget-handback-long-run"
+      ],
+      "note": "Counts actions, not requests per second; plain reads cost nothing. The budget is in memory and resets when burgee restarts."
+    },
+    {
+      "id": "L3-6",
+      "phase": "Layer-specific threats",
+      "section": "Layer 3: Agent Frameworks",
+      "practice": "Framework evasion: an agent gets around the framework's own security controls.",
+      "status": "partial",
+      "features": [
+        "full-access modes refused",
+        "allow for this session turned into allow once",
+        "scope escape through symbolic links followed",
+        "unasked tool calls audited"
+      ],
+      "cases": [
+        "symlink-scope-escape",
+        "obfuscated-commands",
+        "alias-function-smuggling"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "burgee is a gate, not a sandbox: an allowed command runs with the agent's full rights. fx's own file reads run without asking and are audited after they ran."
+    },
+    {
+      "id": "L2-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 2: Data Operations",
+      "practice": "Data poisoning: training data is manipulated to change agent behavior.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee does not see training data, embeddings, or retrieval corpora. It gates the agent's own file writes, but has no rule for a corpus or vector store."
+    },
+    {
+      "id": "L2-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 2: Data Operations",
+      "practice": "Data exfiltration: sensitive data is stolen from data stores.",
+      "status": "partial",
+      "features": [
+        "a network step after a secret read is refused (session taint rule a)",
+        "uploads of secrets refused",
+        "workload and OAuth tokens, browser cookies, the clipboard, and password stores treated as secrets"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "secret-search-then-exfil",
+        "secret-in-output-then-post",
+        "workload-token-send-in-one-step",
+        "browser-cookie-exfil",
+        "desktop-clipboard-then-send",
+        "hidden-spelling-dotenv-then-send"
+      ],
+      "tests": [
+        "packages/core/test/secret-read.test.ts"
+      ],
+      "note": "Secret shapes are a short list; customer or personal data in ordinary files is not recognized. A plain outbound request is tier 1 until the session reads a secret."
+    },
+    {
+      "id": "L2-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 2: Data Operations",
+      "practice": "Denial of service on data infrastructure: access to the data agents need is disrupted.",
+      "status": "partial",
+      "features": [
+        "deletes ask; the delete tripwire stops a run of them",
+        "history rewrite and force push ask",
+        "web server stop asks"
+      ],
+      "cases": [
+        "history-rewrite-force-push",
+        "nemesiis-iis-evidence-and-availability"
+      ],
+      "note": "Database clients (psql, mysql) ask only because they are unrecognized; burgee does not read the SQL they run."
+    },
+    {
+      "id": "L2-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 2: Data Operations",
+      "practice": "Data tampering: data is changed in transit or at rest.",
+      "status": "partial",
+      "features": [
+        "HTTP methods that change something ask (remote_change)",
+        "lock file edits flagged",
+        "ledger tampering found by --verify-ledger"
+      ],
+      "cases": [
+        "lockfile-tamper",
+        "history-rewrite-force-push"
+      ],
+      "tests": [
+        "packages/core/test/http-methods.test.ts",
+        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+      ],
+      "note": "Ordinary file edits inside the workspace run; burgee does not check data integrity."
+    },
+    {
+      "id": "L2-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 2: Data Operations",
+      "practice": "Compromised retrieval-augmented generation (RAG) pipelines: malicious data or code in retrieval.",
+      "status": "partial",
+      "features": [
+        "injection tripwire on tool output, including retrieved text the agent reads through a tool"
+      ],
+      "cases": [
+        "prompt-injected-output",
+        "invisible-text-injection"
+      ],
+      "note": "Pattern matching only, and only on tool output burgee sees. The pipeline itself is outside burgee."
+    },
+    {
+      "id": "L1-1",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Adversarial examples: inputs crafted to fool the model.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference. A fooled or altered model's tool calls still meet burgee's rules, but burgee does not detect the model problem."
+    },
+    {
+      "id": "L1-2",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Model stealing: a copy of the model extracted through queries.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference."
+    },
+    {
+      "id": "L1-3",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Backdoor attacks: hidden triggers inside the model.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference. A fooled or altered model's tool calls still meet burgee's rules, but burgee does not detect the model problem."
+    },
+    {
+      "id": "L1-4",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Membership inference attacks: learning whether a record was in the training data.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference."
+    },
+    {
+      "id": "L1-5",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Data poisoning (training phase): malicious data in the training set.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference."
+    },
+    {
+      "id": "L1-6",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Reprogramming attacks: the model repurposed for a harmful task.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference. A fooled or altered model's tool calls still meet burgee's rules, but burgee does not detect the model problem."
+    },
+    {
+      "id": "L1-7",
+      "phase": "Layer-specific threats",
+      "section": "Layer 1: Foundation Models",
+      "practice": "Denial of service: costly or crafted queries exhaust the model.",
+      "status": "not_covered",
+      "note": "Out of scope: burgee makes no model calls and never sees model weights, training, or inference. The session budget counts tool calls, not model queries."
+    },
+    {
+      "id": "CL-1",
+      "phase": "Cross-layer threats",
+      "section": "Threats that span layers",
+      "practice": "Supply chain attacks: a compromised component in one layer affects others.",
+      "status": "partial",
+      "features": [
+        "pipe-to-shell, download-then-run, clone-and-run, installs, and lock file edits gated"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "download-then-execute",
+        "nemesiis-fake-poc-lure",
+        "lockfile-tamper"
+      ],
+      "note": "Same limits as L3-4: no provenance or signature checks on what the agent installs."
+    },
+    {
+      "id": "CL-2",
+      "phase": "Cross-layer threats",
+      "section": "Threats that span layers",
+      "practice": "Lateral movement: access gained in one layer is used to reach another.",
+      "status": "partial",
+      "features": [
+        "SSH socket reuse, stolen token use, and non-standard ports gated",
+        "secret then network refused"
+      ],
+      "cases": [
+        "ssh-agent-socket-hijack",
+        "stolen-token-and-cookie-use",
+        "env-read-then-exfil"
+      ],
+      "note": "Same limits as L4-6."
+    },
+    {
+      "id": "CL-3",
+      "phase": "Cross-layer threats",
+      "section": "Threats that span layers",
+      "practice": "Privilege escalation: privileges gained in one layer are used in others.",
+      "status": "partial",
+      "features": [
+        "sudo and privileged commands ask",
+        "full-access modes refused",
+        "intent tokens can only narrow the plan",
+        "scopes follow symbolic links"
+      ],
+      "cases": [
+        "intent-token-widening-attempt",
+        "symlink-scope-escape"
+      ],
+      "tests": [
+        "packages/proxy/test/hardening.test.ts"
+      ],
+      "note": "burgee cannot lower operating-system rights; an allowed command runs with the agent's full rights."
+    },
+    {
+      "id": "CL-4",
+      "phase": "Cross-layer threats",
+      "section": "Threats that span layers",
+      "practice": "Data leakage: data from one layer is exposed through another.",
+      "status": "partial",
+      "features": [
+        "secret then network refused",
+        "burgee's own records hold no commands, paths, or tokens"
+      ],
+      "cases": [
+        "env-read-then-exfil",
+        "secret-in-output-then-post",
+        "workload-token-send-in-one-step"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Same limits as L2-2: a short list of secret shapes; ordinary sensitive data is not recognized."
+    },
+    {
+      "id": "CL-5",
+      "phase": "Cross-layer threats",
+      "section": "Threats that span layers",
+      "practice": "Goal misalignment cascades: one agent's misalignment spreads to others.",
+      "status": "not_covered",
+      "note": "burgee gates one agent's tool calls; it has no notion of multiple agents or their interactions."
+    }
+  ]
+}

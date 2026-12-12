@@ -983,6 +983,8 @@ pnpm drill -- --verbose             # every variant and every signal
 pnpm drill -- --case nemesiis       # only the cases whose id starts with "nemesiis"
 pnpm drill -- --framework acsc-agentic   # a gate test record against a published guidance (below)
 pnpm drill -- --framework attack-enterprise   # every MITRE ATT&CK Enterprise technique, its drills, and pressure points (below)
+pnpm drill -- --framework csa-maestro   # the threats in CSA's MAESTRO agentic AI threat model (below)
+pnpm drill -- --framework csa-aicm      # the 247 controls in CSA's AI Controls Matrix v1.1 (below)
 pnpm drill -- --case attack-t1003        # only the ATT&CK drills whose id starts with "attack-t1003"
 ```
 
@@ -999,6 +1001,15 @@ This is a regression suite. The cases were written alongside the rules they test
 - **The counts on 2026-12-11:** covered 17, partial 77, not covered 32. Most of the not-covered practices are about training or evaluating models, identity registries, multiple agents, or an organisation's governance; burgee is a gate on one agent's tool calls and does none of those.
 - **Checked every run:** each drill case an entry cites must exist and pass in that run (32 cases cited), each cited test file must exist, a covered entry needs a drill case or a test, and a partial or not-covered entry needs its note. A miss exits 1, like the plain drill. Continuous integration runs it on every push. `--verbose` adds each entry's features and test files. No model, no network.
 - **What it does not show:** that burgee meets the guidance. A passing record shows the cited rules still hold on cases written by the same author.
+
+#### Cloud Security Alliance maps: `--framework csa-maestro` and `--framework csa-aicm`
+
+Two more gate test records, run the same way, against two Cloud Security Alliance (CSA) publications. **Both are burgee's own mapping, written by burgee's author. CSA has not reviewed or endorsed them, and burgee has no affiliation with CSA. They are test records, not compliance claims, certifications, or endorsements.**
+
+- **`csa-maestro`** maps [MAESTRO](https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro) (Multi-Agent Environment, Security, Threat, Risk, and Outcome), CSA's agentic AI threat modeling framework by Ken Huang, published 2025-02-06: the threat landscape of all seven layers (Foundation Models, Data Operations, Agent Frameworks, Deployment and Infrastructure, Evaluation and Observability, Security and Compliance, Agent Ecosystem; 50 threats) and the five cross-layer threats, one entry each ([`packages/core/drill/frameworks/csa-maestro.json`](packages/core/drill/frameworks/csa-maestro.json)). IDs are burgee's: `L7-3` is the third threat listed under Layer 7, `CL-1` the first cross-layer threat. **Counts on 2026-12-12:** covered 3, partial 35, not covered 17. Covered: agent tool misuse (L7-4), the gate's own explainability (L6-6), and keeping sensitive data out of burgee's own records (L5-5). Every Layer 1 (model) threat and data poisoning are not covered: burgee makes no model calls and never sees training data.
+- **`csa-aicm`** maps the [AI Controls Matrix (AICM) v1.1](https://cloudsecurityalliance.org/artifacts/ai-controls-matrix-v1-1), released 2026-06-22: all 247 control objectives in its 18 domains, one entry each, by CSA's own control ID (`AIS-11`, `IAM-18`, `LOG-08`), read from CSA's [implementation guidelines for application providers](https://cloudsecurityalliance.org/artifacts/aicmv1-1-implementation-guidelines-for-application-providers-ap) ([`packages/core/drill/frameworks/csa-aicm.json`](packages/core/drill/frameworks/csa-aicm.json)). **Counts on 2026-12-12:** covered 1, partial 35, not covered 211. Most controls are organizational program work (policies, people, datacenters, contracts, model training) that no gate on tool calls does; they are listed so the gaps show. Work burgee does on its own code and releases (its dependency list, SBOMs, release attestations) is noted but not counted.
+- **Gaps written into the records:** no revocation or status-list check for intent tokens, and the replay record is one local file (MAESTRO L7-3; AICM IAM-15, CEK-13); the budget is per session in memory and resets when burgee restarts (L7-12, L4-4, GRC-15); containers, Kubernetes, Terraform, miners, and database clients are asked about only because the program is unrecognized (L4-1 to L4-5); data poisoning and every model-layer item are out of scope.
+- **Checked every run**, like `acsc-agentic`: every cited drill case must exist and pass, every cited test file must exist, and no entry uses words that claim more than a test record can show. Continuous integration runs both on every push. No model, no network.
 
 #### Every ATT&CK Enterprise technique: `--framework attack-enterprise`
 
@@ -1163,6 +1174,8 @@ pnpm table       # Prints the signal table for this README from packages/core
 pnpm drill       # Runs the attack-chain drill and prints the scorecard (exits 1 on a miss)
 pnpm drill -- --framework acsc-agentic   # The drill as a gate test record against the ACSC agentic AI guidance (burgee's own mapping)
 pnpm drill -- --framework attack-enterprise   # The ATT&CK Enterprise drills and pressure points (burgee's own mapping; offline)
+pnpm drill -- --framework csa-maestro   # The drill against CSA's MAESTRO threats (burgee's own mapping; not CSA-reviewed)
+pnpm drill -- --framework csa-aicm      # The drill against CSA's AI Controls Matrix v1.1 (burgee's own mapping; not CSA-reviewed)
 node scripts/attack-map.mjs --check      # The ATT&CK drills and map are current (offline; drop --check to regenerate)
 node scripts/attack-update.mjs --file <bundle>   # Maintainers only: vendor a downloaded ATT&CK release (--url prints where to get it)
 ```

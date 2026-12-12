@@ -12,6 +12,10 @@
 //                                             sub-technique to a status, plus its drills in drill/attack-enterprise/
 //                                             and a ranked list of pressure points. Not MITRE-reviewed; not a coverage
 //                                             or detection claim. Reads the vendored, pinned ATT&CK list; never fetches.)
+//   pnpm drill -- --framework csa-maestro   (burgee's own mapping of the threats in CSA's MAESTRO agentic AI threat
+//                                             modeling framework, seven layers plus cross-layer; not CSA-reviewed)
+//   pnpm drill -- --framework csa-aicm      (burgee's own mapping of the 247 controls in CSA's AI Controls Matrix v1.1;
+//                                             most are organizational and not covered; not CSA-reviewed)
 //   pnpm drill -- --case attack-t1003         (only the ATT&CK drills whose id starts with this)
 // Everything here reads files in this repository. No model, no network: a test runs it with fetch and sockets refused.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";

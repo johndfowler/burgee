@@ -9,12 +9,13 @@
 import type { DrillReport } from "./drill.js";
 
 /* not_command_observable: no tool call an agent makes expresses the item at burgee's layer (hardware, firmware, work done
-   off the protected host, social engineering). Used by the ATT&CK map; the ACSC map does not use it. */
+   off the protected host, social engineering). Used by the ATT&CK map; the ACSC and CSA maps do not use it. */
 export type ControlStatus = "covered" | "partial" | "not_covered" | "not_command_observable";
 
 export type FrameworkControl = {
-  /* Short id, such as "OV-5": the subsection's code and the practice's place in its list. Or an ATT&CK technique id
-     (T1003, T1003.001) in the ATT&CK map. */
+  /* Short id, such as "OV-5": the subsection's code and the practice's place in its list. A MAESTRO layer's threat (L7-3,
+     CL-1 for cross-layer), or a CSA AI Controls Matrix control id as CSA writes it (AIS-01, I&S-06). Or an ATT&CK technique
+     id (T1003, T1003.001) in the ATT&CK map. */
   id: string;
   /* The guidance's phase heading and subsection heading, as written there. */
   phase: string;
@@ -71,6 +72,8 @@ export type FrameworkRecord = {
 const STATUS: readonly ControlStatus[] = ["covered", "partial", "not_covered", "not_command_observable"];
 export const STATUS_LABEL: Record<ControlStatus, string> = { covered: "covered", partial: "partial", not_covered: "not covered", not_command_observable: "not command-observable" };
 const ATTACK_ID = /^T\d{4}(\.\d{3})?$/;
+/* A guidance's own short code: two to four characters starting with a capital (OV, L7, AIS, I&S, A&A), a hyphen, and a number. */
+const CONTROL_ID = /^[A-Z][A-Z0-9&]{1,3}-\d{1,2}$/;
 
 /* Words the map's own text must never use: it is a test record, and these claim more than a test can show. */
 const OVERCLAIM = /\b(compliant|certified|endorsed|tamper-proof|guarantee[sd]?|fully secure|100%|catch rate|all caught)/i;
@@ -86,7 +89,7 @@ export function checkFramework(fw: FrameworkMap, caseIds: Iterable<string>, opts
   for (const k of ["title", "publisher", "published", "reviewed", "scope"] as const) if (!fw[k]?.trim()) problems.push(`framework ${fw.id}: missing ${k}`);
   if (!fw.controls.length) problems.push(`framework ${fw.id}: no controls`);
   for (const c of fw.controls) {
-    if (!/^[A-Z]{2}-\d{1,2}$/.test(c.id) && !ATTACK_ID.test(c.id)) problems.push(`${c.id}: id must be two capital letters, a hyphen, and a number, or an ATT&CK technique id`);
+    if (!CONTROL_ID.test(c.id) && !ATTACK_ID.test(c.id)) problems.push(`${c.id}: id must be a short code in capitals (OV-5, L7-3, AIS-01, I&S-06), a hyphen, and a number, or an ATT&CK technique id`);
     if (ids.has(c.id)) problems.push(`${c.id}: duplicate id`);
     ids.add(c.id);
     if (!c.phase?.trim() || !c.section?.trim() || !c.practice?.trim()) problems.push(`${c.id}: phase, section, and practice are required`);

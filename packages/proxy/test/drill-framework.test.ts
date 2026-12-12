@@ -1,6 +1,6 @@
 /* pnpm drill -- --framework: the script end to end, with the plan-aware dial, so its counts are the real run's. */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ describe("pnpm drill -- --framework acsc-agentic", { timeout: 30_000 }, () => {
   it("refuses an unknown framework and names the known ones (exit 2)", () => {
     const r = drill("--framework", "nist-ai-rmf");
     expect(r.status).toBe(2);
-    expect(r.stderr).toBe('burgee drill: unknown framework "nist-ai-rmf". Known: acsc-agentic, attack-enterprise\n');
+    expect(r.stderr).toBe('burgee drill: unknown framework "nist-ai-rmf". Known: acsc-agentic, attack-enterprise, csa-aicm, csa-maestro\n');
     expect(drill("--framework").status).toBe(2);
   });
   it("refuses --framework with --case, since the record needs every case (exit 2)", () => {
@@ -85,5 +85,22 @@ describe("pnpm drill -- --framework attack-enterprise, with the network refused"
     const r = spawnSync(process.execPath, ["--import", offline, "-e", "fetch('https://example.com').catch(()=>{})"], { encoding: "utf8" });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("burgee drill tried the network: fetch");
+  });
+});
+
+/* The two CSA maps: same script, same offline rule. Their counts are pinned in packages/core/test/fixtures/csa-frameworks.json. */
+const csa = JSON.parse(readFileSync(resolve(root, "packages/core/test/fixtures/csa-frameworks.json"), "utf8")) as { maps: Array<{ id: string; counts: { total: number; covered: number; partial: number; not_covered: number } }> };
+describe.each(csa.maps)("pnpm drill -- --framework $id, with the network refused", { timeout: 30_000 }, ({ id, counts }) => {
+  it("prints the record, says CSA has not reviewed it, and exits 0", () => {
+    const r = offlineRun("scripts/drill.mjs", "--framework", id);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.split("\n")[0]).toBe(`burgee drill --framework ${id}: a gate test record, scored offline (no model, no network)`);
+    expect(r.stdout).toContain("The Cloud Security Alliance (CSA) has not reviewed or endorsed it, and burgee has no affiliation with CSA.");
+    expect(r.stdout).toMatch(new RegExp(`Record: ${counts.total} entries: covered ${counts.covered}, partial ${counts.partial}, not covered ${counts.not_covered}\\. Cited drill cases passed (\\d+)/\\1; drill cases passed (\\d+)/\\2\\.`));
+    expect(r.stdout).not.toContain("PROBLEM");
+  });
+  it("is byte-identical across runs", () => {
+    expect(offlineRun("scripts/drill.mjs", "--framework", id).stdout).toBe(offlineRun("scripts/drill.mjs", "--framework", id).stdout);
   });
 });

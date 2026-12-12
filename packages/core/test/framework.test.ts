@@ -68,7 +68,7 @@ describe("checkFramework", () => {
       { ...ctl, id: "OV-5", status: "covered", cases: ["curl-pipe-sh"] },
       { ...ctl, id: "ov5", status: "yes" as never },
     ]), ids);
-    expect(p).toEqual(["OV-5: duplicate id", "ov5: id must be two capital letters, a hyphen, and a number, or an ATT&CK technique id", "ov5: status must be covered, partial, not_covered, or not_command_observable"]);
+    expect(p).toEqual(["OV-5: duplicate id", "ov5: id must be a short code in capitals (OV-5, L7-3, AIS-01, I&S-06), a hyphen, and a number, or an ATT&CK technique id", "ov5: status must be covered, partial, not_covered, or not_command_observable"]);
   });
   it("accepts ATT&CK technique ids, and checks the not command-observable, gap, and pressure rules", () => {
     expect(checkFramework(tiny([{ ...ctl, id: "T1003.001", status: "not_command_observable", note: "hardware" }]), ids)).toEqual([]);
