@@ -1,6 +1,6 @@
 {
   "name": "burgee",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Deterministic blast-radius permission gate for the fx coding agent over the Agent Client Protocol (ACP), and a Model Context Protocol (MCP) blast-radius scorer by John D. Fowler.",
   "author": {
     "name": "John D. Fowler",

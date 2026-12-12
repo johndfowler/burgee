@@ -1,7 +1,7 @@
 import { trace, type Attributes, type Span, SpanStatusCode } from "@opentelemetry/api";
 import { metric } from "@vercel/functions";
 
-const tracer = trace.getTracer("burgee-viewer", "0.5.0");
+const tracer = trace.getTracer("burgee-viewer", "0.5.1");
 
 /* Emit custom metrics via @vercel/functions metric() with bounded attributes only (zero free-text secrets/commands). */
 export function recordMetric(name: string, value = 1, tags: Record<string, string> = {}): void {
