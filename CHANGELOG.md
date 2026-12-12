@@ -4,6 +4,12 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Refactors (no behavior change)
+
+Each leaves `scripts/golden.sh --check` byte-identical: same tiers, signals, answers, records, demo and cast.
+
+- **Patterns compiled once.** The word split after `$IFS` expansion, the short-flag checks in recursive secret searches, the global copy of the HTTP-write-in-code pattern, and the `\u`/`\U` escape patterns are built at load instead of on every call; the routine-command prefixes (and `routineCommands`) are split into words once instead of on every unrecognized segment.
+
 ### Tests
 
 - **A golden record for refactors.** [`scripts/golden.sh`](scripts/golden.sh) `--check` runs every drill record (`pnpm drill` and the `acsc-agentic`, `attack-enterprise`, `csa-maestro`, and `csa-aicm` frameworks, plain and verbose), the three held-out sets (verbose and JSON), `pnpm fakes`, `attack-map.mjs --check`, the README table, the scripted demo and its asciinema cast, and [`scripts/dump-signals.mjs`](scripts/dump-signals.mjs) (9,950 lines: every drill step, mutation variant and held-out case with its signals, ATT&CK IDs, answers and tier), and compares their hashes with [`test/golden/SHA256SUMS`](test/golden/SHA256SUMS). CI runs it on Node.js 22, 24, and 26. [`scripts/bench.mjs`](scripts/bench.mjs) times scoring per item, one asked gate step, and start-up. **Behavior:** unchanged; no new dependency.
