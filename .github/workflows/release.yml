@@ -188,7 +188,10 @@ jobs:
           sha256sum -c IMAGE.SHA256SUMS
 
       # skopeo comes with the GitHub-hosted Ubuntu runner. It copies the saved image to the registry as is and writes
-      # the digest it pushed, which is what the attestation names.
+      # the digest it pushed, which is what the attestation names. The login goes to the Docker config file, because
+      # the attest step below reads its registry credentials from there to push the attestation beside the image; the
+      # last step logs out. (0.5.0 logged out here, before the attest step, so its image attestation is only in
+      # GitHub's attestation store, not in the registry.)
       - name: Push ghcr.io/johndfowler/burgee:X.Y.Z
         id: push
         working-directory: ${{ runner.temp }}/image
@@ -198,9 +201,10 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
-          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          skopeo copy --digestfile digest "docker-archive:burgee-image.tar" "docker://$IMAGE:$version"
-          skopeo logout ghcr.io
+          authfile="$HOME/.docker/config.json"
+          mkdir -p "$HOME/.docker"
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$authfile" ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --digestfile digest --authfile "$authfile" "docker-archive:burgee-image.tar" "docker://$IMAGE:$version"
           digest="$(cat digest)"
           case "$digest" in sha256:*) ;; *) echo "::error::unexpected digest: $digest"; exit 1 ;; esac
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -212,6 +216,13 @@ jobs:
           subject-name: ghcr.io/johndfowler/burgee
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # Runs even when a step above failed, so the job's registry login never outlives the job's last step.
+      - name: Log out of ghcr.io
+        if: ${{ always() }}
+        run: |
+          skopeo logout --authfile "$HOME/.docker/config.json" ghcr.io || true
+          rm -f "$HOME/.docker/config.json"
 
   npm:
     name: Publish to npm with provenance (trusted publishing; no checkout, no install)

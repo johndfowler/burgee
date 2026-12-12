@@ -96,7 +96,7 @@ pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-
 
 ## The container image
 
-From the next release, the tag pushes `ghcr.io/johndfowler/burgee:X.Y.Z` with a build provenance attestation stored beside it in the registry. The image is distroless (no shell), runs as the unprivileged user 65532, and needs no network to run. Check it before you run it (`gh` 2.49 or newer, signed in to GitHub):
+Each release tag from 0.5.0 on pushes `ghcr.io/johndfowler/burgee:X.Y.Z` with a build provenance attestation. From the next release the attestation is stored beside the image in the registry as well as in GitHub's attestation store; for 0.5.0 it is in GitHub's attestation store only (the release workflow logged out of the registry before the attest step), which is where `gh attestation verify` looks by default, so the command below works for 0.5.0 too. The image is distroless (no shell), runs as the unprivileged user 65532, and needs no network to run. Check it before you run it (`gh` 2.49 or newer, signed in to GitHub):
 
 ```sh
 gh attestation verify oci://ghcr.io/johndfowler/burgee:X.Y.Z --repo johndfowler/burgee \

@@ -97,6 +97,18 @@ describe("workflow shape: release privileges", () => {
     expect(container.text).toMatch(/push-to-registry: true/);
   });
 
+  it("keeps the registry login until the image attestation is pushed beside the image, then logs out", () => {
+    // 0.5.0 logged out in the push step, so the attest step found no ghcr.io credentials.
+    const container = jobs.find((j) => j.name === "container")!;
+    const attest = container.text.search(/push-to-registry: true/);
+    const logouts = [...container.text.matchAll(/skopeo logout\b/g)].map((m) => m.index!);
+    expect(attest).toBeGreaterThan(-1);
+    expect(logouts.length).toBeGreaterThan(0);
+    for (const at of logouts) expect(at).toBeGreaterThan(attest);
+    expect(container.text).toMatch(/skopeo login --authfile "\$HOME\/\.docker\/config\.json"|skopeo login --authfile "\$authfile"/);
+    expect(container.text).toMatch(/- name: Log out of ghcr\.io\n\s+if: \$\{\{ always\(\) \}\}/);
+  });
+
   it("attaches the Homebrew formula to the release, listed in SHA256SUMS and attested", () => {
     const build = jobs.find((j) => j.name === "build")!;
     const publish = jobs.find((j) => j.name === "publish")!;

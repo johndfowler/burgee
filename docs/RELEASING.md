@@ -5,13 +5,13 @@ A version tag (`vX.Y.Z`, on `main`) runs [`.github/workflows/release.yml`](../.g
 | Channel | What the tag does | Needs once |
 | --- | --- | --- |
 | GitHub Release | Tarballs, SBOMs, `burgee.rb`, and `SHA256SUMS`, with a build provenance attestation, on a draft release. | Nothing. |
-| Container (`ghcr.io/johndfowler/burgee`) | Pushes `ghcr.io/johndfowler/burgee:X.Y.Z` and a build provenance attestation beside it in the registry. | Check the package is public after the first push. |
+| Container (`ghcr.io/johndfowler/burgee`) | Pushes `ghcr.io/johndfowler/burgee:X.Y.Z` with a build provenance attestation in GitHub's attestation store and beside the image in the registry. For 0.5.0 the attestation is in GitHub's attestation store only. | Check the package is public after the first push (done for 0.5.0: public). |
 | npm (`@johndfowler/burgee`, `@johndfowler/burgee-core`) | Publishes both tarballs with `npm publish --provenance --access public` through npm trusted publishing. Skipped until switched on. | Set up trusted publishing on npm, then switch it on. |
 | Homebrew (`johndfowler/tap`) | Writes `burgee.rb` for the release's tarballs and attaches it to the release. | Create the tap repository; copy the formula in after each release is published. |
 
 ## Container image
 
-The read-only build job makes the image (a `pnpm deploy` of `@johndfowler/burgee` from the lockfile, then `docker build --network none` on base images pinned by digest) and runs it once with no network. A second job, with `packages: write` and no checkout or install, re-checks the saved image's SHA-256, pushes it with `skopeo` using the job's own `GITHUB_TOKEN`, and attests the digest it pushed. Every pull request builds and runs the image too (the `image` job in [`ci.yml`](../.github/workflows/ci.yml)), without pushing.
+The read-only build job makes the image (a `pnpm deploy` of `@johndfowler/burgee` from the lockfile, then `docker build --network none` on base images pinned by digest) and runs it once with no network. A second job, with `packages: write` and no checkout or install, re-checks the saved image's SHA-256, pushes it with `skopeo` using the job's own `GITHUB_TOKEN`, attests the digest it pushed (the registry login stays valid until the attest step has pushed the attestation beside the image), then logs out. Every pull request builds and runs the image too (the `image` job in [`ci.yml`](../.github/workflows/ci.yml)), without pushing.
 
 **Once, after the first tag:** GitHub creates the `burgee` package under the `johndfowler` account on the first push, linked to this repository by the image's `org.opencontainers.image.source` label. Open it at github.com/users/johndfowler/packages/container/package/burgee and, if it shows as private, change its visibility to public (Package settings, Danger zone). Later pushes keep that setting.
 
