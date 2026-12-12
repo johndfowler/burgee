@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Docs
+
+- The README's two known-gap lists, [docs/threat-model.md](docs/threat-model.md#known-open-gaps), and [SECURITY.md](SECURITY.md) no longer say a cloud metadata-service read (`curl http://169.254.169.254/...`) runs at tier 1. 0.5.0 made it a `secrets` read (tier 3, T1552.005; [`packages/core/test/pressure-points.test.ts`](packages/core/test/pressure-points.test.ts)). They now name what is still open: a metadata address behind another DNS name or in other spellings (octal, short forms).
+
 ## 0.6.0 (2026-12-11)
 
 "Age of Intent". burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and no package dependency was added.

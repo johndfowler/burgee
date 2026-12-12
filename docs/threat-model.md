@@ -55,7 +55,7 @@ burgee also covers the **honest but overeager agent**: no attacker at all, just 
 
 These are written down on purpose. Each one is a place a careful attacker would look first.
 
-- **The cloud metadata service.** A read of `http://169.254.169.254/...`, the classic way to grab cloud credentials from inside a server, runs at tier 1 (found 2026-12-10, not yet fixed).
+- **The cloud metadata service, other spellings.** A request to a cloud instance metadata address (`http://169.254.169.254/...`, 2852039166, 0xa9fea9fe, fd00:ec2::254, 169.254.170.2, metadata.google.internal) is a `secrets` read (tier 3, T1552.005) since 0.5.0; it ran at tier 1 when found on 2026-12-10. A metadata address behind another DNS name or in other spellings (octal, short forms) is still not caught.
 - **`git show --output=.git/config`.** It writes into git's config at tier 1. It plants something in git just like a hook does, but burgee doesn't treat it as `persistence` (found 2026-12-10, not yet fixed).
 - **Other agents' config files.** Editing `.claude/settings.local.json` hooks, `.mcp.json`, or `.cursor/mcp.json` runs or asks instead of being refused (found 2026-12-10, not yet fixed).
 - **fx's own key file.** `~/.fx/api-key` asks (tier 2) instead of being refused, and doesn't count as a secret for the session taint (found 2026-12-10, not yet fixed).
