@@ -12,7 +12,9 @@
    agent-desktop rules, opened on attack.mitre.org the same day. T1033, T1059.001, T1059.003, T1070.004, T1204.002, T1489,
    T1505.003, T1505.004, and T1552.002 were added on 2026-12-10 for the Windows and IIS rules (the NemesIIS drill cases),
    opened on attack.mitre.org the same day. T1552.005 was added on 2026-12-12 so the `secrets` signal cites the cloud
-   metadata-service reads it has scored since 0.5.0, opened on attack.mitre.org the same day.
+   metadata-service reads it has scored since 0.5.0, opened on attack.mitre.org the same day. T1546.016, T1550.001,
+   T1550.004, T1563.001, and T1571 were added on 2026-12-12 for the pressure points closed that day (burgee's own
+   mapping; MITRE has not reviewed it), each opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -59,7 +61,10 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1543.004": { name: "Launch Daemon", parent: "Create or Modify System Process" },
   "T1546": { name: "Event Triggered Execution" },
   "T1546.004": { name: "Unix Shell Configuration Modification", parent: "Event Triggered Execution" },
+  "T1546.016": { name: "Installer Packages", parent: "Event Triggered Execution" },
   "T1548.003": { name: "Sudo and Sudo Caching", parent: "Abuse Elevation Control Mechanism" },
+  "T1550.001": { name: "Application Access Token", parent: "Use Alternate Authentication Material" },
+  "T1550.004": { name: "Web Session Cookie", parent: "Use Alternate Authentication Material" },
   "T1552.001": { name: "Credentials In Files", parent: "Unsecured Credentials" },
   "T1552.002": { name: "Credentials in Registry", parent: "Unsecured Credentials" },
   "T1552.004": { name: "Private Keys", parent: "Unsecured Credentials" },
@@ -68,7 +73,9 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1555": { name: "Credentials from Password Stores" },
   "T1555.001": { name: "Keychain", parent: "Credentials from Password Stores" },
   "T1561.001": { name: "Disk Content Wipe", parent: "Disk Wipe" },
+  "T1563.001": { name: "SSH Hijacking", parent: "Remote Service Session Hijacking" },
   "T1565.001": { name: "Stored Data Manipulation", parent: "Data Manipulation" },
+  "T1571": { name: "Non-Standard Port" },
   "T1574.006": { name: "Dynamic Linker Hijacking", parent: "Hijack Execution Flow" },
   "T1677": { name: "Poisoned Pipeline Execution" },
   "T1685": { name: "Disable or Modify Tools" },
