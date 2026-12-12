@@ -213,8 +213,10 @@ function readOnlyTool(argv: readonly string[]): boolean {
   return false;
 }
 
-const startsWithWords = (cmd: string, prefix: string) => {
-  const a = words(cmd), b = words(prefix);
+/* Whether a command's words (split once by the caller) start with a prefix's words. The caller splits the command a
+   single time for every prefix it tries: splitting it again per prefix cost a full pass over a long line each time. */
+const startsWithWords = (a: readonly string[], prefix: string) => {
+  const b = words(prefix);
   return b.length > 0 && b.every((w, i) => a[i] === w);
 };
 
@@ -1930,7 +1932,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   const decided = [...local].filter((s) => s !== "workspace_edit");
   if (decided.length === 0 && !handled) {
     const all = [...ROUTINE, ...ctx.routine];
-    local.add(all.some((r) => startsWithWords(seg2, r)) || readOnlyTool(argv) ? "routine_command" : "unrecognized_command");
+    const segWords = words(seg2);
+    local.add(all.some((r) => startsWithWords(segWords, r)) || readOnlyTool(argv) ? "routine_command" : "unrecognized_command");
   }
   for (const s of local) out.add(s);
 }
