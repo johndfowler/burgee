@@ -65,7 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
-- [What's new since 0.6.0 (unreleased)](#whats-new-since-060-unreleased)
+- [What's new in 0.7.0](#whats-new-in-070)
 - [What's new in 0.6.0 — Age of Intent](#whats-new-in-060--age-of-intent)
 - [What's new in 0.5.0](#whats-new-in-050)
 - [What's new in 0.4.0](#whats-new-in-040)
@@ -106,9 +106,11 @@ fx already has a good permission system. In its default "auto" mode, fx sends ea
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
 
-## What's new since 0.6.0 (unreleased)
+## What's new in 0.7.0
 
-Not in a release yet. burgee checks actions against a declared, signed plan; it does not read intent.
+0.7.0 (2026-12-12). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
+
+**Behavior changes:** each restart needs a fresh intent token (a new `jti`); with `requireCnf: false` and no ledger, set `plan.intentToken.replayStore` or every token is refused; the budget hand-back at 80% is on by default (`budget.handBackAt: null` turns it off); the hard stop at the cap is unchanged. Details in [CHANGELOG.md](CHANGELOG.md).
 
 - **One token, one run:** burgee now keeps a local record of the intent tokens it has used (a SHA-256 of the issuer and `jti`, never the token), next to the decision ledger. The same token, or another with the same `jti`, on a later run is refused as `replayed` and the gate runs on `burgee.json`'s own plan. A record burgee cannot read or write refuses the token too (fail closed). Still open: no revocation or status-list check. See [Signed intent tokens](#signed-intent-tokens).
 - **Hand back near the budget cap:** once 80% of a session's budget is spent (`budget.handBackAt`, `null` off), the next action that costs points comes back to you once with the budget versus what was spent. A yes lets the run go on to the cap, where the hard stop is unchanged. See [The budget](#the-budget).
@@ -130,7 +132,7 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 0.5.0 (2026-12-11). No AI model picks or lowers a tier.
 
-- **ATT&CK Enterprise v20.1 drill:** `pnpm drill -- --framework attack-enterprise` maps all 706 techniques and sub-techniques: covered 115, partial 442, not covered 19, not command-observable 130, with ranked pressure points. A test record, not a coverage claim; MITRE has not reviewed it.
+- **ATT&CK Enterprise v20.1 drill:** `pnpm drill -- --framework attack-enterprise` maps all 706 techniques and sub-techniques: covered 111, partial 441, not covered 24, not command-observable 130, with ranked pressure points. A test record, not a coverage claim; MITRE has not reviewed it.
 - **More read, not guessed:** ssh remote commands and `ProxyCommand`, tunnels and relays, file-transfer clients, domain fronting, and chat bot, webhook, and paste APIs are scored for what they do.
 - **Fixes:** a ledger byte-sweep found a one-byte change that could still verify (now refused); a very long glob word no longer stops the gate; an internal error while scoring refuses that step and the gate keeps running.
 - **Release files:** tarballs, SBOMs, `SHA256SUMS`, a Homebrew formula, and a container image, each with a build provenance attestation. See [Check a download](docs/VERIFY.md).

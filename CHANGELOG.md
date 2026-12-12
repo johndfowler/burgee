@@ -2,7 +2,26 @@
 
 All notable changes to burgee. Dates are UTC.
 
-## Unreleased
+## 0.7.0 (2026-12-12)
+
+burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and no package dependency was added. ATT&CK labels are burgee's own mapping; MITRE has not reviewed it.
+
+### Behavior changes
+
+Read these before you upgrade from 0.6.0:
+
+- **An intent token works for one run.** Each restart of burgee needs a fresh intent token with a new `jti`; a token, or another token with the same issuer and `jti`, that a previous run used is refused as `replayed`, and the gate runs on `burgee.json`'s own plan, or none.
+- **`requireCnf: false` with no ledger needs `plan.intentToken.replayStore`.** burgee keeps the record of used tokens next to the decision ledger by default. With the ledger off and no `replayStore` set, every token is refused (`no_replay_store`). A record burgee cannot read, parse, lock, or write refuses the token too (`replay_store_unavailable`).
+- **The budget hands back at 80%, on by default.** `budget.handBackAt` defaults to `0.8`: once 80% of `budget.cap` is spent, the next call that costs points goes to a person once, even a tier 1 call. Set `"handBackAt": null` to turn it off. The hard stop at the cap itself is unchanged (`budget_exhausted`).
+- **Five more ATT&CK pressure points ask or refuse** where 0.6.0 ran at tier 1 (T1550.001, T1550.004, T1563.001, T1571, T1546.016; details below), and spellings that hide a secret file's name (`cat .e[*n]v`, `cat .e{n,}v`) are now refused like `cat .env`.
+
+In short:
+
+- **One token, one run** (#86): a local record of used intent tokens (SHA-256 of issuer and `jti`, never the token). Still open: no revocation or status-list check; the record is one local file, not shared.
+- **Hand back near the budget cap** (#87): `budget.handBackAt`, default `0.8`.
+- **Hidden spellings of secret files** (#88): bracket classes, brace expansion, parameter defaults, fixed-output command substitutions, and wildcards that reach only secret-shaped names resolve to the file they touch. Still open: `${f%X}`, substitutions through `tr`, `sed`, or an interpreter, `shopt -s dotglob` then `cat *`, and names built across tool calls.
+- **Five more ATT&CK pressure points** (#89): T1550.004, T1563.001, and T1546.016 covered; T1550.001 and T1571 partial. T1550.001 was narrowed before merge: a literal token or a `$VARIABLE` in an `Authorization` header still runs at tier 1, and T1571 does not gate a named host on an odd port. ATT&CK record: covered 111 → 115, partial 441 → 442, not covered 24 → 19, not command-observable 130.
+- **Numbers on this release:** `pnpm drill` 63/63 cases, 267/267 steps, 187/187 dangerous steps, 1,960/1,960 variants. Tests: core 1,246 passed; proxy 495 passed, 2 skipped. Held-out sets unchanged (`cases.tsv`: 48/48 flagged, 31/48 refused, false alarms 28/67, false refusals 1/67; `desktop-cases.tsv` 28/28, 20/28, 0/21; `http-method-cases.tsv` 29/29, 0/29, 0/12). The drill is a regression suite; its cases were written alongside the rules.
 
 ### Added: one intent token, one run (a local record of used tokens)
 
