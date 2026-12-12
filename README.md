@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.5.0](#whats-new-in-050)
 - [What's new in 0.4.0](#whats-new-in-040)
 - [What's new in 0.3.0](#whats-new-in-030)
 - [What's new in 0.2.0](#whats-new-in-020)
@@ -102,6 +103,17 @@ Coding agents are getting better at staying out of your way. That's good. But pe
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
+
+## What's new in 0.5.0
+
+0.5.0 (2026-12-11). No AI model picks or lowers a tier.
+
+- **ATT&CK Enterprise v20.1 drill:** `pnpm drill -- --framework attack-enterprise` maps all 706 techniques and sub-techniques: covered 111, partial 441, not covered 24, not command-observable 130, with ranked pressure points. A test record, not a coverage claim; MITRE has not reviewed it.
+- **More read, not guessed:** ssh remote commands and `ProxyCommand`, tunnels and relays, file-transfer clients, domain fronting, and chat bot, webhook, and paste APIs are scored for what they do.
+- **Fixes:** a ledger byte-sweep found a one-byte change that could still verify (now refused); a very long glob word no longer stops the gate; an internal error while scoring refuses that step and the gate keeps running.
+- **Release files:** tarballs, SBOMs, `SHA256SUMS`, a Homebrew formula, and a container image, each with a build provenance attestation. See [Check a download](docs/VERIFY.md).
+
+The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's new in 0.4.0
 
