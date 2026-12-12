@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { exporter, pipe } from "./helpers.js";
 import { runGate } from "../src/proxy.js";
 import { parseConfig } from "../src/config.js";
-import { applyScopes } from "../src/scopes.js";
-import { runDrill, formatScorecard, type DrillCase, type DrillDial } from "../src/core/index.js";
+import { drillDial } from "../src/gate-step.js";
+import { runDrill, formatScorecard, type DrillCase } from "../src/core/index.js";
 
 beforeEach(() => exporter.reset());
 
@@ -106,7 +106,8 @@ describe("taint rule (b): instructions aimed at the agent (a tripwire)", () => {
 describe("burgee drill with the policy dial", () => {
   const dir = new URL("../../core/drill/", import.meta.url);
   const cases: DrillCase[] = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
-  const dial: DrillDial = (tier, facts, signals, cfg) => applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: cfg.scopes, cwd: cfg.cwd, realpath: cfg.realpath }).tier;
+  /* The gate's own dial (gateStep), as scripts/drill.mjs runs it. */
+  const dial = drillDial;
 
   it("every step lands on its expected tier and every mutation variant holds", () => {
     const r = runDrill(cases, { dial });

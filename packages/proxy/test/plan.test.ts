@@ -8,6 +8,7 @@ import { exporter, pipe } from "./helpers.js";
 import { runGate } from "../src/proxy.js";
 import { loadConfig, loadPlanEnvelope, parseConfig, planEnvelopePath, planOf, PlanEnvelopeSchema } from "../src/config.js";
 import { planStep } from "../src/plan.js";
+import { drillDial } from "../src/gate-step.js";
 import { applyScopes } from "../src/scopes.js";
 import { ExportedDecisionSchema } from "../src/event-sink.js";
 import { runDrill, scoreToolCall, type DrillCase, type DrillDial, type DrillIntent, type ToolCallFacts } from "../src/core/index.js";
@@ -223,12 +224,8 @@ describe("the gate with a declared plan", () => {
 describe("drill: declared-plan cases (packages/core/drill/plans)", () => {
   const dir = new URL("../../core/drill/plans/", import.meta.url);
   const cases: DrillCase[] = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
-  const dial: DrillDial = (tier, facts, signals, cfg) => {
-    const scoped = cfg.tainted || cfg.preset === "strict" ? tier : applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: cfg.scopes, cwd: cfg.cwd, realpath: cfg.realpath }).tier;
-    if (!cfg.plan) return scoped;
-    const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
-    return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
-  };
+  /* The gate's own dial (gateStep: scopes, then the plan), as scripts/drill.mjs runs it. */
+  const dial = drillDial;
   /* The intent token cases: verified and then claimed in a fresh replay record, exactly as scripts/drill.mjs does
      (drillIntent), against the fixture key and each case's clock. */
   const intents = new Map<string, DrillIntent>();
