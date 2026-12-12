@@ -2,7 +2,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
-import { DEFAULT_BUDGET, DEFAULT_MAX_DRIFT, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type HandBackConfig, type Plan, type PolicyConfig } from "./core/index.js";
+import { DEFAULT_BUDGET, DEFAULT_HAND_BACK_AT, DEFAULT_MAX_DRIFT, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type HandBackConfig, type Plan, type PolicyConfig } from "./core/index.js";
 import { DEFAULT_INTENT_ALGORITHMS, INTENT_ALGORITHMS, type IntentSettings } from "./intent-token.js";
 import { replayStoreNextTo } from "./intent-replay.js";
 
@@ -64,7 +64,10 @@ export const ConfigSchema = z.strictObject({
   budget: z.strictObject({
     cap: points.default(DEFAULT_BUDGET.cap),
     points: z.strictObject({ "1": points.default(DEFAULT_BUDGET.points[1]), "2": points.default(DEFAULT_BUDGET.points[2]) }).default({ "1": DEFAULT_BUDGET.points[1], "2": DEFAULT_BUDGET.points[2] }),
-  }).default({ cap: DEFAULT_BUDGET.cap, points: { "1": DEFAULT_BUDGET.points[1], "2": DEFAULT_BUDGET.points[2] } }),
+    /* Hand back near the cap: once this fraction of the cap is spent, the next call that costs points goes to a person
+       with a spend summary, once. Above 0 and below 1; null turns it off. The cap's hard stop is unchanged. */
+    handBackAt: z.number().gt(0).lt(1).nullable().default(DEFAULT_HAND_BACK_AT),
+  }).default({ cap: DEFAULT_BUDGET.cap, points: { "1": DEFAULT_BUDGET.points[1], "2": DEFAULT_BUDGET.points[2] }, handBackAt: DEFAULT_HAND_BACK_AT }),
   whenNoPerson: z.enum(["deny", "forward"]).default("deny"),
   allowAlways: z.enum(["downgrade", "pass"]).default("downgrade"),
   routineCommands: z.array(z.string().min(1).max(200)).max(200).default([]),
@@ -263,7 +266,7 @@ export function intentSettingsOf(c: GateConfig): (IntentSettings & { file: strin
 }
 
 export function budgetOf(c: GateConfig): BudgetConfig {
-  return { cap: c.budget.cap, points: { 1: c.budget.points["1"], 2: c.budget.points["2"] } };
+  return { cap: c.budget.cap, points: { 1: c.budget.points["1"], 2: c.budget.points["2"] }, handBackAt: c.budget.handBackAt };
 }
 
 /* The RFC 8707 resource a WAG access token is requested for. */
