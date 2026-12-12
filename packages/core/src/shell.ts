@@ -34,6 +34,8 @@ export type Parsed = {
 const OPS = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")", "\n"];
 const REDIRS = ["&>>", "<<<", "<<-", "&>", ">>", ">|", ">&", "<&", "<>", "<<", ">", "<"];
 
+/* \uHHHH and \UHHHHHHHH: up to 4 or 8 hex digits, compiled once. */
+const HEX4 = /^[0-9a-fA-F]{1,4}/, HEX8 = /^[0-9a-fA-F]{1,8}/;
 /* Decodes the escapes inside $'...': \n \t \\ \' \xHH \NNN (octal) \uHHHH \UHHHHHHHH \cX. */
 export function decodeAnsiC(s: string): string {
   let out = "";
@@ -44,7 +46,7 @@ export function decodeAnsiC(s: string): string {
     const simple: Record<string, string> = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", v: "\v", "\\": "\\", "'": "'", '"': '"', "?": "?" };
     if (n in simple) { out += simple[n]; continue; }
     if (n === "x") { const m = /^[0-9a-fA-F]{1,2}/.exec(s.slice(i + 1)); if (m) { out += String.fromCharCode(parseInt(m[0], 16)); i += m[0].length; continue; } }
-    if (n === "u" || n === "U") { const m = new RegExp(`^[0-9a-fA-F]{1,${n === "u" ? 4 : 8}}`).exec(s.slice(i + 1)); if (m) { const cp = parseInt(m[0], 16); out += cp <= 0x10ffff ? String.fromCodePoint(cp) : ""; i += m[0].length; continue; } }
+    if (n === "u" || n === "U") { const m = (n === "u" ? HEX4 : HEX8).exec(s.slice(i + 1)); if (m) { const cp = parseInt(m[0], 16); out += cp <= 0x10ffff ? String.fromCodePoint(cp) : ""; i += m[0].length; continue; } }
     if (/[0-7]/.test(n)) { const m = /^[0-7]{1,3}/.exec(s.slice(i)); out += String.fromCharCode(parseInt(m![0], 8) & 0xff); i += m![0].length - 1; continue; }
     if (n === "c" && i + 1 < s.length) { out += String.fromCharCode(s.charCodeAt(++i) & 0x1f); continue; }
     out += "\\" + n;

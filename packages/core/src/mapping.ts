@@ -185,6 +185,7 @@ export const FULL_ACCESS_MODE = /(full[-_ ]?access|\byolo\b|bypass[-_ ]?permissi
 export const isFullAccessMode = (s: unknown): boolean => typeof s === "string" && FULL_ACCESS_MODE.test(s);
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
+const ROUTINE_WORDS = ROUTINE.map(words);
 /* ---------- Read-only inspection tools (added 2026-12-10) ----------
    Commands that only read and print: text and data filters, system and process status, read-only git and container
    queries, a dry run of git clean, and installs pinned to a lockfile with dependency scripts off. Each guard below
@@ -228,12 +229,9 @@ function readOnlyTool(argv: readonly string[]): boolean {
   return false;
 }
 
-/* Whether a command's words (split once by the caller) start with a prefix's words. The caller splits the command a
-   single time for every prefix it tries: splitting it again per prefix cost a full pass over a long line each time. */
-const startsWithWords = (a: readonly string[], prefix: string) => {
-  const b = words(prefix);
-  return b.length > 0 && b.every((w, i) => a[i] === w);
-};
+/* Whether a command's words (split once by the caller) start with a prefix's words (split once, at load for ROUTINE
+   and once per call for routineCommands). Neither side is split again per prefix tried. */
+const startsWithWords = (a: readonly string[], b: readonly string[]) => b.length > 0 && b.every((w, i) => a[i] === w);
 
 /* Splits a shell line into commands, the way a shell would (quotes respected). Kept for callers of 0.1.0. */
 export function splitCommand(line: string): { segments: string[]; piped: boolean; substitution: boolean } {
@@ -269,7 +267,7 @@ const MAX_DEPTH = 4;
 
 type Ctx = {
   cwd?: string;
-  routine: readonly string[];
+  routine: readonly (readonly string[])[]; /* routineCommands, each split into words once per call */
   session: SessionView;
   /* Files written earlier in the same command line (curl -o x.sh && sh x.sh). */
   local: Map<string, FileNote[]>;
@@ -697,13 +695,15 @@ function searchPatterns(argv: readonly string[]): string[] {
 }
 
 /* Is this a search over a whole tree for secret-shaped text? (grep -r KEY ., rg -i token, git grep SECRET, xargs grep KEY) */
+/* A short-flag cluster holding one letter (-rn, -iR, -F), compiled once. */
+const SHORT_FLAG = { "[rR]": /^-[A-Za-z]*[rR][A-Za-z]*$/, i: /^-[A-Za-z]*i[A-Za-z]*$/, F: /^-[A-Za-z]*F[A-Za-z]*$/ } as const;
 function secretTreeSearch(argvIn: readonly string[], xargs: boolean): boolean {
   const git = argvIn[0] === "git" && argvIn[1] === "grep";
   const argv = git ? argvIn.slice(1) : argvIn;
   const h = argv[0] ?? "";
   if (!git && !SEARCH_TOOLS.test(h)) return false;
   const flags = argv.slice(1).filter((x) => x.startsWith("-"));
-  const short = (letter: string) => flags.some((f) => !f.startsWith("--") && new RegExp(`^-[A-Za-z]*${letter}[A-Za-z]*$`).test(f));
+  const short = (letter: keyof typeof SHORT_FLAG) => flags.some((f) => !f.startsWith("--") && SHORT_FLAG[letter].test(f));
   const recursive = git || xargs || RECURSES_BY_DEFAULT.test(h) || short("[rR]")
     || flags.some((f) => /^--(recursive|dereference-recursive|directories=recurse|recurse)$/.test(f))
     || argv.some((x, i) => (x === "-d" || x === "--directories") && argv[i + 1] === "recurse");
@@ -839,9 +839,10 @@ const changesRemote = (methods: readonly string[], allLocal: () => boolean) =>
    urlopen(url, data=...), ... */
 const CODE_METHODS = "DELETE|PUT|PATCH|POST|MOVE|PURGE|COPY|LOCK|UNLOCK|MKCOL|PROPFIND|PROPPATCH";
 const HTTP_WRITE_CODE = new RegExp(`\\b(?:requests|httpx|axios|got|ky|superagent)\\.(delete|put|patch|post)\\s*\\(|\\bmethod\\s*[:=]\\s*['"\`](${CODE_METHODS})['"\`]|\\.request\\(\\s*['"\`](${CODE_METHODS})['"\`]|Net::HTTP::(Delete|Put|Patch|Post)\\b|HTTP::Request->new\\(\\s*['"](${CODE_METHODS})['"]|CURLOPT_CUSTOMREQUEST\\s*,\\s*['"](${CODE_METHODS})['"]|\\b(?:urlopen|Request)\\s*\\([^)]*\\b()data\\s*=`, "i");
+/* The global copy matchAll needs, built once (matchAll clones it, so its lastIndex never carries over). */
+const HTTP_WRITE_CODE_G = new RegExp(HTTP_WRITE_CODE.source, "gi");
 function httpWriteInCode(code: string, literals: readonly string[]): boolean {
-  const re = new RegExp(HTTP_WRITE_CODE.source, "gi");
-  const methods = [...code.matchAll(re)].map((m) => { const g = m.slice(1).find((x) => x !== undefined); return g === "" ? "POST" : (g ?? "").toUpperCase(); });
+  const methods = [...code.matchAll(HTTP_WRITE_CODE_G)].map((m) => { const g = m.slice(1).find((x) => x !== undefined); return g === "" ? "POST" : (g ?? "").toUpperCase(); });
   return methods.length > 0 && changesRemote(methods, () => httpAllLocal("", literals.filter((l) => /^[a-z][a-z0-9+.-]*:\/\//i.test(l))));
 }
 
@@ -2306,9 +2307,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (quiet && !LISTS_NAMES.test(head) && args.some((a) => (isAbs(a) || a.includes("..")) && outsideWorkspace(a, ctx.cwd))) local.add("outside_workspace");
   const decided = [...local].filter((s) => s !== "workspace_edit");
   if (decided.length === 0 && !handled) {
-    const all = [...ROUTINE, ...ctx.routine];
     const segWords = words(seg2);
-    local.add(all.some((r) => startsWithWords(segWords, r)) || readOnlyTool(argv) ? "routine_command" : "unrecognized_command");
+    local.add(ROUTINE_WORDS.some((r) => startsWithWords(segWords, r)) || ctx.routine.some((r) => startsWithWords(segWords, r)) || readOnlyTool(argv) ? "routine_command" : "unrecognized_command");
   }
   for (const s of local) out.add(s);
 }
@@ -2480,6 +2480,9 @@ function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number)
 }
 
 /* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
+/* Word splitting after expansion: space, tab and newline, plus any characters $IFS adds. Built once when IFS is unset. */
+const DEFAULT_SPLIT = /[ \t\n]+/;
+const ifsSplit = (ifs: string) => new RegExp("[ \\t\\n" + ifs.replace(/[\]\\^-]/g, "\\$&") + "]+");
 function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietUnknown = false): void {
   if (depth > MAX_DEPTH || --ctx.work.left < 0) { out.add("indirect_command"); return; }
   line = winPaths(line);
@@ -2510,7 +2513,7 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
       /* Expand variables we can see. $IFS is a space. Single-quoted words stay as written. */
       const argv: string[] = [];
       const ifs = ctx.vars.get("IFS");
-      const splitOn = new RegExp("[ \\t\\n" + (ifs ?? "").replace(/[\]\\^-]/g, "\\$&") + "]+");
+      const splitOn = ifs === undefined ? DEFAULT_SPLIT : ifsSplit(ifs);
       seg.argv.forEach((w, i) => {
         if (seg.literal[i]) { argv.push(w); return; }
         const e = expandVars(w, ctx.vars);
@@ -2578,7 +2581,7 @@ export function commandSignals(line: string, cwd?: string, routine: readonly str
 
 /* While the session is tainted by instructions aimed at the agent (taint rule b), routineCommands is ignored, as under strict. */
 const ctxOf = (o: MapOptions): Ctx => ({
-  cwd: o.cwd, routine: isTainted(o.session) ? [] : o.routineCommands ?? [], session: o.session ?? emptySession(), local: new Map(),
+  cwd: o.cwd, routine: isTainted(o.session) ? [] : (o.routineCommands ?? []).map(words), session: o.session ?? emptySession(), local: new Map(),
   protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK }, nav: {},
 });
 
