@@ -168,6 +168,8 @@ export type ApprovalTextInput = {
   title?: string;
   /* With a declared plan: whether the step was inside it. */
   plan?: PlanCode;
+  /* The hand-back summary (the core's formatHandBack): planned versus actual, fixed codes and counts only. */
+  handBack?: string;
   /* Which agent is asking, when a Workload Authorization Grant names one (its sub, cleaned to a safe label).
      Shown to the person in the editor; never sent off the machine (telemetry carries only a salted hash). */
   agent?: string;
@@ -191,7 +193,8 @@ export function approvalText(p: ApprovalTextInput): string {
   if (p.scoped) parts.push("In scope: a declared scope covers every target, so it counts as tier 1.");
   else if (p.scopesDeclared && p.preset === "strict") parts.push("The strict preset ignores declared scopes.");
   else if (p.scopesDeclared) parts.push("Not in scope: declared scopes do not cover every target.");
-  if (p.plan === "outside_plan") parts.push("Outside the plan: no action in the declared plan for this task covers it.");
+  if (p.handBack) parts.push(p.handBack);
+  else if (p.plan === "outside_plan") parts.push("Outside the plan: no action in the declared plan for this task covers it.");
   else if (p.plan === "plan_expired") parts.push("The declared plan for this task has expired, so nothing counts as in plan.");
   return parts.join(" ");
 }

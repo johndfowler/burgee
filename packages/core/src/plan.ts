@@ -13,6 +13,15 @@
    The caller passes the clock in (now, in milliseconds since 1970) and the matchers for paths, branches, and hosts
    (the proxy uses the same symbolic-link-aware checks as scopes), so this file keeps zero dependencies.
 
+   A plan may carry a bound: the plan a verified, signed intent token carries (the proxy verifies it, outside this
+   file). The bound can only narrow: a call is in plan only when the plan and the bound both cover it, and a plan made
+   only from a token (narrowOnly) never lowers a tier. Actions the token marks return_to_user_actions hand the call
+   back to a person even inside the plan.
+
+   Hand back on drift (handBack below): with a plan, a call outside it (or past its expiry) pauses and goes back to a
+   person with a plain summary, planned versus actual; after maxDrift such calls the session is stopped, like the
+   blast-radius budget running out.
+
    This checks drift from a declared plan, not intent. Whether the plan matches what the person wanted is decided
    before burgee runs, by whoever wrote or approved the plan. */
 import { parse } from "./shell.js";
@@ -37,6 +46,14 @@ export type Plan = {
   expiresAt?: number;
   /* What happens to a tier 1 step outside the plan: "ask" (default) sends it to a person; "note" only marks it. */
   outside?: "ask" | "note";
+  /* A plan that came only from a signed intent token: it can only narrow, so an in-plan call never drops a tier. */
+  narrowOnly?: boolean;
+  /* Tool kinds or command prefixes that hand a call back to a person even inside the plan (the intent token's
+     return_to_user_actions). A kind matches the call's kind; anything else is a command prefix, matched word by word. */
+  stepUp?: readonly string[];
+  /* The upper bound from a verified intent token: a call is in plan only when this plan and the bound both cover it.
+     Either one's expiry ends the plan. */
+  bound?: Plan;
 };
 
 /* Fixed codes. Telemetry records these, never the command or a path. */
@@ -101,11 +118,35 @@ function entryCovers(a: PlanAction, call: PlanCall, m: PlanMatchers): boolean {
 
 /* Is one call inside the plan? Returns the code and, when inside, the index of the first action that covers it.
    undefined for a call that touches nothing (think). Fail closed: a call the gate cannot name is outside. */
-export function matchPlan(plan: Plan, call: PlanCall, m: PlanMatchers, now: number): { code: PlanCode; action?: number } | undefined {
+export function matchPlan(plan: Plan, call: PlanCall, m: PlanMatchers, now: number): { code: PlanCode; action?: number; stepUp?: boolean } | undefined {
   if (NEUTRAL_KINDS.has(call.kind)) return undefined;
-  if (planExpired(plan, now)) return { code: "plan_expired" };
+  if (planExpired(plan, now) || (plan.bound !== undefined && planExpired(plan.bound, now))) return { code: "plan_expired" };
   const i = plan.actions.findIndex((a) => entryCovers(a, call, m));
-  return i >= 0 ? { code: "in_plan", action: i } : { code: "outside_plan" };
+  if (i < 0) return { code: "outside_plan" };
+  /* The bound narrows: outside it is outside the plan, whatever the plan itself says. */
+  if (plan.bound !== undefined && !plan.bound.actions.some((a) => entryCovers(a, call, m))) return { code: "outside_plan" };
+  const stepUp = stepUpMatches([...(plan.stepUp ?? []), ...(plan.bound?.stepUp ?? [])], call);
+  return { code: "in_plan", action: i, ...(stepUp ? { stepUp: true } : {}) };
+}
+
+/* burgee.json's plan narrowed by a verified intent token's plan (the bound). Either may be absent. */
+export function narrowPlan(local: Plan | undefined, token: Plan | undefined): Plan | undefined {
+  if (!token) return local;
+  if (!local) return token;
+  return { ...local, bound: token };
+}
+
+/* Does a step-up entry name this call? A tool kind matches its kind. A command prefix matches when any segment of a
+   plain command line starts with it; a line burgee cannot read as plain words matches every prefix (fail closed). */
+export function stepUpMatches(entries: readonly string[], call: PlanCall): boolean {
+  if (!entries.length) return false;
+  if (entries.includes(call.kind)) return true;
+  if (call.kind !== "execute" || call.command === undefined) return false;
+  const prefixes = entries.map(words).filter((p) => p.length > 0);
+  if (!prefixes.length) return false;
+  const segs = plainArgv(call.command);
+  if (!segs) return true;
+  return segs.some((argv) => prefixes.some((p) => startsWith(argv, p)));
 }
 
 /* Signals a declared scope or the inside-plan drop may cover. Any other signal (unknown command, title mismatch,
@@ -121,12 +162,14 @@ export function applyPlan(
   tier: 1 | 2 | 3,
   code: PlanCode | undefined,
   signals: readonly Signal[],
-  opts: { preset: "strict" | "standard" | "relaxed"; tainted?: boolean; outside?: "ask" | "note" },
+  opts: { preset: "strict" | "standard" | "relaxed"; tainted?: boolean; outside?: "ask" | "note"; narrowOnly?: boolean; stepUp?: boolean },
 ): { tier: 1 | 2 | 3; lowered: boolean; raised: boolean } {
   const same = { tier, lowered: false, raised: false };
   if (tier === 3 || code === undefined) return same;
   if (code === "in_plan") {
-    if (tier !== 2 || opts.preset === "strict" || opts.tainted) return same;
+    /* A step-up action inside the plan goes to a person (never lowered); a token-only plan never lowers. */
+    if (opts.stepUp) return tier === 1 ? { tier: 2, lowered: false, raised: true } : same;
+    if (tier !== 2 || opts.preset === "strict" || opts.tainted || opts.narrowOnly) return same;
     const allowed = opts.preset === "relaxed" ? SCOPABLE_RELAXED : SCOPABLE_STANDARD;
     if (!signals.length || !signals.every((s) => allowed.has(s))) return same;
     return { tier: 1, lowered: true, raised: false };
@@ -178,4 +221,39 @@ export const driftSummary = (plan: Plan, s: DriftState): DriftSummary => ({
 export function formatDrift(d: DriftSummary): string {
   const kinds = Object.keys(d.outsideByKind).sort().map((k) => `${k} ${d.outsideByKind[k]}`).join(", ");
   return `plan drift: ${d.used} of ${d.planned} planned actions used; ${d.calls} calls: ${d.inPlan} in plan, ${d.outsidePlan} outside_plan${kinds ? ` (${kinds})` : ""}, ${d.planExpired} plan_expired`;
+}
+
+/* ---- Hand back to the person on drift (return_to_user). Pure: the caller keeps the count. ---- */
+
+/* On by default when a plan is present (off when the plan says outside: "note"). maxDrift: how many calls outside the
+   plan (or past its expiry) a session may make; the next one stops the session. */
+export type HandBackConfig = { maxDrift: number };
+export const DEFAULT_MAX_DRIFT = 3;
+
+/* What the gate does with one call, given the plan's code and how many drifted calls the session has made, this one
+   included:
+     - "none":           in plan, or a tier 3 step (refused anyway; it still counts as drift)
+     - "return_to_user": pause and hand the call back to a person with a plain summary, planned versus actual
+     - "exhausted":      too much drift: refuse this call and stop the session (like the blast-radius budget) */
+export type HandBack = "none" | "return_to_user" | "exhausted";
+export function handBack(code: PlanCode | undefined, opts: { stepUp?: boolean; drift: number; tier: 1 | 2 | 3; config?: HandBackConfig }): HandBack {
+  if (!opts.config || code === undefined) return "none";
+  if (code === "in_plan") return opts.stepUp && opts.tier !== 3 ? "return_to_user" : "none";
+  if (opts.drift > opts.config.maxDrift) return "exhausted";
+  return opts.tier === 3 ? "none" : "return_to_user";
+}
+
+/* Calls a session made outside the plan or past its expiry. */
+export const driftCount = (s: DriftState): number => s.outsidePlan + s.planExpired;
+
+/* The hand-back summary in plain words: planned versus actual, the tier, and the reasons. Fixed codes and counts only,
+   never the command, a path, or a host, so it is safe to show and to record. */
+export function formatHandBack(h: { code: PlanCode; stepUp?: boolean; planned: number; used: number; kind: string; tier: 1 | 2 | 3; signals: readonly Signal[]; drift: number; maxDrift: number }): string {
+  const kind = KIND_LABEL.test(h.kind) ? h.kind : "other";
+  const why = h.stepUp ? "Inside the plan, but the plan marks this action to come back to you (return_to_user)."
+    : h.code === "plan_expired" ? "The declared plan for this task has expired (plan_expired). Handed back to you."
+    : "Outside the plan: no action in the declared plan for this task covers it (outside_plan). Handed back to you.";
+  const signals = h.signals.length ? h.signals.join(", ") : "none";
+  const left = h.stepUp ? "" : ` Drift so far: ${h.drift} of ${h.maxDrift}; burgee stops the session after ${h.maxDrift}.`;
+  return `${why} Planned: ${h.planned} action${h.planned === 1 ? "" : "s"}, ${h.used} used so far. Actual: ${kind}, tier ${h.tier}, signals ${signals}.${left}`;
 }

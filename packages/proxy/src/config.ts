@@ -2,7 +2,8 @@
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
-import { DEFAULT_BUDGET, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type Plan, type PolicyConfig } from "./core/index.js";
+import { DEFAULT_BUDGET, DEFAULT_MAX_DRIFT, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type HandBackConfig, type Plan, type PolicyConfig } from "./core/index.js";
+import { DEFAULT_INTENT_ALGORITHMS, INTENT_ALGORITHMS, type IntentSettings } from "./intent-token.js";
 
 export const DEFAULT_REMOTE_URL = "https://mcp.johndfowler.com/mcp";
 
@@ -83,8 +84,39 @@ export const ConfigSchema = z.strictObject({
     envelope: z.string().min(1).max(500).optional(),
     expiresAt: isoWithZone.optional(),
     outside: z.enum(["ask", "note"]).default("ask"),
-  }).refine((p) => (p.actions !== undefined) !== (p.envelope !== undefined), "plan needs actions or envelope, not both")
+    /* A signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) that carries the plan, verified offline
+       at start against local public keys. It can only narrow: with actions or an envelope too, a call must be inside
+       both. An invalid or expired token is ignored (fail closed to this file's own plan, or none) and its reason recorded. */
+    intentToken: z.strictObject({
+      /* The compact token, in a file relative to burgee.json. burgee guards it like burgee.json (tier 3 to change). */
+      file: z.string().min(1).max(500),
+      /* A JSON Web Key Set (JWK Set) file of the issuer's public keys, relative to burgee.json. Never fetched. */
+      keys: z.string().min(1).max(500),
+      issuer: z.string().min(1).max(500),
+      /* This gate's identifier; the token's aud must name it. */
+      audience: z.string().min(1).max(500),
+      /* Explicit allowlist of asymmetric algorithms. "none" and symmetric algorithms (HS256) cannot be listed. */
+      algorithms: z.array(z.enum(INTENT_ALGORITHMS)).min(1).max(INTENT_ALGORITHMS.length).default([...DEFAULT_INTENT_ALGORITHMS]),
+      /* When set, the token's client_id must be this. */
+      clientId: z.string().min(1).max(200).optional(),
+      /* The published maximum lifetime (exp - iat), in seconds. A longer-lived token is refused. */
+      maxLifetimeSeconds: z.number().int().min(1).max(86_400).default(3600),
+      clockToleranceSeconds: z.number().int().min(0).max(300).default(0),
+      /* Require cnf.jkt to name this burgee's ledger key (proof of possession; needs the ledger on). false accepts a
+         token without cnf, which the draft forbids (a bearer token); use it only for a local trial. */
+      requireCnf: z.boolean().default(true),
+    }).optional(),
+    /* Hand back to the person on drift: a call outside the plan (or past its expiry) pauses and goes to a person with a
+       plain summary, planned versus actual; after maxDrift such calls the session is stopped. On by default when a plan
+       is present, off by default with outside: "note". */
+    returnToUser: z.strictObject({
+      enabled: z.boolean().optional(),
+      maxDrift: z.number().int().min(0).max(10_000).default(DEFAULT_MAX_DRIFT),
+    }).optional(),
+  }).refine((p) => !(p.actions !== undefined && p.envelope !== undefined), "plan needs actions or envelope, not both")
+    .refine((p) => p.actions !== undefined || p.envelope !== undefined || p.intentToken !== undefined, "plan needs actions, an envelope, or an intentToken")
     .refine((p) => p.envelope === undefined || p.expiresAt === undefined, "with an envelope, the expiry comes from the envelope's expires_at")
+    .refine((p) => !(p.outside === "note" && p.returnToUser?.enabled === true), "outside: \"note\" only marks calls outside the plan; it cannot also hand them back (returnToUser.enabled)")
     .optional(),
   /* Let the agent run in a mode that skips permission questions (full access, yolo, bypass). Off by default: burgee refuses. */
   allowFullAccess: z.boolean().default(false),
@@ -154,8 +186,11 @@ export function loadConfig(path?: string): GateConfig {
   if (cfg.plan?.envelope !== undefined) {
     const file = envelopeFileOf(path, cfg.plan.envelope);
     const env = loadPlanEnvelope(file);
-    cfg.plan = { outside: cfg.plan.outside, actions: env.actions, ...(env.expires_at ? { expiresAt: env.expires_at } : {}) };
+    const { envelope: _e, ...rest } = cfg.plan;
+    cfg.plan = { ...rest, actions: env.actions, ...(env.expires_at ? { expiresAt: env.expires_at } : {}) };
   }
+  /* Intent token files are named relative to the settings file; keep them absolute from here on. */
+  if (cfg.plan?.intentToken) cfg.plan.intentToken = { ...cfg.plan.intentToken, file: envelopeFileOf(path, cfg.plan.intentToken.file), keys: envelopeFileOf(path, cfg.plan.intentToken.keys) };
   return cfg;
 }
 
@@ -170,6 +205,14 @@ export function planEnvelopePath(configPath: string | undefined): string | undef
   return typeof e === "string" && e.length > 0 ? envelopeFileOf(configPath, e) : undefined;
 }
 
+/* The intent token file and its key file a settings file names (absolute), or []. Guarded and pinned like burgee.json. */
+export function intentTokenPaths(configPath: string | undefined): string[] {
+  if (!configPath || !existsSync(configPath)) return [];
+  const raw = JSON.parse(readFileSync(configPath, "utf8")) as { plan?: { intentToken?: { file?: unknown; keys?: unknown } } } | null;
+  const t = raw?.plan?.intentToken;
+  return [t?.file, t?.keys].filter((p): p is string => typeof p === "string" && p.length > 0).map((p) => envelopeFileOf(configPath, p));
+}
+
 /* Reads and checks a plan envelope file. A missing or malformed file is an error (fail closed). */
 export function loadPlanEnvelope(file: string): PlanEnvelope {
   if (!existsSync(file)) throw new Error(`burgee: plan envelope not found: ${file}`);
@@ -180,11 +223,28 @@ export function loadPlanEnvelope(file: string): PlanEnvelope {
 export function planOf(c: GateConfig): Plan | undefined {
   if (!c.plan) return undefined;
   if (c.plan.envelope !== undefined) throw new Error("burgee: plan.envelope was not loaded; read the settings with loadConfig");
+  /* A plan that is only an intent token has no local actions: the token (once verified) is the whole plan. */
+  if (c.plan.actions === undefined) return undefined;
   return {
     actions: c.plan.actions ?? [],
     outside: c.plan.outside,
     ...(c.plan.expiresAt ? { expiresAt: Date.parse(c.plan.expiresAt) } : {}),
   };
+}
+
+/* Hand back on drift: on when a plan (or an intent token) is declared, unless outside: "note" or enabled: false. */
+export function handBackOf(c: GateConfig): HandBackConfig | undefined {
+  if (!c.plan) return undefined;
+  const on = c.plan.returnToUser?.enabled ?? c.plan.outside !== "note";
+  return on ? { maxDrift: c.plan.returnToUser?.maxDrift ?? DEFAULT_MAX_DRIFT } : undefined;
+}
+
+/* The intent token settings, or undefined when none is declared. */
+export function intentSettingsOf(c: GateConfig): (IntentSettings & { file: string; keys: string }) | undefined {
+  const t = c.plan?.intentToken;
+  if (!t) return undefined;
+  return { file: t.file, keys: t.keys, issuer: t.issuer, audience: t.audience, algorithms: t.algorithms, ...(t.clientId ? { clientId: t.clientId } : {}),
+    maxLifetimeSeconds: t.maxLifetimeSeconds, clockToleranceSeconds: t.clockToleranceSeconds, requireCnf: t.requireCnf };
 }
 
 export function budgetOf(c: GateConfig): BudgetConfig {

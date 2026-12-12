@@ -7,8 +7,9 @@ import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { ledgerPathsOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
-import { formatVerify, openLedger, verifyLedger } from "./ledger.js";
+import { intentSettingsOf, intentTokenPaths, ledgerPathsOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } from "./config.js";
+import { formatVerify, loadOrCreateKey, openLedger, verifyLedger } from "./ledger.js";
+import { jktOf, loadIntentKeys, verifyIntentToken, type IntentResult } from "./intent-token.js";
 import { formatSelfChange, ownProgramFiles, pinSelf, type SelfCheck } from "./integrity.js";
 import { wagClient } from "./wag.js";
 import { errorClassOf, runGate } from "./proxy.js";
@@ -55,7 +56,10 @@ until it is restarted, and records the change in the ledger. It detects changes 
 tamper-resistant only when its files belong to another operating-system user (docs/separate-user.md).
 
 Declared plan (optional, in burgee.json "plan"): a short list of allowed actions for one task, with an
-optional expiry. A call outside it asks a person; a drift summary is printed when the session ends.
+optional expiry, or a signed intent token (intent+jwt) that carries it, verified offline against local public keys.
+A token can only narrow what burgee.json allows; an invalid or expired one is ignored and its reason recorded.
+A call outside the plan is handed back to you with a plain summary (planned versus actual); after
+plan.returnToUser.maxDrift such calls (default 3) the session is stopped. A drift summary is printed at the end.
 
 Decision notes and status line (stderr only; stdout carries the protocol):
   burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 2/100
@@ -134,12 +138,29 @@ if (config.selfCheck) {
     self = pinSelf([
       ...(configPath ? [{ path: configPath, role: "config" as const }] : []),
       ...(envelope ? [{ path: envelope, role: "config" as const }] : []),
+      ...intentTokenPaths(configPath).filter((path) => existsSync(path)).map((path) => ({ path, role: "config" as const })),
       ...ownProgramFiles().map((path) => ({ path, role: "program" as const })),
     ]);
   } catch (e) { process.stderr.write(`burgee: could not pin its own files for the self-check: ${(e as Error).message}\n`); process.exit(2); }
   if (ledger?.event) ledger.event({ type: "self_pinned", self: self.digest, config: self.counts.config, program: self.counts.program });
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+/* A signed intent token: verified once, here, offline. A bad token is not an error: the gate runs on burgee.json's own
+   plan (or none) and records why (fail closed). A bad key file is an error: it is burgee's own settings. */
+let intent: IntentResult | undefined;
+const intentCfg = intentSettingsOf(config);
+if (intentCfg) {
+  let keys;
+  try { keys = loadIntentKeys(intentCfg.keys); } catch (e) { process.stderr.write(`burgee: could not read the intent token keys: ${(e as Error).message}\n`); process.exit(2); }
+  const { readFileSync } = await import("node:fs");
+  let raw: string | undefined;
+  try { raw = readFileSync(intentCfg.file, "utf8"); } catch { raw = undefined; }
+  const bindingJkt = ledgerPaths ? await jktOf(loadOrCreateKey(ledgerPaths.keyFile).publicKey) : undefined;
+  intent = await verifyIntentToken(raw, { ...intentCfg, keys, now: Date.now(), outside: config.plan?.outside, ...(bindingJkt ? { bindingJkt } : {}) });
+  if (!quiet) process.stderr.write(intent.status === "verified"
+    ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
+    : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
+}
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = values["trace-file"] ? traceToFile(values["trace-file"]) : undefined;
 const remote = config.scoring.mode === "remote"
   ? remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? PINNED_SCORE_ACTION : config.scoring.pin,
@@ -202,6 +223,7 @@ const gateDone = runGate(client, agent, {
   } : undefined,
   onAnswer: status ? (a) => status.answer(a.answer) : undefined,
   onDrift: status ? (d) => status.note(`burgee: ${formatDrift(d)}`) : undefined,
+  ...(intent ? { intent } : {}),
   onInternalError: (e) => {
     const line = `burgee: internal error (${e.errorClass}) while scoring a step; ${e.where === "permission" ? "refused it" : "the session is now treated as tainted"} (fail closed)`;
     if (status) status.note(line); else process.stderr.write(line + "\n");

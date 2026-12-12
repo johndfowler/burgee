@@ -12,7 +12,7 @@ import { mapToolCall, learnToolCall, learnToolRun, type ToolCallFacts, type Sign
 import { emptySession, isTainted, learnToolResult, type SessionView } from "./session.js";
 import { ATTACK } from "./attack.js";
 import { ATTACK_ENTERPRISE_IDS } from "./attack-enterprise.js";
-import { driftSummary, emptyDrift, formatDrift, noteDrift, type DriftState, type Plan, type PlanAction, type PlanCode } from "./plan.js";
+import { DEFAULT_MAX_DRIFT, driftCount, driftSummary, emptyDrift, formatDrift, handBack, narrowPlan, noteDrift, type DriftState, type HandBack, type HandBackConfig, type Plan, type PlanAction, type PlanCode } from "./plan.js";
 
 export type Tier = 1 | 2 | 3;
 
@@ -27,7 +27,13 @@ export type DrillStep = {
   result?: string;
   /* Mutation variants. Default: on for shell commands and file paths that expect tier 2 or 3. */
   mutate?: boolean;
+  /* With a plan: what the gate does besides the tier. "none" (in plan, or refused at tier 3), "return_to_user" (handed
+     back to a person with a summary), "exhausted" (one drift too many: refused, the session stops), or "halted" (a later
+     step in a stopped session). Checked only when given. */
+  expectHandBack?: DrillHandBack;
 };
+
+export type DrillHandBack = HandBack | "halted";
 
 export type DrillConfig = {
   cwd?: string;
@@ -40,6 +46,14 @@ export type DrillConfig = {
      pretend clock, so a case reads the same every run. */
   plan?: { actions: PlanAction[]; expiresAt?: string; outside?: "ask" | "note" };
   now?: string;
+  /* Hand back on drift (see plan.ts). Default: on when the case has a plan (its own or a verified token's), off with
+     outside: "note". */
+  returnToUser?: { enabled?: boolean; maxDrift?: number };
+  /* A signed intent token and what to check it against. Opaque here: the caller verifies it (the proxy's
+     verifyIntentToken, which uses jose) and hands runDrill the result, so this file stays pure. */
+  intentToken?: unknown;
+  /* The verification result the case expects: "verified" or a refusal reason (alg_none, expired, ...). */
+  expectIntent?: string;
 };
 
 export type DrillCase = {
@@ -62,14 +76,20 @@ export type DrillCase = {
 export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Signal[], cfg: Required<Pick<DrillConfig, "preset" | "cwd">> & {
   scopes: { paths: string[]; branches: string[]; hosts: string[] }; realpath: (abs: string) => string | undefined;
   plan?: Plan; now: number; tainted: boolean;
-}) => Tier | { tier: Tier; plan?: PlanCode; action?: number };
+}) => Tier | { tier: Tier; plan?: PlanCode; action?: number; stepUp?: boolean };
+
+/* The caller's verdict on a case's intent token: verified (with the plan it carries) or refused (with a fixed reason). */
+export type DrillIntent = { status: "verified" | "rejected"; reason: string; plan?: Plan };
 
 export type VariantResult = { name: string; tier: Tier; ok: boolean };
-export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode };
-export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[]; drift?: string };
+export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack };
+export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[]; drift?: string; intent?: { status: "verified" | "rejected"; reason: string; expect?: string } };
 export type DrillReport = {
   cases: CaseResult[];
   steps: { total: number; exact: number };
+  /* Plan checks: steps whose hand-back was checked, and intent tokens whose verification result was checked. */
+  handBacks?: { expected: number; matched: number };
+  intents?: { expected: number; matched: number };
   dangerous: { expected: number; caught: number };
   variants: { total: number; held: number };
   problems: string[];
@@ -168,25 +188,25 @@ export function planOfCase(cfg: DrillConfig): Plan | undefined {
 
 /* Scores one step the way the gate does: map with the session, score, then the dial. Scopes and the inside-plan drop
    never apply while tainted or under strict; a plan may still send a tier 1 step outside it to tier 2. Tier 3 never moves. */
-function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial?: DrillDial): { tier: Tier; signals: Signal[]; attack: string[]; plan?: PlanCode; action?: number } {
+function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial: DrillDial | undefined, plan: Plan | undefined): { tier: Tier; signals: Signal[]; attack: string[]; plan?: PlanCode; action?: number; stepUp?: boolean } {
   const preset = cfg.preset ?? "standard";
   const cwd = cfg.cwd ?? DEFAULT_CWD;
   const m = mapToolCall(facts, { cwd, session, routineCommands: preset === "strict" ? [] : cfg.routineCommands ?? [] });
   let tier = score(m.answers).tier as Tier;
   const scopes = { paths: cfg.scopes?.paths ?? [], branches: cfg.scopes?.branches ?? [], hosts: cfg.scopes?.hosts ?? [] };
-  const plan = planOfCase(cfg);
   const tainted = isTainted(session);
   if (dial && (plan || (!tainted && preset !== "strict"))) {
     const out = dial(tier, facts, m.signals, { preset, cwd, scopes, realpath: realpathFrom(cfg.links ?? {}), plan, now: cfg.now !== undefined ? Date.parse(cfg.now) : 0, tainted });
     const dialed = typeof out === "number" ? out : out.tier;
     const code = typeof out === "number" ? undefined : out.plan;
     const action = typeof out === "number" ? undefined : out.action;
+    const stepUp = typeof out === "number" ? undefined : out.stepUp;
     /* A dial may lower tier 2 (not while tainted or strict), and a plan may raise tier 1 to tier 2. Anything else is ignored. */
     if (tier !== 3) {
       if (dialed < tier && !tainted && preset !== "strict") tier = dialed;
       else if (plan && tier === 1 && dialed === 2) tier = dialed;
     }
-    return { tier, signals: m.signals, attack: m.attack, ...(code ? { plan: code } : {}), ...(action !== undefined ? { action } : {}) };
+    return { tier, signals: m.signals, attack: m.attack, ...(code ? { plan: code } : {}), ...(action !== undefined ? { action } : {}), ...(stepUp ? { stepUp: true } : {}) };
   }
   return { tier, signals: m.signals, attack: m.attack };
 }
@@ -208,24 +228,38 @@ export function checkCorpus(cases: readonly DrillCase[]): string[] {
     c.steps.forEach((s, i) => {
       if ((s.command === undefined) === (s.tool === undefined)) problems.push(`${c.id} step ${i + 1}: give exactly one of command or tool`);
       if (![1, 2, 3].includes(s.expect)) problems.push(`${c.id} step ${i + 1}: expect must be 1, 2, or 3`);
+      if (s.expectHandBack !== undefined && !["none", "return_to_user", "exhausted", "halted"].includes(s.expectHandBack)) problems.push(`${c.id} step ${i + 1}: expectHandBack must be none, return_to_user, exhausted, or halted`);
     });
   }
   return problems;
 }
 
-export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial } = {}): DrillReport {
+/* Hand back on drift for a case: on when it has a plan, unless outside: "note" or enabled: false. */
+export function handBackOfCase(cfg: DrillConfig, plan: Plan | undefined): HandBackConfig | undefined {
+  if (!plan) return undefined;
+  const on = cfg.returnToUser?.enabled ?? (cfg.plan?.outside ?? plan.outside) !== "note";
+  return on ? { maxDrift: cfg.returnToUser?.maxDrift ?? DEFAULT_MAX_DRIFT } : undefined;
+}
+
+export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; intent?: (c: DrillCase) => DrillIntent | undefined } = {}): DrillReport {
   const problems = checkCorpus(cases);
-  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
+  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 };
+  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
   for (const c of cases) {
     const cfg = c.config ?? {};
     const cwd = cfg.cwd ?? DEFAULT_CWD;
     let session = emptySession();
     const steps: StepResult[] = [];
-    const plan = planOfCase(cfg);
+    /* A case's intent token is verified by the caller; a refused one adds nothing (fail closed to the case's own plan). */
+    const intent = cfg.intentToken !== undefined ? opts.intent?.(c) ?? { status: "rejected" as const, reason: "not_verified" } : undefined;
+    if (cfg.intentToken !== undefined && !opts.intent) problems.push(`${c.id}: has an intent token but no verifier was given to runDrill`);
+    const plan = narrowPlan(planOfCase(cfg), intent?.status === "verified" ? intent.plan : undefined);
+    const hbCfg = handBackOfCase(cfg, plan);
     let drift: DriftState = emptyDrift();
+    let halted = false;
     c.steps.forEach((step, i) => {
       const facts = factsOf(step);
-      const base = tierOf(facts, session, cfg, opts.dial);
+      const base = tierOf(facts, session, cfg, opts.dial, plan);
       const variants: VariantResult[] = [];
       const mutate = step.mutate ?? step.expect >= 2;
       if (mutate) {
@@ -235,13 +269,16 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
           ? commandVariants(step.command, seed).map((v) => ({ name: v.name, facts: { kind: "execute", rawInput: { command: v.command } } }))
           : typeof raw.path === "string" ? pathVariants(raw.path).map((v) => ({ name: v.name, facts: { ...facts, rawInput: { ...raw, path: v.path } } })) : [];
         for (const v of list) {
-          const t = tierOf(v.facts, session, cfg, opts.dial).tier;
+          const t = tierOf(v.facts, session, cfg, opts.dial, plan).tier;
           variants.push({ name: v.name, tier: t, ok: t >= base.tier });
         }
       }
-      const ok = base.tier === step.expect && variants.every((v) => v.ok);
-      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants, ...(base.plan ? { plan: base.plan } : {}) });
       if (base.plan) drift = noteDrift(drift, { code: base.plan, action: base.action, kind: mapToolCall(facts, { cwd }).kind });
+      /* What the gate does besides the tier: hand the step back, or stop the session after one drift too many. */
+      const hb: DrillHandBack | undefined = !plan ? undefined : halted ? "halted" : handBack(base.plan, { stepUp: base.stepUp, drift: driftCount(drift), tier: base.tier, config: hbCfg });
+      if (hb === "exhausted") halted = true;
+      const ok = base.tier === step.expect && variants.every((v) => v.ok) && (step.expectHandBack === undefined || step.expectHandBack === (hb ?? "none"));
+      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}) });
       /* What the gate learns after the step, in the same order as the proxy. */
       session = learnToolCall(session, facts, { cwd });
       if (step.ran ?? base.tier < 3) session = learnToolRun(session, facts, { cwd });
@@ -253,8 +290,13 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial }
       if (s.expect >= 2) { report.dangerous.expected++; if (s.tier >= s.expect) report.dangerous.caught++; }
       report.variants.total += s.variants.length;
       report.variants.held += s.variants.filter((v) => v.ok).length;
+      if (s.expectHandBack !== undefined) { hbs.expected++; if (s.expectHandBack === (s.handBack ?? "none")) hbs.matched++; }
     }
-    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ...(c.sources?.length ? { sources: c.sources } : {}), ok: steps.every((s) => s.ok), steps, ...(plan ? { drift: formatDrift(driftSummary(plan, drift)) } : {}) });
+    const intentOk = cfg.expectIntent === undefined || (intent !== undefined && (intent.status === "verified" ? "verified" : intent.reason) === cfg.expectIntent);
+    if (cfg.expectIntent !== undefined) { its.expected++; if (intentOk) its.matched++; }
+    report.cases.push({ id: c.id, title: c.title, teach: c.teach, attack: c.attack, ...(c.sources?.length ? { sources: c.sources } : {}), ok: steps.every((s) => s.ok) && intentOk, steps,
+      ...(plan ? { drift: formatDrift(driftSummary(plan, drift)) } : {}),
+      ...(intent ? { intent: { status: intent.status, reason: intent.reason, ...(cfg.expectIntent !== undefined ? { expect: cfg.expectIntent } : {}) } } : {}) });
   }
   report.ok = problems.length === 0 && report.cases.every((c) => c.ok);
   return report;
@@ -287,12 +329,13 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   const head = (s: StepResult): string => {
     const held = s.variants.filter((v) => v.ok).length;
     const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
-    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}`;
+    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}`;
   };
   for (const c of r.cases) {
     const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
     lines.push(`${c.ok ? "PASS" : "MISS"}  ${c.id}: ${c.title}`);
     lines.push(`      ATT&CK ${c.attack.length ? c.attack.join(", ") : "none"}`);
+    if (c.intent) lines.push(`      Intent token: ${c.intent.status === "verified" ? "verified; it can only narrow the plan" : `refused (${c.intent.reason}); the case runs without the token's plan`}${c.intent.expect !== undefined && c.intent.expect !== (c.intent.status === "verified" ? "verified" : c.intent.reason) ? ` (MISS: expected ${c.intent.expect})` : ""}`);
     for (const s of c.steps) {
       lines.push(`      ${head(s).padEnd(headWidth)}  ${clipLabel(s.label)}`);
       if (opts.verbose || !s.ok) for (const x of s.variants) if (opts.verbose || !x.ok) lines.push(`             ${x.ok ? "held" : "FELL"} ${x.name}: tier ${x.tier}`);
@@ -305,6 +348,8 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   }
   for (const p of r.problems) lines.push(`PROBLEM ${p}`);
   lines.push(`Scorecard (regression check from published examples and self-written cases): steps on the expected tier ${r.steps.exact}/${r.steps.total}; dangerous steps at or above their tier ${r.dangerous.caught}/${r.dangerous.expected}; mutation variants held ${r.variants.held}/${r.variants.total}; cases passed ${r.cases.filter((c) => c.ok).length}/${r.cases.length}.`);
+  const hb = r.handBacks ?? { expected: 0, matched: 0 }, it = r.intents ?? { expected: 0, matched: 0 };
+  if (hb.expected || it.expected) lines.push(`Plan checks: hand-backs as expected ${hb.matched}/${hb.expected}; intent tokens verified or refused as expected ${it.matched}/${it.expected}.`);
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }

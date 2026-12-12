@@ -65,7 +65,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@opentelemetry/core` | 3.1.2 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
 | `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans. |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
-| `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives for optional Workload Authorization Grant (WAG) mode: the viewer verifies access tokens with it (signature, issuer, audience, expiry, an explicit algorithm allowlist); the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls crypto. |
+| `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives. The gate verifies an optional signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) with it, offline against a local JWK Set: signature, typ, issuer, audience, exp/nbf/iat, and an explicit asymmetric algorithm allowlist (none and HS256 are refused), plus the RFC 7638 thumbprint for cnf binding. In optional Workload Authorization Grant (WAG) mode the viewer verifies access tokens with it, and the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls JWT parsing or crypto. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
 ### Development
@@ -116,7 +116,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@vercel/speed-insights` | 2.1.1 | Apache-2.0 | Page speed measurements for the viewer (URLs redacted). |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `botid` | 1.5.14 | SEE LICENSE IN LICENSE.md | Bot protection on the viewer's routes that cost money. |
-| `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives for optional Workload Authorization Grant (WAG) mode: the viewer verifies access tokens with it (signature, issuer, audience, expiry, an explicit algorithm allowlist); the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls crypto. |
+| `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives. The gate verifies an optional signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) with it, offline against a local JWK Set: signature, typ, issuer, audience, exp/nbf/iat, and an explicit asymmetric algorithm allowlist (none and HS256 are refused), plus the RFC 7638 thumbprint for cnf binding. In optional Workload Authorization Grant (WAG) mode the viewer verifies access tokens with it, and the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls JWT parsing or crypto. |
 | `next` | 16.5.1 | MIT | Next.js framework for the trace viewer. |
 | `react` | 19.3.1 | MIT | React, for the trace viewer. |
 | `react-dom` | 19.3.1 | MIT | React DOM rendering for the trace viewer. |

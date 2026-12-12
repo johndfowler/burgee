@@ -36,6 +36,10 @@ export type DecisionRecord = {
   plan?: PlanCode;
   /* With WAG: salted hash of the agent id (16 hex characters). Never the raw id or a token. */
   agentHash?: string;
+  /* With a plan: the call was handed back to a person (return_to_user) or drifted once too often (exhausted). */
+  handBack?: "return_to_user" | "exhausted";
+  /* With a bound intent token: the first 16 hex characters of the token's SHA-256. Never the token. */
+  intent?: string;
 };
 
 export function recordDecision(span: Span, r: DecisionRecord): void {
@@ -50,6 +54,8 @@ export function recordDecision(span: Span, r: DecisionRecord): void {
   span.setAttribute("burgee.budget.cap", r.cap);
   span.setAttribute("burgee.scorer", r.scorer);
   if (r.plan) span.setAttribute("burgee.plan", r.plan);
+  if (r.handBack) span.setAttribute("burgee.hand_back", r.handBack);
+  if (r.intent && /^[0-9a-f]{16}$/.test(r.intent)) span.setAttribute("burgee.intent.id", r.intent);
   if (r.decision === "deny") {
     span.setAttribute("error.type", r.reason);
     span.setStatus({ code: SpanStatusCode.ERROR });
@@ -87,6 +93,20 @@ export function recordNotice(n: GateNotice): void {
   if (n.action) span.setAttribute("burgee.action", n.action);
   if (n.code !== "unasked_action" || n.action === "halt" || (n.tier ?? 0) >= 3) {
     span.setAttribute("error.type", n.code);
+    span.setStatus({ code: SpanStatusCode.ERROR });
+  }
+  span.end();
+}
+
+/* A signed intent token was bound to a session, or refused. Fixed codes and the token's hash prefix only. */
+export function recordIntent(e: { status: "verified" | "rejected"; reason: string; id?: string }): void {
+  const span = tracer().startSpan("burgee intent_token", { kind: SpanKind.INTERNAL });
+  span.setAttribute("burgee.notice", "intent_token");
+  span.setAttribute("burgee.intent.status", e.status);
+  if (ID.test(e.reason)) span.setAttribute("burgee.intent.reason", e.reason);
+  if (e.id && /^[0-9a-f]{16}$/.test(e.id)) span.setAttribute("burgee.intent.id", e.id);
+  if (e.status === "rejected") {
+    span.setAttribute("error.type", "intent_token_rejected");
     span.setStatus({ code: SpanStatusCode.ERROR });
   }
   span.end();

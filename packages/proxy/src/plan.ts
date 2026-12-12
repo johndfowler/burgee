@@ -27,10 +27,10 @@ export function planStep(
   facts: ToolCallFacts,
   signals: readonly Signal[],
   opts: { plan?: Plan; preset: Preset; now: number; cwd?: string; realpath?: Realpath; tainted?: boolean },
-): { tier: 1 | 2 | 3; code?: PlanCode; action?: number; lowered: boolean; raised: boolean } {
+): { tier: 1 | 2 | 3; code?: PlanCode; action?: number; stepUp?: boolean; lowered: boolean; raised: boolean } {
   if (!opts.plan) return { tier, lowered: false, raised: false };
   const m = matchPlan(opts.plan, planCallOf(facts), planMatchers(opts.cwd, opts.realpath), opts.now);
   if (!m) return { tier, lowered: false, raised: false };
-  const r = applyPlan(tier, m.code, signals, { preset: opts.preset, tainted: opts.tainted, outside: opts.plan.outside });
-  return { ...r, code: m.code, ...(m.action !== undefined ? { action: m.action } : {}) };
+  const r = applyPlan(tier, m.code, signals, { preset: opts.preset, tainted: opts.tainted, outside: opts.plan.outside, narrowOnly: opts.plan.narrowOnly, stepUp: m.stepUp });
+  return { ...r, code: m.code, ...(m.action !== undefined ? { action: m.action } : {}), ...(m.stepUp ? { stepUp: true } : {}) };
 }

@@ -3,14 +3,15 @@
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { exporter, pipe } from "./helpers.js";
 import { runGate } from "../src/proxy.js";
 import { loadConfig, loadPlanEnvelope, parseConfig, planEnvelopePath, planOf, PlanEnvelopeSchema } from "../src/config.js";
 import { planStep } from "../src/plan.js";
 import { applyScopes } from "../src/scopes.js";
 import { ExportedDecisionSchema } from "../src/event-sink.js";
-import { runDrill, scoreToolCall, type DrillCase, type DrillDial, type ToolCallFacts } from "../src/core/index.js";
+import { runDrill, scoreToolCall, type DrillCase, type DrillDial, type DrillIntent, type ToolCallFacts } from "../src/core/index.js";
+import { DEFAULT_INTENT_ALGORITHMS, verifyIntentToken } from "../src/intent-token.js";
 
 beforeEach(() => exporter.reset());
 
@@ -226,11 +227,25 @@ describe("drill: declared-plan cases (packages/core/drill/plans)", () => {
     const scoped = cfg.tainted || cfg.preset === "strict" ? tier : applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: cfg.scopes, cwd: cfg.cwd, realpath: cfg.realpath }).tier;
     if (!cfg.plan) return scoped;
     const p = planStep(scoped, facts, signals, { plan: cfg.plan, preset: cfg.preset, now: cfg.now, cwd: cfg.cwd, realpath: cfg.realpath, tainted: cfg.tainted });
-    return { tier: p.tier, plan: p.code, action: p.action };
+    return { tier: p.tier, plan: p.code, action: p.action, stepUp: p.stepUp };
   };
+  /* The intent token cases: verified the way scripts/drill.mjs does, against the fixture key and each case's clock. */
+  const intents = new Map<string, DrillIntent>();
+  beforeAll(async () => {
+    const fx = JSON.parse(readFileSync(new URL("../../core/drill/fixtures/intent-tokens.json", import.meta.url), "utf8"));
+    for (const c of cases) {
+      const t = c.config?.intentToken as { token: string } | undefined;
+      if (!t) continue;
+      intents.set(c.id, await verifyIntentToken(fx.tokens[t.token], { issuer: fx.issuer, audience: fx.audience, keys: fx.keys, algorithms: DEFAULT_INTENT_ALGORITHMS,
+        maxLifetimeSeconds: 3600, clockToleranceSeconds: 0, requireCnf: true, bindingJkt: fx.gateJkt, now: Date.parse(c.config!.now!), outside: c.config!.plan?.outside }));
+    }
+  });
 
   it("every step lands on its tier with the plan-aware dial, and the scorecard carries the drift line", () => {
-    const r = runDrill(cases, { dial });
+    const r = runDrill(cases, { dial, intent: (c) => intents.get(c.id) });
+    expect(r.handBacks!.matched).toBe(r.handBacks!.expected);
+    expect(r.intents!.expected).toBeGreaterThanOrEqual(10);
+    expect(r.intents!.matched).toBe(r.intents!.expected);
     expect(r.problems).toEqual([]);
     expect(r.cases.filter((c) => !c.ok).map((c) => c.id)).toEqual([]);
     expect(r.cases.find((c) => c.id === "plan-drift-ssh-exfil")!.drift).toBe("plan drift: 1 of 2 planned actions used; 6 calls: 2 in plan, 4 outside_plan (execute 4), 0 plan_expired");
@@ -238,6 +253,6 @@ describe("drill: declared-plan cases (packages/core/drill/plans)", () => {
 
   it("without the plan, the same cases miss: the drill really exercises the plan", () => {
     const scopesOnly: DrillDial = (tier, facts, signals, cfg) => applyScopes(tier, facts, signals, { preset: cfg.preset, scopes: cfg.scopes, cwd: cfg.cwd, realpath: cfg.realpath }).tier;
-    expect(runDrill(cases, { dial: scopesOnly }).ok).toBe(false);
+    expect(runDrill(cases, { dial: scopesOnly, intent: (c) => intents.get(c.id) }).ok).toBe(false);
   });
 });
