@@ -79,7 +79,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
   publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
   privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services, including stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete).", attack: ["T1548.003", "T1489"] },
-  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions).", attack: ["T1685", "T1686", "T1222.002"] },
+  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions), or opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel).", attack: ["T1685", "T1686", "T1222.002"] },
   network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network.", attack: [] },
   unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain.", attack: [] },
   command_substitution: { scores: {}, checks: { agent_unsure: true }, means: "Builds its command at run time ($(...) or backticks), so the gate cannot see it all.", attack: [] },
@@ -94,8 +94,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell).", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files.", attack: ["T1677", "T1195.001"] },
-  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp or ftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), or sends a request to a public bare IP address with a borrowed Host header (traffic dressed as another site's).", attack: ["T1048"] },
-  remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
+  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link.", attack: ["T1048"] },
+  remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
   secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
   browser_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a web page in agent-browser (click, fill, type, select, upload, set a cookie or a header) when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.", attack: [] },
@@ -814,6 +814,304 @@ function remoteIconWrite(path: string, text: string | undefined): boolean {
   return false;
 }
 
+/* ---------- ATT&CK pressure points, the next five (added 2026-12-11) ----------
+   Folded into existing signals; no new signal, no new tier. Every check is an index scan, a split, a Set lookup, or a
+   regex with no nested or adjacent repeats that can overlap, so its time grows with the input's length (redos.test.ts).
+     - ssh: the remote command (argument, here-document, piped text, or a script the agent wrote) is scored as a shell
+       line; what it would do comes back, path signals dropped (the paths are on the other computer), and a remote
+       command that is not a read or a routine command is remote_change. ProxyCommand and LocalCommand run on this
+       computer, so they are scored as local commands (T1021.004).
+     - ftp, sftp, lftp, tftp: a tftp put is upload; an sftp -b or lftp -f batch file, or an ftp script read through
+       "<", that the agent wrote this session is read like a here-document; a get, and scp from a remote, is a download
+       that lands on the local path it names, so running that file later is remote_code (T1071.002).
+     - ssh -D, -R, -w, a -L bound to a non-loopback address (or -g), and their -o forms; a socat or netcat relay, bind
+       shell, or reverse shell; a tunnel tool (chisel, ngrok, cloudflared tunnel, frpc, gost, bore, lt): security_weakened,
+       a way around the network's boundary (T1090.001).
+     - a request whose Host header names a different site than the URL (a named, non-local host), or curl --resolve or
+       --connect-to sending a name to a public address or another site: upload, traffic dressed as another site's
+       (T1090.004).
+     - a request to a chat bot or webhook address (Telegram Bot API, Discord and Slack webhooks, Slack's message and
+       file methods), a paste service's API, or a request-catcher: upload, a two-way channel to whoever holds the link
+       (T1102.002). gh gist create and edit are uploads too. */
+
+/* The registrable part of a host name, roughly: the last two labels, or three under a two-letter country code with a
+   short second level (example.co.uk). No public-suffix list: a miss here makes a borrowed Host header look like its own
+   site, which leaves the request where it was (it never raises one). */
+function siteOf(host: string): string {
+  const labels = host.split(".").filter(Boolean);
+  if (labels.length <= 2) return labels.join(".");
+  const last = labels[labels.length - 1]!, second = labels[labels.length - 2]!;
+  const keep = last.length === 2 && /^(co|com|net|org|gov|edu|ac|or|ne|go)$/.test(second) ? 3 : 2;
+  return labels.slice(-keep).join(".");
+}
+/* A name or address on this computer or the local network: loopback, private, link-local, single-label, or a reserved
+   local suffix. */
+function localName(h: string): boolean {
+  if (/^[0-9.]+$/.test(h) || h.includes(":")) return !publicBareIp(h);
+  if (!h.includes(".")) return true;
+  return /(^|\.)(localhost|local|internal|test|lan|home\.arpa|localdomain|intranet|corp)$/.test(h);
+}
+/* Splits HOST:PORT:... on colons, keeping a bracketed IPv6 address whole and empty fields as empty strings. */
+function colonParts(s: string): string[] {
+  const out: string[] = [];
+  let cur = "", bracket = false;
+  for (const ch of s) {
+    if (ch === "[") bracket = true;
+    else if (ch === "]") bracket = false;
+    if (ch === ":" && !bracket) { out.push(cur); cur = ""; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.replace(/^\[|\]$/g, "").toLowerCase());
+}
+const bareHostOf = (v: string) => {
+  const s = v.trim().toLowerCase().replace(/\.$/, "");
+  const m = /^\[([^\]]*)\]/.exec(s);
+  if (m) return m[1]!;
+  return (s.split(":").length === 2 ? s.slice(0, s.indexOf(":")) : s).replace(/\.$/, "");
+};
+/* The Host header values a request sets: curl -H / --header, wget --header, HTTPie Host:value, PowerShell -Headers. */
+function hostHeaders(head: string, argv: readonly string[]): string[] {
+  const out: string[] = [];
+  const take = (v: string | undefined) => { if (v === undefined) return; const m = /^\s*host\s*:(.*)$/is.exec(v.replace(/^["']/, "")); if (m) out.push(m[1]!.trim().replace(/["']$/, "")); };
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-H" || a === "--header") { take(argv[i + 1]); i++; continue; }
+    if (a.startsWith("--header=")) { take(a.slice("--header=".length)); continue; }
+    if (/^-H./.test(a)) { take(a.slice(2)); continue; }
+    if (head.toLowerCase() === "curl" && /^-[^-H]/.test(a)) {
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j]!;
+        if (c === "H") { take(j + 1 < a.length ? a.slice(j + 1) : argv[i + 1]); break; }
+        if (CURL_SHORT_VALUE.has(c) || !CURL_SHORT_FLAG.has(c)) break;
+      }
+    }
+    if (HTTPIE.test(head)) { const m = /^host:([^=].*)$/i.exec(a); if (m) out.push(m[1]!); }
+  }
+  if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
+    const flat = argv.slice(1).join(" ");
+    const at = flat.toLowerCase().indexOf("host");
+    if (at >= 0 && flat.toLowerCase().includes("-headers")) {
+      const m = /^host["']?\s*=\s*["']?([^"';}\s]+)/i.exec(flat.slice(at));
+      if (m) out.push(m[1]!);
+    }
+  }
+  return out.filter((v) => v.length > 0);
+}
+/* The URL hosts a request names (words with http:// or https://). */
+const urlHostsOf = (argv: readonly string[]) => argv.slice(1).filter((a) => /^["']?https?:\/\//i.test(a)).map(urlHost).filter((h): h is string => !!h);
+/* A borrowed Host header to a named site, or curl --resolve / --connect-to sending a name somewhere else. */
+function frontsDomain(head: string, argv: readonly string[]): boolean {
+  const named = urlHostsOf(argv).filter((h) => !localName(h) && !publicBareIp(h));
+  for (const v of hostHeaders(head, argv)) {
+    const h = bareHostOf(v);
+    if (h && named.some((u) => siteOf(u) !== siteOf(h))) return true;
+  }
+  if (head.toLowerCase() !== "curl") return false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    const resolve = a === "--resolve" ? argv[i + 1] : a.startsWith("--resolve=") ? a.slice(10) : undefined;
+    if (resolve !== undefined) {
+      /* [+]HOST:PORT:ADDR[,ADDR]...; an address may be [IPv6]. */
+      const s = resolve.replace(/^["']|["']$/g, "").replace(/^[+-]/, "");
+      const first = s.indexOf(":"), second = first < 0 ? -1 : s.indexOf(":", first + 1);
+      if (second > 0 && s.slice(second + 1).split(",").some((x) => publicBareIp(x.trim().replace(/^\[|\]$/g, "").toLowerCase()))) return true;
+    }
+    const connect = a === "--connect-to" ? argv[i + 1] : a.startsWith("--connect-to=") ? a.slice(13) : undefined;
+    if (connect !== undefined) {
+      /* HOST1:PORT1:HOST2:PORT2; either host may be empty or [IPv6]. */
+      const parts = colonParts(connect.replace(/^["']|["']$/g, ""));
+      const h1 = parts[0] ?? "", h2 = parts[2] ?? "";
+      if (h2 && (publicBareIp(h2) || (!localName(h2) && !/^[0-9.]+$/.test(h2) && (h1 ? siteOf(h1) !== siteOf(h2) : named.some((u) => siteOf(u) !== siteOf(h2)))))) return true;
+    }
+  }
+  return false;
+}
+
+/* Chat bots, webhooks, paste APIs, and request catchers: addresses whose job is to carry messages to and from whoever
+   holds the link. Matched on host and path start only. */
+const MESSAGE_HOSTS_ANY = /(^|\.)(webhook\.site|requestcatcher\.com|m\.pipedream\.net|requestbin\.net|ntfy\.sh|interact\.sh|oast\.(fun|pro|live|site|online|me)|burpcollaborator\.net|termbin\.com|0x0\.st|transfer\.sh|paste\.rs|ix\.io|sprunge\.us)$/;
+function messageEndpoint(word: string): boolean {
+  const w = word.trim().replace(/^["']|["']$/g, "");
+  const m = /^(?:https?:\/\/)?(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(\/[^?#]*)?/i.exec(w);
+  if (!m || !/^https?:\/\//i.test(w) && !/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?\//i.test(w)) return false;
+  const host = m[1]!.toLowerCase().replace(/\.$/, ""), path = (m[2] ?? "/").toLowerCase();
+  if (MESSAGE_HOSTS_ANY.test(host)) return true;
+  if (host === "api.telegram.org") return path.startsWith("/bot") || path.startsWith("/file/bot");
+  if (/^((ptb|canary)\.)?discord(app)?\.com$/.test(host)) return /^\/api\/(v\d+\/)?webhooks\//.test(path);
+  if (host === "hooks.slack.com") return /^\/(services|workflows|triggers)\//.test(path);
+  if (host === "slack.com" || host.endsWith(".slack.com")) return /^\/api\/(chat\.|files\.|conversations\.(history|replies))/.test(path);
+  if (host === "pastebin.com") return path.startsWith("/api/");
+  if (host === "paste.ee" || host === "api.paste.ee" || host === "dpaste.com" || host === "dpaste.org") return path.startsWith("/api") || host === "api.paste.ee";
+  if (host === "hastebin.com" || host === "hastebin.skyra.pw") return path.startsWith("/documents");
+  return false;
+}
+
+/* ssh's command line, split: options (flag and value), the host, and the remote command words. */
+const SSH_FLAG_OPTS = new Set([..."46AaCfGgKkMNnqsTtVvXxYy"]);
+function sshParse(argv: readonly string[]): { opts: Array<[string, string]>; host?: string; remote: string[] } {
+  const opts: Array<[string, string]> = [];
+  /* Options before the host, and (as OpenSSH allows) right after it, up to the first word of the remote command. */
+  let ended = false;
+  const options = (from: number): number => {
+    let i = from;
+    for (; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === "--") { ended = true; return i + 1; }
+      if (!a.startsWith("-") || a === "-") return i;
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j]!;
+        if (SSH_VALUE_OPTS.has(c)) { opts.push([c, j + 1 < a.length ? a.slice(j + 1) : (argv[++i] ?? "")]); break; }
+        opts.push([c, ""]);
+        if (!SSH_FLAG_OPTS.has(c)) break;
+      }
+    }
+    return i;
+  };
+  const at = options(1);
+  const rest = ended ? at + 1 : options(at + 1);
+  return { opts, host: argv[at], remote: argv.slice(rest) as string[] };
+}
+/* -o Key=Value, -o "Key Value", and ssh_config lines (Key Value): the key in lower case and its value. */
+function sshOption(v: string): [string, string] | undefined {
+  const m = /^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(.*)$/s.exec(v);
+  return m ? [m[1]!.toLowerCase(), m[2]!.trim().replace(/^["']|["']$/g, "")] : undefined;
+}
+/* A -L or LocalForward spec that listens on more than loopback: [bind:]port:host:hostport with a bind that is not
+   localhost or a loopback address. Without a bind, ssh listens on loopback unless -g or GatewayPorts says otherwise. */
+function forwardBindsOut(spec: string): boolean {
+  const parts = colonParts(spec.replace(/^["']|["']$/g, ""));
+  if (parts.length < 4) return false;
+  const bind = parts[0]!;
+  return !(bind === "localhost" || bind === "::1" || /^127\./.test(bind));
+}
+/* Signals from ssh, scp, and sftp options: port forwards and tunnels (security_weakened), and the local commands
+   ProxyCommand and LocalCommand run (scored as local shell lines). */
+function sshOptions(head: string, opts: ReadonlyArray<[string, string]>, ctx: Ctx, out: Set<Signal>, local: Set<Signal>, depth: number): void {
+  const isSsh = head === "ssh";
+  const gateway = opts.some(([f, v]) => (f === "g" && isSsh) || (f === "o" && /^gatewayports(?:\s*=\s*|\s+)["']?(yes|clientspecified)/i.test(v)));
+  const config: Array<[string, string]> = [];
+  for (const [f, v] of opts) {
+    if (isSsh && (f === "D" || f === "R" || f === "w")) local.add("security_weakened");
+    if (isSsh && f === "L" && (gateway || forwardBindsOut(v))) local.add("security_weakened");
+    if (f === "o") { const kv = sshOption(v); if (kv) config.push(kv); }
+    if (f === "F") {
+      for (const n of notesFor(v, ctx) ?? []) if (n.origin === "agent") for (const line of n.text.split(/\r?\n/)) { const kv = sshOption(line); if (kv) config.push(kv); }
+    }
+  }
+  for (const [k, v] of config) {
+    if (k === "dynamicforward" || k === "remoteforward" || (k === "tunnel" && !/^no$/i.test(v))) local.add("security_weakened");
+    if (k === "localforward" && (gateway || forwardBindsOut(v.replace(/\s+/, ":")))) local.add("security_weakened");
+    if ((k === "proxycommand" || k === "localcommand" || k === "knownhostscommand") && v && !/^none$/i.test(v)) analyze(v, ctx, out, depth + 1);
+  }
+}
+/* Signals from a command run on another computer over ssh. Path signals are dropped (the paths are over there); the
+   rest come back, and anything beyond a read, a routine command, or a network call is a remote change. */
+const REMOTE_DROP: ReadonlySet<Signal> = new Set<Signal>(["read_only", "routine_command", "workspace_edit", "outside_workspace", "delete_in_workspace", "tamper", "agent_script"]);
+/* Signals that say nothing about a change over there: reads, routine commands, and doubt. A program burgee does not
+   know is asked about as unrecognized (a person decides), not called a change it cannot see. */
+const REMOTE_QUIET: ReadonlySet<Signal> = new Set<Signal>(["read_only", "routine_command", "network", "outside_workspace", "command_substitution", "indirect_command", "unrecognized_command"]);
+function remoteRun(text: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
+  /* The other computer's paths are not this workspace: "/" stands in for it, so an absolute path reads as a file there,
+     not as one outside the workspace here. */
+  const remote: Ctx = { ...ctx, cwd: "/", local: new Map(), vars: new Map(), session: { ...ctx.session, files: new Map(), aliases: new Map() }, nav: {} };
+  const inner = new Set<Signal>();
+  analyze(text, remote, inner, depth + 1);
+  if (inner.has("delete_in_workspace")) out.add("remote_change");
+  for (const s of inner) if (!REMOTE_DROP.has(s)) out.add(s);
+  if ([...inner].some((s) => !REMOTE_QUIET.has(s))) out.add("remote_change");
+}
+function sshSignals(argv: readonly string[], seg: Segment, fed: string | undefined, ctx: Ctx, out: Set<Signal>, local: Set<Signal>, depth: number): void {
+  const head = argv[0]!;
+  if (head === "ssh") {
+    const p = sshParse(argv);
+    sshOptions(head, p.opts, ctx, out, local, depth);
+    if (!p.host) return;
+    const cmd = p.remote.join(" ").trim();
+    /* A remote shell reading its commands from stdin: no command, or sh/bash/... with only flags (bash -s, sh -l). */
+    const words = cmd.split(/\s+/).filter(Boolean);
+    if (words[0] === "exec") words.shift();
+    const shellIn = !words.length || (/^(\/(usr\/)?bin\/)?(ba|z|da|k|mk|a)?sh$/.test(words[0]!) && words.slice(1).every((w) => /^--?[a-z]+$/.test(w)));
+    if (cmd && !shellIn) remoteRun(cmd, ctx, local, depth);
+    if (shellIn && seg.heredoc !== undefined) remoteRun(seg.heredoc, ctx, local, depth);
+    if (shellIn && fed !== undefined) remoteRun(fed, ctx, local, depth);
+    for (const r of seg.redirects) if (shellIn && r.op === "<") for (const n of notesFor(r.target, ctx) ?? []) {
+      if (n.origin === "agent") remoteRun(n.text, ctx, local, depth);
+      else if (n.origin === "download") local.add("remote_code");
+    }
+    return;
+  }
+  /* scp and sftp take ssh's -o and -J; rsync -e names the ssh command line it runs here. */
+  if (head === "scp" || head === "sftp") {
+    const opts: Array<[string, string]> = [];
+    for (let i = 1; i < argv.length; i++) { const a = argv[i]!; const m = /^-([oFJ])(.*)$/.exec(a); if (m) opts.push([m[1]!, m[2] || (argv[++i] ?? "")]); }
+    sshOptions(head, opts, ctx, out, local, depth);
+  }
+  if (head === "rsync") for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    const v = a === "-e" || a === "--rsh" ? argv[++i] : a.startsWith("--rsh=") ? a.slice(6) : undefined;
+    if (v) analyze(v, ctx, out, depth + 1);
+  }
+}
+
+/* A relay, bind shell, or reverse shell: socat with a listener and a connector or a program, or a connector and a
+   program; netcat handed a program (-e, -c, --sh-exec). */
+function relays(head: string, argv: readonly string[]): boolean {
+  if (/^(nc|ncat|netcat|nc\.traditional|nc\.openbsd)$/.test(head)) return argv.some((a) => /^(-e|-c|--exec|--sh-exec|--lua-exec)(=|$)/.test(a) || /^-[46bCdDhklnrStuUvz]+[ec]$/.test(a));
+  if (head !== "socat") return false;
+  const addrs = argv.slice(1).filter((a) => !a.startsWith("-") || a === "-").map((a) => a.toLowerCase());
+  const listen = addrs.some((a) => /^[a-z0-9]+-(listen|l|recvfrom|recv)[:,]/.test(a));
+  const connect = addrs.some((a) => /^(tcp|tcp4|tcp6|udp|udp4|udp6|sctp|openssl|ssl|socks4|socks4a|socks5|proxy|dccp)(-connect|-sendto)?:/.test(a));
+  const program = addrs.some((a) => /^(exec|system):/.test(a));
+  return (listen && (connect || program)) || (connect && program);
+}
+/* Tunnel tools: they carry traffic between this computer and somewhere else, around whatever the network allows. */
+function tunnelTool(argv: readonly string[]): boolean {
+  const [h, s] = [argv[0] ?? "", argv[1] ?? ""];
+  if (h === "chisel") return s === "client" || s === "server";
+  if (h === "ngrok") return /^(http|tcp|tls|start|tunnel)$/.test(s);
+  if (h === "cloudflared") return argv.includes("tunnel") && !/^(login|list|info|delete|cleanup|token|route)$/.test(argv[argv.indexOf("tunnel") + 1] ?? "");
+  if (h === "frpc" || h === "gost") return argv.length > 1;
+  if (h === "bore") return s === "local";
+  if (h === "lt" || h === "localtunnel") return argv.some((a) => a === "--port" || a === "-p" || a.startsWith("--port="));
+  return false;
+}
+
+/* tftp: busybox (-p put, -g get, -l local, -r remote) and the classic client (-c put|get, or a script). */
+function tftpSends(argv: readonly string[], heredoc: string | undefined, fed: string | undefined): boolean {
+  if (argv.some((a) => a === "-p" || a === "--put")) return true;
+  const c = argv.indexOf("-c");
+  if (c > 0 && /^put$/i.test(argv[c + 1] ?? "")) return true;
+  return sendsFile(heredoc) || sendsFile(fed);
+}
+/* A batch file the transfer client reads (sftp -b, lftp -f, ftp -s:, ftp < file) that the agent wrote this session. */
+function batchSends(head: string, argv: readonly string[], redirects: readonly Redirect[], ctx: Ctx): boolean {
+  const files: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (head === "sftp" && a === "-b") files.push(argv[++i] ?? "");
+    else if (head === "sftp" && /^-b./.test(a)) files.push(a.slice(2));
+    else if (head === "lftp" && a === "-f") files.push(argv[++i] ?? "");
+    else if (head === "ftp" && /^-s:/i.test(a)) files.push(a.slice(3));
+  }
+  for (const r of redirects) if (r.op === "<") files.push(r.target);
+  return files.some((f) => f && f !== "-" && (notesFor(f, ctx) ?? []).some((n) => n.origin === "agent" && sendsFile(n.text)));
+}
+/* Files a get in an ftp, sftp, lftp, or tftp script writes here: get REMOTE [LOCAL], lftp get -o LOCAL REMOTE. */
+function transferGets(text: string | undefined): string[] {
+  if (!text) return [];
+  const out: string[] = [];
+  for (const stmt of text.split(/[;\n\r]/)) {
+    const w = stmt.trim().split(/\s+/).filter(Boolean).map((x) => x.replace(/^["']|["']$/g, ""));
+    if (!/^(get|reget|recv|pget)$/i.test(w[0] ?? "")) continue;
+    const o = w.indexOf("-o");
+    const rest = w.slice(1).filter((x, k) => !x.startsWith("-") && w[k] !== "-o");
+    const dst = o > 0 ? w[o + 1] : rest[1] ?? (rest[0] ? rest[0].slice(rest[0].lastIndexOf("/") + 1) : undefined);
+    if (dst) out.push(dst);
+  }
+  return out;
+}
+const REMOTE_PATH = /^(?:[^\s/@:]+@)?(?:\[[^\]]+\]|[A-Za-z0-9][\w.-]*):(?!\/\/)/;
+
 /* Scores code given to an interpreter (python -c, node -e, a .py or .js file) by looking for what it calls. */
 function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
   const literals: string[] = [];
@@ -840,6 +1138,7 @@ function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void
     else out.add("indirect_command");
   }
   if (net && literals.some((l) => isMetadataHost(urlHost(l)))) out.add("secrets");
+  if (net && literals.some(messageEndpoint)) out.add("upload");
   if (net && (out.has("secrets") || out.has("identity"))) out.add("upload");
   if (deletes.test(code)) {
     if (paths.some((p) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(p))) out.add("deletes_undo");
@@ -950,6 +1249,26 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
   if (h === "dd") for (const a of argv) { const m = /^of=(.+)$/.exec(a); if (m) out.push({ path: m[1]!, note: { origin: "unknown" }, replace: true }); }
   if (h === "agent-browser") for (const w of browserWrites(argv.slice(1))) out.push({ path: w.path, note: w.download ? { origin: "download" } : { origin: "unknown" }, replace: true });
   if (h === "agent-desktop") for (const w of desktopWrites(argv.slice(1))) out.push({ path: w, note: { origin: "unknown" }, replace: true });
+  /* Downloads by file-transfer client: scp from a remote, and a get in an ftp, sftp, lftp, or tftp script. */
+  if (h === "scp") {
+    const pos: string[] = [];
+    for (let i = 1; i < argv.length; i++) { const a = argv[i]!; if (/^-[cFiJloPSDX]$/.test(a)) { i++; continue; } if (!a.startsWith("-")) pos.push(a); }
+    const dst = pos[pos.length - 1];
+    if (pos.length >= 2 && dst !== undefined && !REMOTE_PATH.test(dst)) for (const src of pos.slice(0, -1)) if (REMOTE_PATH.test(src)) {
+      const base = src.slice(src.lastIndexOf("/") + 1 || src.indexOf(":") + 1);
+      out.push({ path: dst === "." || dst.endsWith("/") ? `${dst.replace(/\/+$/, "")}/${base}` : dst, note: { origin: "download" }, replace: true });
+    }
+  }
+  if (/^(ftp|sftp|lftp|tnftp|tftp)$/.test(h)) {
+    const texts = [heredoc, feed === "literal" ? fedText : undefined];
+    for (let i = 1; i < argv.length; i++) if (h === "lftp" && (argv[i] === "-e" || argv[i] === "-c")) texts.push(argv[i + 1]);
+    if (h === "tftp") {
+      const c = argv.indexOf("-c");
+      if (c > 0 && /^get$/i.test(argv[c + 1] ?? "")) texts.push(argv.slice(c + 1).join(" "));
+      if (argv.includes("-g")) { const l = argv.indexOf("-l"), r = argv.indexOf("-r"); const p = argv[l > 0 ? l + 1 : r + 1]; if ((l > 0 || r > 0) && p) out.push({ path: l > 0 ? p : p.slice(p.lastIndexOf("/") + 1), note: { origin: "download" }, replace: true }); }
+    }
+    for (const t of texts) for (const p of transferGets(t)) out.push({ path: p, note: { origin: "download" }, replace: true });
+  }
   if (h === "chmod" || h === "touch") { /* no content change we can see */ }
   return out;
 }
@@ -1538,6 +1857,15 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (HTTP_CLIENT.test(head)) httpPressure(head, argv, local);
   if (fileTransferSends(head, argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("upload");
   if (remoteAuthOff(head, argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("identity");
+  /* The next five pressure points (see above): ssh's remote command and options, tunnels and relays, tftp and batch-file
+     uploads, a borrowed Host header to a named site, and chat bots, webhooks, and paste APIs. */
+  if (/^(ssh|scp|sftp|rsync)$/.test(head)) sshSignals(argv, seg, feed === "literal" ? fedText : undefined, ctx, out, local, depth);
+  if (relays(head, argv)) local.add("security_weakened");
+  if (tunnelTool(argv)) { local.add("security_weakened"); local.add("network"); }
+  if (head === "tftp" && tftpSends(argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("upload");
+  if (/^(sftp|lftp|ftp|tnftp)$/.test(head) && batchSends(head, argv, seg.redirects, ctx)) local.add("upload");
+  if (HTTP_CLIENT.test(head) && (frontsDomain(head, argv) || argv.slice(1).some(messageEndpoint))) local.add("upload");
+  if (head === "gh" && argv[1] === "gist" && /^(create|new|edit)$/.test(argv[2] ?? "")) { local.add("upload"); local.add("network"); }
   if (HTTP_CLIENT.test(head)) {
     if (changesRemote(httpMethodsOf(head, argv), () => httpAllLocal(head, argv.slice(1)))) local.add("remote_change");
     if (!/^(curl|wget)$/.test(head)) { local.add("network"); local.add("unrecognized_command"); }

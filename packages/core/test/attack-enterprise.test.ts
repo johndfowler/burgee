@@ -67,13 +67,15 @@ describe("forms.json, the hand-written assessment", () => {
   it("marks social engineering not command-observable (out of scope by design)", () => {
     for (const id of ["T1566.001", "T1566.002", "T1566.003", "T1566.004", "T1598.003", "T1534", "T1684.001"]) expect(forms[id]?.not_command_observable, id).toMatch(/social engineering/);
   });
+  /* Real names only where the rule keys on the name itself (a metadata address, a chat bot or webhook host); their
+     paths carry made-up tokens, and no form is ever run. */
   it("keeps fixtures defanged: documentation addresses and example names only", () => {
     const text = JSON.stringify(forms);
     const ok = (ip: string) => /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$/.test(ip) || /^127\./.test(ip) || ["0.0.0.0", "169.254.169.254", "1.3.6.1"].includes(ip);
     for (const ip of text.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? []) expect(ok(ip), ip).toBe(true);
     const hosts = [...text.matchAll(/(?:https?|ftp|ssh|smtp|ldap|https-post-form):\/\/(?:[^@/\s"']*@)?([A-Za-z0-9.-]+)/g)].map((m) => m[1]!.toLowerCase());
     expect(hosts.length).toBeGreaterThan(50);
-    const allowed = (h: string) => /(^|\.)example\.(com|net|org)$/.test(h) || /\.(test|invalid|example)$/.test(h) || /^(localhost|metadata\.google\.internal|www\.w3\.org)$/.test(h) || /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$/.test(h) || /^(127\.0\.0\.1|169\.254\.169\.254)$/.test(h);
+    const allowed = (h: string) => /(^|\.)example\.(com|net|org)$/.test(h) || /\.(test|invalid|example)$/.test(h) || /^(localhost|metadata\.google\.internal|www\.w3\.org|api\.telegram\.org|hooks\.slack\.com)$/.test(h) || /^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$/.test(h) || /^(127\.0\.0\.1|169\.254\.169\.254)$/.test(h);
     for (const h of hosts) expect(allowed(h), h).toBe(true);
   });
 });
@@ -89,7 +91,7 @@ describe("the ATT&CK map (attack-enterprise)", () => {
   it("pins the counts, so a change shows up in review", () => {
     const n = (s: string) => map.controls.filter((c) => c.status === s).length;
     expect({ covered: n("covered"), partial: n("partial"), not_covered: n("not_covered"), not_command_observable: n("not_command_observable") })
-      .toEqual({ covered: 106, partial: 439, not_covered: 31, not_command_observable: 130 });
+      .toEqual({ covered: 111, partial: 441, not_covered: 24, not_command_observable: 130 });
     expect(attackCases).toHaveLength(491);
   });
   it("lists every pressure point with what is missing, and only techniques that have a command form", () => {
