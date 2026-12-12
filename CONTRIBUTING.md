@@ -41,7 +41,7 @@ Changes come in as pull requests against `main`:
 
 1. Fork the repository and make a branch.
 2. Make the change, with tests (below).
-3. Run the checks locally: `pnpm build && pnpm typecheck && pnpm test && pnpm drill`.
+3. Run the checks locally: `pnpm build && pnpm typecheck && pnpm test && pnpm drill && scripts/golden.sh --check`.
 4. Open a pull request. Say what changed and why, and link the issue if there is one.
 
 Continuous integration runs the full suite on Node.js 22, 24, and 26 (`.github/workflows/ci.yml`), CodeQL analyzes every pull request (`.github/workflows/codeql.yml`), and zizmor checks the workflows and Dependabot settings (`.github/workflows/zizmor.yml`). A pull request lands only when CI is green and the maintainer has reviewed it. Pull requests are squash-merged.
@@ -49,6 +49,7 @@ Continuous integration runs the full suite on Node.js 22, 24, and 26 (`.github/w
 ## What a change must meet
 
 - **Tests come with new behavior.** Policy: when you add or change functionality, add tests for it to the automated suite in the same pull request. A new or changed scoring rule needs a test in `packages/*/test` that pins the exact tier and signals, and a dangerous shape it should catch belongs in the drill corpus (`packages/core/drill/`) so it cannot regress. A bug fix needs a test that failed before the fix.
+- **A refactor moves no output.** `scripts/golden.sh --check` runs every drill record, the held-out sets, the fakes, the ATT&CK map check, the README table, the scripted demo and its cast, and `scripts/dump-signals.mjs` (every drill step, mutation variant and held-out case with its signals, answers and tier), and compares their hashes with [`test/golden/SHA256SUMS`](test/golden/SHA256SUMS). CI runs it. A change meant to move output refreshes that file in the same pull request (`scripts/golden.sh /tmp/g && cp /tmp/g/SHA256SUMS test/golden/`) and says why. `node scripts/bench.mjs` times scoring, one gate step, and start-up, for before-and-after numbers.
 - **Tighten only, unless it is said out loud.** A change that lowers any tier must be labeled as a deliberate loosening in the pull request and the CHANGELOG, explain why, and pin the look-alikes that must not loosen with it (see [ADR 0014](docs/adr/0014-read-only-iis-checks.md) for the pattern).
 - **Scoring stays deterministic.** No model, no network, and no randomness may choose or lower a tier ([ADR 0002](docs/adr/0002-deterministic-scoring-no-model.md)). `packages/core` keeps zero runtime dependencies.
 - **Records hold labels, not content.** Spans, logs, and metrics never contain a command, path, argument, or key ([ADR 0004](docs/adr/0004-telemetry-records-labels-not-content.md)).

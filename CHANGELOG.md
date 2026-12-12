@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Tests
+
+- **A golden record for refactors.** [`scripts/golden.sh`](scripts/golden.sh) `--check` runs every drill record (`pnpm drill` and the `acsc-agentic`, `attack-enterprise`, `csa-maestro`, and `csa-aicm` frameworks, plain and verbose), the three held-out sets (verbose and JSON), `pnpm fakes`, `attack-map.mjs --check`, the README table, the scripted demo and its asciinema cast, and [`scripts/dump-signals.mjs`](scripts/dump-signals.mjs) (9,950 lines: every drill step, mutation variant and held-out case with its signals, ATT&CK IDs, answers and tier), and compares their hashes with [`test/golden/SHA256SUMS`](test/golden/SHA256SUMS). CI runs it on Node.js 22, 24, and 26. [`scripts/bench.mjs`](scripts/bench.mjs) times scoring per item, one asked gate step, and start-up. **Behavior:** unchanged; no new dependency.
+
 ### Added
 
 - **Two Cloud Security Alliance maps for the drill**, beside `--framework acsc-agentic`, with no new command and no new dependency: `pnpm drill -- --framework csa-maestro` lines the drill up with the threats in MAESTRO (Multi-Agent Environment, Security, Threat, Risk, and Outcome), CSA's agentic AI threat modeling framework (55 entries: 50 threats across the seven layers and 5 cross-layer threats; covered 3, partial 35, not covered 17), and `pnpm drill -- --framework csa-aicm` with the AI Controls Matrix (AICM) v1.1 (247 controls in 18 domains, by CSA's control IDs; covered 1, partial 35, not covered 211). Maps in [`packages/core/drill/frameworks/`](packages/core/drill/frameworks/); sources are CSA's own pages, cited in each map and in the README. Both are burgee's own mapping, written by burgee's author; CSA has not reviewed or endorsed them, and they are test records, not compliance claims. Gaps are written into the entries: no revocation or status-list check for intent tokens and a local-only replay record (L7-3, IAM-15, CEK-13), a budget that resets when burgee restarts (L7-12, L4-4, GRC-15), infrastructure tools asked about only because they are unrecognized (L4-1 to L4-5), and model-layer threats and data poisoning out of scope.

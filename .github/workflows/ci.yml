@@ -43,6 +43,9 @@ jobs:
       - run: pnpm heldout -- --cases http-method-cases.tsv
       - run: pnpm fakes
       - run: pnpm demo -- --fast > /dev/null
+      # Every drill record, held-out set, the fakes, the ATT&CK map, the README table, the demo and its cast, and every
+      # step's signals and answers, hashed against test/golden/SHA256SUMS: a refactor that moves any output fails here.
+      - run: scripts/golden.sh --check
 
   # Builds the container image on every pull request without pushing it, so the Dockerfile stays tested. Same steps
   # as the release build: pnpm deploy from the lockfile, docker build with no network, then run it with no network.
