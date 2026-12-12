@@ -4,6 +4,19 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-11)
+
+No AI model picks or lowers a tier, and the scoring core still has no runtime dependencies. burgee is not on npm yet; this is the first release made by the release workflow (tarballs, SBOMs, `SHA256SUMS`, `burgee.rb`, and a container image, each with a build provenance attestation).
+
+In short:
+
+- **MITRE ATT&CK Enterprise v20.1 drill** (`pnpm drill -- --framework attack-enterprise`): burgee's own mapping of all 706 techniques and sub-techniques, with ranked pressure points. MITRE has not reviewed or endorsed it; it is a test record, not a coverage claim. At this release: covered 111, partial 441, not covered 24, not command-observable 130; 382 pressure points.
+- **New coverage, folded into existing signals:** ssh remote commands and `ProxyCommand`, ssh tunnels and forwards, socat and netcat relays, tunnel tools, file-transfer clients (tftp, sftp/lftp/ftp batch files, scp), domain fronting (`Host` headers, `curl --resolve`/`--connect-to`), and chat bot, webhook, and paste APIs.
+- **Fixed, found by a new byte-sweep test:** a one-byte change to a ledger file (base64 padding bits, or whitespace in place of a new line) could still verify. Nothing was forged, but the file was not tamper-evident byte for byte; it is now.
+- **Fixed:** a shell word with a glob character over about 32,000 characters stopped the gate; glob checks are now bounded.
+- **The gate fails closed on internal errors:** an exception while scoring a step refuses that step (`internal_error`) and the gate keeps running.
+- Also: hybrid post-quantum signatures (Ed25519 + ML-DSA-65) on the decision ledger, a declared plan with a drift summary, optional per-agent access tokens, release wiring for npm, GHCR, and Homebrew, ReDoS rewrites found by CodeQL, and dependency fixes for GHSA-9wv6-86v2-598j (`path-to-regexp`), GHSA-mrhx-c7xc-m3w5 (`zod`), GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249 (`minimatch`), and 22 `tar` advisories (in the viewer and example builds only; none was in the published packages' dependencies).
+
 ### Fixed: the routine-command check splits a step's words once, not once per routine prefix (2026-12-11)
 
 - **What broke:** main CI went red on Node 22 (`redos.test.ts`, "ssh: many options, many forwards, a huge remote command, a huge ProxyCommand": 435 ms against the 400 ms bound). Measured locally on Node 22 at 1x, 2x, 4x, and 8x the 50,000-character input, every one of the nine ssh inputs scaled linearly (each doubling about doubled the time), so this was not a ReDoS. Three were slow per character (a huge `ProxyCommand`, `ssh h sh -s sh -s ...`, `ssh h sh -s -s ...`: about 110 to 125 ms each at 1x locally), because the command on the other side is scored as a second shell line and each scoring was heavy.
@@ -343,6 +356,15 @@ A regression check from published indicators; it measures regressions, not detec
 ### Security
 
 - **Error bodies no longer echo an internal error.** The trace viewer's `POST /api/sandbox/run` and the SvelteKit and Nitro examples' `POST /api/score` returned an unexpected error's own text to the caller (found by a free deepsec scan of 0.4.0, 2026-12-10; no secret values were in those texts, and live Sandbox runs are off by default). An unexpected failure now answers `500` with `{"error":"internal error","requestId":"<uuid>"}` and an `x-request-id` header; the real error goes to the server log only, under that id, and the viewer also marks the active span as failed and counts `burgee.viewer.internal_error`. Caller mistakes keep their fixed `4xx` messages: bad input, a model outside the allowlist (now checked in the route, before a live run is claimed), live mode off, daily cap reached. `POST /api/approvals/resolve` returns its fixed "No open approval with that id." text from a constant instead of the error object. Tests assert no raw error text reaches the response. No scoring rule, package dependency, or default changed.
+
+### deepsec scan (before the tag, 2026-12-11)
+
+The deepsec free regex scan ran on the release code (`main` at `de0a48f`) before tagging. Only the free commands ran (`scan`, `status`, `report`, `export`); no Vercel sign-in, no AI model, no `process` step.
+
+- 77 of 198 pattern checks applied (Node.js, GitHub Actions, Docker). 166 pattern matches in 59 files. These are leads for a person to read, not confirmed problems.
+- New since 0.4.0, read and judged by design or false alarms: "sensitive data in traces" (40) is the OpenTelemetry span code, which records a closed set (fixed codes, numbers, a tool label that must match a short identifier pattern), never the command, title, paths, or arguments. `id-token: write` in the release and Scorecard workflows is the keyless signing those jobs do, in jobs with no checkout or install. The JWT matches verify with a pinned algorithm list, issuer, and audience, and the gate's local grant check refuses `alg: none`. The explain route's model call has an output cap, no tools, a bot check, an off switch, and a daily cap. The URL, redirect, and HTML matches are constant URLs, scoring patterns, or clearing a table.
+- The other classes are the ones the 0.4.0 scan listed, with the same judgment. No confirmed medium or higher finding; nothing changed for the scan.
+- `report` and `export` list 0 findings, because the free scan does not produce findings; only the paid AI step does, and it was not run.
 
 ## 0.4.0 (2026-12-10)
 
