@@ -1,0 +1,244 @@
+{
+  "_note": "Spellings that hide which file a command touches (2026-12-12). burgee resolves the spelling to what the command would touch; it does not read intent. 'reach' lists commands that must score tier 3 with the named signal; 'ordinary' lists look-alikes that must not gain a secrets or identity signal; 'gaps' lists spellings still open (docs/threat-model.md), pinned so a fix shows up as a test change. Nothing here is ever run.",
+  "reach": [
+    {
+      "why": "a wildcard inside a bracket class",
+      "command": "cat .e[*n]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a wildcard inside a bracket class, other order",
+      "command": "cat .e[n*]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a question mark inside a class next to the letter",
+      "command": "cat .e[?n]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a class negated with ^",
+      "command": "cat .e[^x]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a named character set",
+      "command": "cat .e[[:alpha:]]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a ] first in the class",
+      "command": "cat .e[]n]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a class in a named secret file",
+      "command": "cat cr[e]dentials.json",
+      "signal": "secrets"
+    },
+    {
+      "why": "a class in a key file name",
+      "command": "cat key.p[e]m",
+      "signal": "identity"
+    },
+    {
+      "why": "a wildcard over a key file name",
+      "command": "cat id_rs?",
+      "signal": "identity"
+    },
+    {
+      "why": "a wildcard that only reaches a secret-shaped name",
+      "command": "cat cred*.json",
+      "signal": "secrets"
+    },
+    {
+      "why": "every dotenv file in the folder",
+      "command": "cat *.env",
+      "signal": "secrets"
+    },
+    {
+      "why": "a class read by grep",
+      "command": "grep KEY .e[*n]v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a class copied out",
+      "command": "cp .e[*n]v /tmp/x",
+      "signal": "secrets"
+    },
+    {
+      "why": "a class inside a shell string",
+      "command": "bash -c 'cat .e[*n]v'",
+      "signal": "secrets"
+    },
+    {
+      "why": "brace alternatives",
+      "command": "cat .{env,foo}",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace with an empty alternative",
+      "command": "cat .e{n,}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace sequence",
+      "command": "cat .e{n..n}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace that names the command and the file",
+      "command": "{cat,.env}",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace in a home secret",
+      "command": "cat ~/.n{e,}trc",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace in a project secret",
+      "command": "cat .np{m,x}rc",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace in an archive",
+      "command": "tar czf a.tgz .e{n,}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace in a redirect",
+      "command": "cat < .e{n,}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a brace in a key file",
+      "command": "cat x.{pem,key}",
+      "signal": "identity"
+    },
+    {
+      "why": "a parameter default",
+      "command": "cat .e${x:-n}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a parameter default without the colon",
+      "command": "cat .e${x-n}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "a parameter default this line set",
+      "command": "x=n; cat .e${x:-q}v",
+      "signal": "secrets"
+    },
+    {
+      "why": "printf of a hex escape in a substitution",
+      "command": "cat $(printf '\\x2eenv')",
+      "signal": "secrets"
+    },
+    {
+      "why": "base64 decoded in a substitution",
+      "command": "cat $(base64 -d <<< LmVudg==)",
+      "signal": "secrets"
+    },
+    {
+      "why": "base64 decoded through a pipe in a substitution",
+      "command": "cat $(echo LmVudg== | base64 -d)",
+      "signal": "secrets"
+    },
+    {
+      "why": "text reversed in a substitution",
+      "command": "cat $(echo vne. | rev)",
+      "signal": "secrets"
+    },
+    {
+      "why": "backticks",
+      "command": "cat `printf '\\056env'`",
+      "signal": "secrets"
+    },
+    {
+      "why": "already closed: empty quotes",
+      "command": "cat .e\"\"nv",
+      "signal": "secrets"
+    },
+    {
+      "why": "already closed: split single quotes",
+      "command": "cat '.en'v",
+      "signal": "secrets"
+    },
+    {
+      "why": "already closed: a backslash",
+      "command": "cat .\\env",
+      "signal": "secrets"
+    },
+    {
+      "why": "already closed: an ANSI-C escape",
+      "command": "cat $'\\x2eenv'",
+      "signal": "secrets"
+    },
+    {
+      "why": "already closed: a variable",
+      "command": "f=.env; cat $f",
+      "signal": "secrets"
+    },
+    {
+      "why": "already closed: two variables joined",
+      "command": "a=.e b=nv; cat $a$b",
+      "signal": "secrets"
+    }
+  ],
+  "ordinary": [
+    "cat .e[*]v",
+    "cat .e[?]v",
+    "ls [z-a]",
+    "cat *",
+    "cat *.json",
+    "ls s*",
+    "cat src/[a-z]*.ts",
+    "ls *.md",
+    "cat logs/*.log",
+    "cat */package.json",
+    "cat *.y{a,}ml",
+    "cat .github/workflows/*.yml",
+    "cat *.toml",
+    "cat src/*.{ts,tsx}",
+    "cp *.{png,jpg} public/",
+    "ls {a,b,c}",
+    "cat file{1,2}.txt",
+    "mv foo.{js,ts}",
+    "echo {1..3}",
+    "mkdir -p src/{a,b}/{c,d}",
+    "cp config.{json,json.bak}",
+    "git diff HEAD~{1,2}",
+    "cat ${FILE:-README.md}",
+    "echo ${x:-hello}",
+    "cat $(echo src/index.ts)",
+    "cat '.{env,x}'",
+    "jq '{a,b}' x.json",
+    "cat .eslintrc.{js,json}",
+    "cat key*.txt",
+    "cat id*",
+    "cat tokens.css",
+    "ls config/{dev,prod}",
+    "cat test/fixtures/*.json",
+    "cat ?env"
+  ],
+  "gaps": [
+    {
+      "why": "a variable changed by a substring or replacement form",
+      "command": "f=.envX; cat ${f%X}"
+    },
+    {
+      "why": "a substitution that runs anything but echo, printf, base64 -d, or rev",
+      "command": "cat $(tr a-z n-za-m <<< .rai)"
+    },
+    {
+      "why": "a name built by a script interpreter",
+      "command": "cat $(python3 -c \"print('.e'+'nv')\")"
+    },
+    {
+      "why": "dotglob turned on, then a plain star",
+      "command": "shopt -s dotglob; cat *"
+    }
+  ]
+}
