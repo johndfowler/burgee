@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.6.0 — Age of Intent](#whats-new-in-060--age-of-intent)
 - [What's new in 0.5.0](#whats-new-in-050)
 - [What's new in 0.4.0](#whats-new-in-040)
 - [What's new in 0.3.0](#whats-new-in-030)
@@ -103,6 +104,16 @@ Coding agents are getting better at staying out of your way. That's good. But pe
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
+
+## What's new in 0.6.0 — Age of Intent
+
+0.6.0 (2026-12-11). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
+
+- **Signed intent tokens:** the plan for a task can come in a signed `intent+jwt` (the IETF individual draft [draft-chen-oauth-agent-intent-token-05](https://datatracker.ietf.org/doc/html/draft-chen-oauth-agent-intent-token-05), a work in progress). burgee verifies it offline against your public keys, with an explicit algorithm allowlist, and binds it to its own ledger key and one session. A token can only narrow what `burgee.json` allows; a bad one is ignored and the reason recorded. See [Signed intent tokens](#signed-intent-tokens).
+- **Hand back on drift:** a call off the plan stops and comes back to you with a plain summary, planned versus actual. Too many and the session stops, like the blast-radius budget.
+- **Drill:** 11 new cases for forged, unsigned, expired, wrong-audience, unbound, and widening tokens, a step-up, and drift. 48 cases, all passing; held-out numbers unchanged.
+
+The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's new in 0.5.0
 
