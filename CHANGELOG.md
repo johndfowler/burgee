@@ -4,6 +4,13 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Fixed: the routine-command check splits a step's words once, not once per routine prefix (2026-12-11)
+
+- **What broke:** main CI went red on Node 22 (`redos.test.ts`, "ssh: many options, many forwards, a huge remote command, a huge ProxyCommand": 435 ms against the 400 ms bound). Measured locally on Node 22 at 1x, 2x, 4x, and 8x the 50,000-character input, every one of the nine ssh inputs scaled linearly (each doubling about doubled the time), so this was not a ReDoS. Three were slow per character (a huge `ProxyCommand`, `ssh h sh -s sh -s ...`, `ssh h sh -s -s ...`: about 110 to 125 ms each at 1x locally), because the command on the other side is scored as a second shell line and each scoring was heavy.
+- **Cause** ([`packages/core/src/mapping.ts`](packages/core/src/mapping.ts)): the last step of scoring a command checks it against every routine prefix (`git status`, `npm test`, ... about 70, plus any configured). `startsWithWords` split the whole command into words again for each prefix, so a 50,000-character line was split about 70 times. The command is now split once and every prefix is compared to those words. Same result for every input; a CPU profile had put 44% of the time in that split.
+- **Numbers**, measured locally on Node 22 at 50,000 characters: huge `ProxyCommand` 126 → 23 ms, `ssh h sh -s ...` 106 → 35 ms, `ssh h sh -s -s ...` 110 → 40 ms; a plain 50,000-character `echo` line 63 → 29 ms. Still linear at 1x to 8x. The 400 ms bound in the test is unchanged. Tests: core 1073 passed, unchanged; ATT&CK record unchanged (covered 111, partial 441, not covered 24, not command-observable 130).
+- **Dependencies**: none added.
+
 ### Changed: the next five ATT&CK pressure points, folded into existing signals (2026-12-11)
 
 - **What changed** ([`packages/core/src/mapping.ts`](packages/core/src/mapping.ts)): the next five pressure points on the 2026-12-11 record now ask or refuse where the command shows it, each by an existing signal (`remote_change`, `security_weakened`, `upload`, and whatever a remote command does). No new signal, no new tier.
