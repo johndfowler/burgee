@@ -132,6 +132,37 @@ describe("glob words: everyday globs keep their meaning", () => {
   });
 });
 
+describe("ReDoS: the next five pressure-point checks (2026-12-11) finish in a tight bound on long inputs", () => {
+  it("ssh: many options, many forwards, a huge remote command, a huge ProxyCommand", () => {
+    expect(timed(() => exec("ssh " + "-L 1:a:1 ".repeat(N / 9) + "h"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh -L '" + ":".repeat(N) + "' h"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh -L '" + "[".repeat(N) + "' h"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh h '" + "ls; ".repeat(N / 4) + "'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh -o 'ProxyCommand " + "a ".repeat(N / 2) + "' h"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh -o '" + " ".repeat(N) + "=x' h"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("ssh h " + "sh -s ".repeat(N / 6)))).toBeLessThan(BOUND_MS);
+  });
+  it("transfer clients: many get statements, many '-o', a huge scp source", () => {
+    expect(timed(() => exec("sftp h <<< '" + "get a b;".repeat(N / 8) + "'"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("lftp -e '" + "get -o ".repeat(N / 7) + "' h"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("scp " + "h:".repeat(N / 2) + "/x ."))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("tftp h -c get " + "a ".repeat(N / 2)))).toBeLessThan(BOUND_MS);
+  });
+  it("relays: many socat addresses, a huge netcat bundle", () => {
+    expect(timed(() => exec("socat " + "tcp-listen:1,".repeat(N / 13) + " x"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("nc -" + "l".repeat(N) + "x"))).toBeLessThan(BOUND_MS);
+  });
+  it("hosts: long Host headers, many dots, many colons in --resolve and --connect-to, long webhook paths", () => {
+    expect(timed(() => exec("curl -H 'Host: " + "a.".repeat(N / 2) + "' https://cdn.example.com/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl -H 'Host: x' https://" + "a.".repeat(N / 2) + "com/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl --resolve '" + ":".repeat(N) + "' https://a.example/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl --connect-to '" + "[:".repeat(N / 2) + "' https://a.example/"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl https://hooks.slack.com/" + "/".repeat(N)))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("curl https://" + "@".repeat(N) + "api.telegram.org/bot"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("iwr https://cdn.example.com/ -Headers @{" + "host".repeat(N / 4) + "}"))).toBeLessThan(BOUND_MS);
+  });
+});
+
 describe("the rewritten checks keep their meaning", () => {
   const signals = (c: string) => exec(c).signals;
   it("web root writes: a script under wwwroot by redirect, writer, or copy destination; not a copy out, not a text file", () => {
