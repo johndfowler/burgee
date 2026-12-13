@@ -522,8 +522,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     let scored;
     try {
       const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
-      /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. */
-      st.memory = learnToolCall(st.memory, facts, { cwd });
+      /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. Same view the
+         mapping used, so the command line is not analyzed again. */
+      st.memory = learnToolCall(st.memory, facts, { cwd }, mapped);
       let tier = score(mapped.answers).tier;
       let scorer: "local" | "remote" | "remote_fallback" = "local";
       if (opts.remote) {

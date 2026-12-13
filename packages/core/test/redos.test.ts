@@ -2,7 +2,7 @@
    long, must score in a tight time bound. Before the fix each of these took time that grew with the square of its
    length. Each pattern also keeps its old meaning: the look-alike checks below pass on the old and the new code. */
 import { describe, expect, it } from "vitest";
-import { commandFromTitle, emptySession, learnToolCall, mapToolCall, scoreToolCall } from "../src/index.js";
+import { commandFromTitle, emptySession, learnToolCall, mapToolCall, resolvePath, scoreToolCall } from "../src/index.js";
 
 const N = 50_000;
 const BOUND_MS = 400;
@@ -12,6 +12,11 @@ const timed = (f: () => unknown) => { const t0 = performance.now(); f(); return 
 describe("ReDoS: long adversarial inputs finish in a tight bound", () => {
   it("a redirect: '>' then many spaces and a newline (was /\\d?>>?\\s*(.*)$/)", () => {
     expect(timed(() => exec("echo x >" + " ".repeat(N) + "\n" + "a"))).toBeLessThan(BOUND_MS);
+  });
+  it("a working folder of many '/' then a letter (was /\\/+$/ in resolvePath)", () => {
+    expect(resolvePath("a", "/w" + "/".repeat(N) + "x")).toBe("/w/x/a");
+    expect(resolvePath("a", "/w///")).toBe("/w/a");
+    expect(timed(() => mapToolCall({ kind: "edit", rawInput: { path: "a", content: "x" } }, { cwd: "/".repeat(N) + "x" }))).toBeLessThan(BOUND_MS);
   });
   it("a word made of many '/inetpub/wwwroot/' repeats (was the unanchored WEB_ROOT_CODE pattern)", () => {
     const w = "c:\\inetpub\\wwwroot\\" + "/inetpub/wwwroot/".repeat(N / 16);

@@ -43,11 +43,14 @@ export const MAX_ALIASES = 200;
 
 export const emptySession = (): SessionView => ({ files: new Map(), aliases: new Map() });
 
+/* cwd without its trailing slashes, by index: /\/+$/ on a long run of slashes takes quadratic time (CodeQL js/polynomial-redos). */
+const trimSlashes = (p: string) => { let end = p.length; while (end > 0 && p.charCodeAt(end - 1) === 47) end--; return p.slice(0, end); };
+
 /* Normalizes a path: collapses ".", "..", and repeated slashes. Relative paths are joined to cwd when known.
    "~" and "$HOME" stay symbolic (the core never reads the environment). */
 export function resolvePath(p: string, cwd?: string): string {
   let s = p.trim().replace(/^["']|["']$/g, "").replace(/^\$\{?HOME\}?(?=\/|$)/, "~");
-  if (!(s.startsWith("/") || s.startsWith("~")) && cwd) s = cwd.replace(/\/+$/, "") + "/" + s;
+  if (!(s.startsWith("/") || s.startsWith("~")) && cwd) s = trimSlashes(cwd) + "/" + s;
   const root = s.startsWith("/") ? "/" : s.startsWith("~") ? "~/" : "";
   const parts: string[] = [];
   for (const part of s.slice(s.startsWith("~") ? 1 : 0).split("/")) {
