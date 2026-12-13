@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.8.0](#whats-new-in-080)
 - [What's new in 0.7.0](#whats-new-in-070)
 - [What's new in 0.6.0 — Age of Intent](#whats-new-in-060--age-of-intent)
 - [What's new in 0.5.0](#whats-new-in-050)
@@ -105,6 +106,15 @@ Coding agents are getting better at staying out of your way. That's good. But pe
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
+
+## What's new in 0.8.0
+
+0.8.0 (2026-12-12). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
+
+**Behavior change:** scopes and the declared plan now read `request.command` and argv arrays, as the scorer already did, so a tier 2 step in one of those shapes can drop to tier 1 when every target is in scope. **Removed:** `splitCommand` and `PLAN_CODES` from `@johndfowler/burgee/core` (use `parseShell` and a literal list; see [CHANGELOG.md](CHANGELOG.md)).
+
+- **CSA MAESTRO and AICM drills:** `pnpm drill -- --framework csa-maestro` and `--framework csa-aicm` line the drill up with CSA's agentic AI threat model and AI Controls Matrix v1.1. burgee's own mapping; CSA has not reviewed it. A test record, not a compliance claim.
+- **Faster, same answers:** one asked gate step about 155 µs to 100 µs and `burgee --version` about 834 ms to 63 ms on one test machine. A golden record of every drill, held-out set, and demo is byte-identical before and after.
 
 ## What's new in 0.7.0
 
