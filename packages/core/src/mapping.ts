@@ -278,6 +278,9 @@ type Ctx = {
   work: { left: number };
   /* Where agent-browser was pointed earlier in this same command line. "external" is sticky. */
   nav: { page?: "local" | "external" };
+  /* The Windows rules' signals for a text already checked in this scoring (only texts with no encoded command, where
+     they are a pure function of the text). A one-command line is checked as a line and again as its one segment. */
+  win: Map<string, readonly Signal[]>;
 };
 const MAX_WORK = 5000;
 
@@ -2469,6 +2472,15 @@ function decodeUtf16Base64(b64: string): string | undefined {
 
 function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
   if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install/i.test(line)) return;
+  const known = ctx.win.get(line);
+  if (known) { for (const s of known) out.add(s); return; }
+  const found = new Set<Signal>();
+  const encoded = windowsRules(line, ctx, found, depth);
+  for (const s of found) out.add(s);
+  if (!encoded) ctx.win.set(line, [...found]);
+}
+/* The Windows rules on one text. Returns whether it held an encoded command (decoded and analyzed: not pure). */
+function windowsRules(line: string, ctx: Ctx, out: Set<Signal>, depth: number): boolean {
   const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
   if (WIN_SECRET.test(t)) out.add("secrets");
   if (PS_RUN.test(t) && PS_FETCH.test(t)) out.add("remote_code");
@@ -2489,6 +2501,7 @@ function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number)
   if (PIP_FROM_URL.test(t)) out.add("remote_code");
   const cloneEnd = gitCloneEnd(t);
   if (cloneEnd >= 0 && RUNS_CLONED.test(t.slice(cloneEnd))) out.add("remote_code");
+  return enc !== null;
 }
 
 /* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
@@ -2594,7 +2607,7 @@ export function commandSignals(line: string, cwd?: string, routine: readonly str
 /* While the session is tainted by instructions aimed at the agent (taint rule b), routineCommands is ignored, as under strict. */
 const ctxOf = (o: MapOptions): Ctx => ({
   cwd: o.cwd, routine: isTainted(o.session) ? [] : (o.routineCommands ?? []).map(words), session: o.session ?? emptySession(), local: new Map(),
-  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK }, nav: {},
+  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK }, nav: {}, win: new Map(),
 });
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
