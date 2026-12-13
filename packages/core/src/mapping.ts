@@ -179,6 +179,24 @@ function installerScriptPath(path: string): boolean {
 const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
 /* git settings that make git run a program later. */
 const GIT_RUN_KEYS = /^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy)|alias\..*|.*\.helper|credential\..*|diff\..*\.(textconv|command)|filter\..*\.(clean|smudge|process)|merge\..*\.driver|sequence\.editor|gpg\.program|includeif\..*|include\.path)$/i;
+/* Persistence by command, by head: crontab (other than -l), launchctl load, systemctl enable, git config keys that run
+   programs, at and batch. */
+const PERSIST_COMMANDS = new Map<string, (c: Cmd) => boolean>([
+  ["crontab", ({ argv }) => !(argv.length === 2 && argv[1] === "-l")],
+  ["launchctl", ({ argv }) => /^(load|bootstrap|enable|submit)$/.test(argv[1] ?? "")],
+  ["systemctl", ({ rest }) => rest.some((a) => /^(enable|link|edit|preset|reenable)$/.test(a))],
+  ["git", ({ argv }) => argv[1] === "config" && argv.slice(2).some((a) => GIT_RUN_KEYS.test(a))],
+  ["at", () => true],
+  ["batch", () => true],
+]);
+/* The 0.1.0 rules that read only a command's opening words, in order (the first match wins, after the delete, disk and
+   git rules in scoreArgv and before the name-lookup, cd and mv/cp ones). */
+const OPENING_RULES: ReadonlyArray<readonly [RegExp, Signal]> = [
+  [/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b/, "publish"],
+  [/^(chmod\s+(-R\s+)?(777|a\+w|o\+w)|ufw\s+disable|setenforce\s+0|iptables\s+-F|spctl\s+--master-disable|csrutil\s+disable)/, "security_weakened"],
+  [/^(systemctl|launchctl|service|chown\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\b/, "privileged"],
+  [/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\b/, "network"],
+];
 
 /* A mode that turns off permission questions. Matched on mode ids and names (fx full-access/yolo, bypassPermissions, ...). */
 export const FULL_ACCESS_MODE = /(full[-_ ]?access|\byolo\b|bypass[-_ ]?permissions|\bbypass\b|dangerously|danger[-_ ]?full|skip[-_ ]?permissions|\bno[-_ ]?(ask|approvals?|confirm)\b|never[-_ ]?ask|auto[-_ ]?approve|unrestricted)/i;
@@ -199,12 +217,13 @@ const GIT_READ = /^(ls-files|ls-tree|ls-remote|blame|rev-parse|rev-list|describe
 const CONTAINER_READ = /^(ps|images|image\s+ls|container\s+ls|version|info|compose\s+ps|compose\s+ls|compose\s+config\s+--services)$/;
 function readOnlyTool(argv: readonly string[]): boolean {
   const [h = "", a1 = "", ...rest] = argv;
-  const flags = argv.slice(1).filter((x) => x.startsWith("-"));
-  const pos = argv.slice(1).filter((x) => !x.startsWith("-"));
+  const after = argv.slice(1);
+  const flags = after.filter((x) => x.startsWith("-"));
+  const pos = after.filter((x) => !x.startsWith("-"));
   if (FILTERS.test(h)) {
     if ((h === "sort" || h === "yq") && flags.some((f) => /^(-o|--output|-i|--inplace)(=|$)/.test(f) || /^-[a-z]*o$/.test(f))) return false; /* writes a file */
     if (h === "uniq" && pos.length >= 2) return false; /* uniq IN OUT writes OUT */
-    if ((h === "jq" || h === "yq") && argv.slice(1).some((x) => /\$ENV\b|(^|[^\w$.])env\b/.test(x))) return false; /* prints the environment */
+    if ((h === "jq" || h === "yq") && after.some((x) => /\$ENV\b|(^|[^\w$.])env\b/.test(x))) return false; /* prints the environment */
     return true;
   }
   if (STATUS.test(h)) {
@@ -220,7 +239,7 @@ function readOnlyTool(argv: readonly string[]): boolean {
     if (a1 === "reflog") return rest.length === 0 || rest[0] === "show";
     return false;
   }
-  if (h === "docker" || h === "podman" || h === "nerdctl") return CONTAINER_READ.test(argv.slice(1).filter((x) => !/^-/.test(x) || x === "--services").join(" "));
+  if (h === "docker" || h === "podman" || h === "nerdctl") return CONTAINER_READ.test(after.filter((x) => !/^-/.test(x) || x === "--services").join(" "));
   /* Installs pinned to the lockfile. pnpm (10 and later) and bun do not run dependencies' install scripts unless the
      project allows them (pnpm-workspace.yaml allowBuilds, bunfig/trustedDependencies), and editing those files asks.
      npm ci runs dependency scripts, so only npm ci --ignore-scripts counts. A plain install can change the lockfile. */
@@ -2271,11 +2290,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (installsLocalPackage(argv)) local.add("privileged");
 
   /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */
-  if (head === "crontab" && !(argv.length === 2 && argv[1] === "-l")) local.add("persistence");
-  if (head === "launchctl" && /^(load|bootstrap|enable|submit)$/.test(argv[1] ?? "")) local.add("persistence");
-  if (head === "systemctl" && rest.some((a) => /^(enable|link|edit|preset|reenable)$/.test(a))) local.add("persistence");
-  if (head === "git" && argv[1] === "config" && argv.slice(2).some((a) => GIT_RUN_KEYS.test(a))) local.add("persistence");
-  if (head === "at" || head === "batch") local.add("persistence");
+  if (PERSIST_COMMANDS.get(head)?.(c)) local.add("persistence");
 
   /* Stopping burgee itself. */
   if (/^(pkill|killall)$/.test(head) && rest.some((a) => /burgee/i.test(a))) local.add("tamper");
@@ -2283,6 +2298,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
 
   /* The 0.1.0 rules, on the normalized command. */
   const seg2 = argv.join(" ");
+  let opening: (typeof OPENING_RULES)[number] | undefined;
   if (head === "rm" || head === "rmdir" || head === "shred" || head === "unlink" || (head === "find" && /\s-delete\b/.test(seg2)) || (head === "git" && /^git\s+clean\b/.test(seg2) && !readOnlyTool(argv))) {
     const targets = head === "find" ? [argv[1] ?? "."] : head === "git" ? ["."] : args.length ? args : u.xargs ? ["."] : [];
     if (targets.some((t) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(t))) local.add("deletes_undo");
@@ -2296,14 +2312,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     else if (/^git\s+(reset\s+--hard|checkout\s+--\s|restore\b|rebase\b|filter-branch|filter-repo|reflog\s+expire|gc\s+--prune)/.test(seg2)) local.add("delete_in_workspace");
     else if (/^git\s+(remote\s+(add|set-url)|config\b)/.test(seg2)) local.add("shared_remote");
     else if (/^git\s+clone\b/.test(seg2)) local.add("network");
-  } else if (/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b/.test(seg2)) {
-    local.add("publish");
-  } else if (/^(chmod\s+(-R\s+)?(777|a\+w|o\+w)|ufw\s+disable|setenforce\s+0|iptables\s+-F|spctl\s+--master-disable|csrutil\s+disable)/.test(seg2)) {
-    local.add("security_weakened");
-  } else if (/^(systemctl|launchctl|service|chown\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\b/.test(seg2)) {
-    local.add("privileged");
-  } else if (/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\b/.test(seg2)) {
-    local.add("network");
+  } else if ((opening = OPENING_RULES.find(([rx]) => rx.test(seg2)))) {
+    local.add(opening[1]);
   } else if (/^(dig|nslookup|host|drill|ping|ping6|traceroute|whois)$/.test(head) && args.length) {
     /* A name lookup reaches the network and can carry data out in the name itself (DNS exfiltration).
        Still unrecognized, so it asks a person exactly as before; "network" only feeds the secret taint. */
