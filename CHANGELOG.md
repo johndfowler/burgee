@@ -2,6 +2,12 @@
 
 All notable changes to burgee. Dates are UTC.
 
+## Unreleased
+
+### Docs
+
+- The 0.8.0 section records the deepsec free scan of the `v0.8.0` tag, run after the release was published. No code changed.
+
 ## 0.8.0 (2026-12-12)
 
 burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and no package dependency was added. ATT&CK and CSA labels are burgee's own mapping; MITRE and CSA have not reviewed them. Drill output is a test record, not a compliance claim.
@@ -51,6 +57,15 @@ Each leaves `scripts/golden.sh --check` byte-identical: same tiers, signals, ans
 ### Docs
 
 - The container image is described as what it is: published on GHCR (`ghcr.io/johndfowler/burgee`) from 0.5.0 on. The README install channels, official sources, SECURITY.md, VERIFY.md, RELEASING.md, the threat model, and the roadmap said "from the next release", "the next tag", or "the first release after 2026-12-11". npm and Homebrew are still marked not published.
+
+### deepsec scan (run after release, 2026-12-12)
+
+The deepsec free regex scan ran on the release tag (`v0.8.0` at `4f3ee70`) after it was published. Only the free commands ran (`scan`, `status`, `export`); no Vercel sign-in, no AI model, no `process` step.
+
+- 77 of 198 pattern checks applied (Node.js, GitHub Actions, Docker). 195 pattern matches in 63 files, the same 195 as 0.7.0 by check, file, and pattern: none added, none removed. These are leads for a person to read, not confirmed problems.
+- Only line numbers moved, in the six files the refactors touched (`cli.ts`, `session.ts`, `drill-intent.ts`, `scopes.ts`, `framework.ts`, `mapping.ts`). Those lines were read again on the tag and keep the 0.7.0 judgment: the agent is started with an argument list and no shell, the tool-output reader returns fixed labels only, drill errors name a fixture or a fixed code and never token text, and the rest are scorer patterns and ordinary words. The new code (one gate step, one command reader, rule tables, imports loaded on demand) raised no new match.
+- No confirmed medium or higher finding; nothing changed for the scan.
+- `export` lists 0 findings, because the free scan does not produce findings; only the paid AI step does, and it was not run.
 
 ## 0.7.0 (2026-12-12)
 
