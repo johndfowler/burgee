@@ -58,7 +58,6 @@ export type Plan = {
 
 /* Fixed codes. Telemetry records these, never the command or a path. */
 export type PlanCode = "in_plan" | "outside_plan" | "plan_expired";
-export const PLAN_CODES: readonly PlanCode[] = ["in_plan", "outside_plan", "plan_expired"];
 
 /* What the caller could name about one call. targets undefined: the gate could not name everything it touches. */
 export type PlanCall = {

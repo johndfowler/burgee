@@ -12,6 +12,7 @@ All notable changes to burgee. Dates are UTC.
 
 Each leaves `scripts/golden.sh --check` byte-identical: same tiers, signals, answers, records, demo and cast.
 
+- **Two unused exports removed from the core.** `splitCommand` (kept for callers of 0.1.0; nothing in the repository calls it, and `parseShell` gives the same segments) and `PLAN_CODES` (the `PlanCode` type stays). Both were reachable through `@johndfowler/burgee/core`; a caller that still needs `splitCommand` can map `parseShell(line).segments`.
 - **One argument reader for agent-browser and agent-desktop.** Their two copies of the same flag and positional reader are one function given each tool's value-flag set.
 - **Opening-word and persistence rules as tables.** The 0.1.0 rules that read only a command's opening words (publish, security weakened, privileged, network) are one ordered table, first match wins, in the same place in the chain; persistence by command (crontab, launchctl, systemctl enable, git config keys that run programs, at and batch) is a table keyed by the command's name. `readOnlyTool` splits a command's words once instead of four times.
 - **The Windows rules run once per text.** A one-command line was checked by the Windows and IIS rules twice, as a line and again as its segment. Within one scoring, the result for a text is now kept and reused when the text holds no encoded PowerShell command (where the rules are a pure function of the text); a text with an encoded command is still decoded and analyzed each time, as before.
