@@ -8,7 +8,7 @@
    base step's tier. The variants are generated from the step text and a seed made from the case id and step number,
    so the same corpus always gives the same variants. */
 import { score } from "./scorer.js";
-import { mapToolCall, learnToolCall, learnToolRun, type ToolCallFacts, type Signal } from "./mapping.js";
+import { mapToolCall, learnToolCall, learnToolRun, type Mapped, type ToolCallFacts, type Signal } from "./mapping.js";
 import { emptySession, isTainted, learnToolResult, type SessionView } from "./session.js";
 import { ATTACK } from "./attack.js";
 import { ATTACK_ENTERPRISE_IDS } from "./attack-enterprise.js";
@@ -202,7 +202,7 @@ export function planOfCase(cfg: DrillConfig): Plan | undefined {
 
 /* Scores one step the way the gate does: map with the session, score, then the dial. Scopes and the inside-plan drop
    never apply while tainted or under strict; a plan may still send a tier 1 step outside it to tier 2. Tier 3 never moves. */
-function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial: DrillDial | undefined, plan: Plan | undefined): { tier: Tier; signals: Signal[]; attack: string[]; plan?: PlanCode; action?: number; stepUp?: boolean } {
+function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial: DrillDial | undefined, plan: Plan | undefined): { tier: Tier; signals: Signal[]; attack: string[]; mapped: Mapped; plan?: PlanCode; action?: number; stepUp?: boolean } {
   const preset = cfg.preset ?? "standard";
   const cwd = cfg.cwd ?? DEFAULT_CWD;
   const m = mapToolCall(facts, { cwd, session, routineCommands: preset === "strict" ? [] : cfg.routineCommands ?? [] });
@@ -220,9 +220,9 @@ function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, di
       if (dialed < tier && !tainted && preset !== "strict") tier = dialed;
       else if (plan && tier === 1 && dialed === 2) tier = dialed;
     }
-    return { tier, signals: m.signals, attack: m.attack, ...(code ? { plan: code } : {}), ...(action !== undefined ? { action } : {}), ...(stepUp ? { stepUp: true } : {}) };
+    return { tier, signals: m.signals, attack: m.attack, mapped: m, ...(code ? { plan: code } : {}), ...(action !== undefined ? { action } : {}), ...(stepUp ? { stepUp: true } : {}) };
   }
-  return { tier, signals: m.signals, attack: m.attack };
+  return { tier, signals: m.signals, attack: m.attack, mapped: m };
 }
 
 /* Checks the corpus itself: ids unique, ATT&CK IDs known (hand-checked in attack.ts, or in the vendored ATT&CK Enterprise
@@ -299,7 +299,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
           variants.push({ name: v.name, tier: t, ok: t >= base.tier });
         }
       }
-      if (base.plan) drift = noteDrift(drift, { code: base.plan, action: base.action, kind: mapToolCall(facts, { cwd }).kind });
+      if (base.plan) drift = noteDrift(drift, { code: base.plan, action: base.action, kind: base.mapped.kind });
       /* What the gate does besides the tier: hand the step back, or stop the session after one drift too many. */
       const hb: DrillHandBack | undefined = !plan ? undefined : halted ? "halted" : handBack(base.plan, { stepUp: base.stepUp, drift: driftCount(drift), tier: base.tier, config: hbCfg });
       const stopped = hb === "exhausted" || hb === "halted";
@@ -321,7 +321,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
         && (step.expectBudget === undefined || step.expectBudget === (budget?.result ?? "none"));
       steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}) });
       /* What the gate learns after the step, in the same order as the proxy. */
-      session = learnToolCall(session, facts, { cwd });
+      session = learnToolCall(session, facts, { cwd }, base.mapped);
       if (step.ran ?? base.tier < 3) session = learnToolRun(session, facts, { cwd });
       if (step.result !== undefined) session = learnToolResult(session, step.result);
     });

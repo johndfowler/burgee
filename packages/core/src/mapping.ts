@@ -2672,6 +2672,12 @@ function titleMismatch(facts: ToolCallFacts, kind: ToolKind | "unknown", line: s
   return false;
 }
 
+/* What one mapping of a command line found that learnToolCall needs (the line's own writes, and where agent-browser
+   went), kept beside the Mapped result with the session view and folder it was mapped against. learnToolCall reuses it
+   instead of analyzing the line again, but only for that same view and folder: neither routineCommands nor protected
+   paths nor allowFullAccess change what a line writes or where it browses, only its signals. */
+const ANALYZED = new WeakMap<Mapped, { view: SessionView; cwd?: string; local: ReadonlyMap<string, FileNote[]>; page?: "local" | "external" }>();
+
 export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped {
   const kindRaw = str(facts.kind);
   const kind: ToolKind | "unknown" = kindRaw && (TOOL_KINDS as readonly string[]).includes(kindRaw) ? (kindRaw as ToolKind) : "unknown";
@@ -2761,7 +2767,9 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   }
   Object.assign(answers, s);
   const sorted = [...signals].sort();
-  return { answers, signals: sorted, kind, tool: toolLabel(facts), attack: attackOf(sorted) };
+  const mapped: Mapped = { answers, signals: sorted, kind, tool: toolLabel(facts), attack: attackOf(sorted) };
+  if (kind === "execute" && line && opts.session) ANALYZED.set(mapped, { view: opts.session, cwd, local: ctx.local, ...(ctx.nav.page ? { page: ctx.nav.page } : {}) });
+  return mapped;
 }
 
 /* Signals that send something to another computer. */
@@ -2784,8 +2792,9 @@ export function learnToolRun(view: SessionView, facts: ToolCallFacts, opts: Pick
 
 /* Updates what burgee remembers about a session from one tool call it saw (asked about or not):
    files the agent wrote (and what it wrote), downloads saved to files, and aliases or functions it defined.
-   Pure: returns a new view. Unknown content is remembered as unknown, never guessed. */
-export function learnToolCall(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> = {}): SessionView {
+   Pure: returns a new view. Unknown content is remembered as unknown, never guessed. Pass the call's own mapToolCall
+   result (mapped against this same view and folder) and a command line is not analyzed a second time. */
+export function learnToolCall(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> = {}, mapped?: Mapped): SessionView {
   const cwd = opts.cwd;
   const kindRaw = str(facts.kind);
   let v = view;
@@ -2803,7 +2812,8 @@ export function learnToolCall(view: SessionView, facts: ToolCallFacts, opts: Pic
   }
   if (kindRaw === "execute") {
     const line = commandOf(facts.rawInput) ?? (facts.title ? commandFromTitle(facts.title) : undefined);
-    if (line) v = learnCommand(v, line, cwd);
+    const seen = mapped && ANALYZED.get(mapped);
+    if (line) v = learnCommand(v, line, cwd, 0, seen && seen.view === view && seen.cwd === cwd ? seen : undefined);
   }
   if (kindRaw === "other") {
     const ctx = ctxOf({ cwd, session: v });
@@ -2813,20 +2823,24 @@ export function learnToolCall(view: SessionView, facts: ToolCallFacts, opts: Pic
   return v;
 }
 
-function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0): SessionView {
+function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0, seen?: { local: ReadonlyMap<string, FileNote[]>; page?: "local" | "external" }): SessionView {
   let v = view;
   if (depth > MAX_DEPTH) return v;
-  const ctx = ctxOf({ cwd, session: v });
-  const out = new Set<Signal>();
-  analyze(line, ctx, out, 0); /* fills ctx.local with this line's writes, and ctx.nav with where agent-browser went */
-  if (ctx.nav.page) v = noteBrowser(v, ctx.nav.page);
-  for (const [path, notes] of ctx.local) {
+  let found = seen;
+  if (!found) {
+    const ctx = ctxOf({ cwd, session: v });
+    analyze(line, ctx, new Set<Signal>(), 0); /* fills ctx.local with this line's writes, and ctx.nav with where agent-browser went */
+    found = { local: ctx.local, ...(ctx.nav.page ? { page: ctx.nav.page } : {}) };
+  }
+  if (found.page) v = noteBrowser(v, found.page);
+  for (const [path, notes] of found.local) {
     const prior = v.files.get(path);
     if (prior && notes === prior) continue;
     for (const n of notes) v = noteFile(v, path, n);
   }
   /* Aliases: alias name='body'. Functions: name() { body; } and function name { body; }. */
-  for (const seg of parse(line).segments) {
+  const { segments } = parse(line);
+  for (const seg of segments) {
     if (seg.argv[0] === "alias") for (const a of seg.argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0) v = noteAlias(v, a.slice(0, eq), a.slice(eq + 1)); }
   }
   /* The head of each definition by pattern, its body by indexOf to the next "}": no lazy scan to a "}" that never comes,
@@ -2840,7 +2854,7 @@ function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0):
     FN_HEAD.lastIndex = close + 1;
   }
   /* sh -c '...': learn from the inside too. */
-  for (const seg of parse(line).segments) {
+  for (const seg of segments) {
     const ci = seg.argv.findIndex((a, i) => i > 0 && /^-[a-z]*c[a-z]*$/i.test(a));
     if (SHELLS.has(seg.argv[0] ?? "") && ci > 0 && seg.argv[ci + 1]) v = learnCommand(v, seg.argv[ci + 1]!, cwd, depth + 1);
   }
