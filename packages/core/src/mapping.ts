@@ -252,12 +252,6 @@ function readOnlyTool(argv: readonly string[]): boolean {
    and once per call for routineCommands). Neither side is split again per prefix tried. */
 const startsWithWords = (a: readonly string[], b: readonly string[]) => b.length > 0 && b.every((w, i) => a[i] === w);
 
-/* Splits a shell line into commands, the way a shell would (quotes respected). Kept for callers of 0.1.0. */
-export function splitCommand(line: string): { segments: string[]; piped: boolean; substitution: boolean } {
-  const p = parse(line);
-  return { segments: p.segments.map((s) => s.argv.join(" ")).filter(Boolean), piped: p.segments.some((s) => s.stage > 0), substitution: p.substitutions.length > 0 || p.processSubs.length > 0 };
-}
-
 const isAbs = (p: string) => p.startsWith("/") || p.startsWith("~") || /^[A-Za-z]:[\\/]/.test(p);
 
 /* True when a path is outside the session's working directory. Relative paths that climb out with .. count as outside. */
