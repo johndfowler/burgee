@@ -174,7 +174,7 @@ export function applyScopes(
   tier: 1 | 2 | 3,
   facts: ToolCallFacts,
   signals: readonly Signal[],
-  opts: { preset: Preset; scopes: Scopes; cwd?: string; realpath?: Realpath },
+  opts: { preset: Preset; scopes: Scopes; cwd?: string; realpath?: Realpath; targets?: () => Targets | undefined },
 ): { tier: 1 | 2 | 3; scoped: boolean } {
   const same = { tier, scoped: false };
   if (tier !== 2 || opts.preset === "strict") return same;
@@ -182,7 +182,7 @@ export function applyScopes(
   if (!s.paths.length && !s.branches.length && !s.hosts.length) return same;
   const allowed = opts.preset === "relaxed" ? SCOPABLE_RELAXED : SCOPABLE_STANDARD;
   if (!signals.length || !signals.every((x) => allowed.has(x))) return same;
-  const t = targetsOf(facts);
+  const t = opts.targets ? opts.targets() : targetsOf(facts);
   if (!t || (!t.paths.length && !t.branches.length && !t.hosts.length)) return same;
   const ok = t.paths.every((p) => pathInScope(p, s.paths, opts.cwd, opts.realpath))
     && t.branches.every((b) => branchInScope(b, s.branches))

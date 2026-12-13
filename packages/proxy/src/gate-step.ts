@@ -5,7 +5,7 @@
    never moves. Deterministic: no model, no network; the clock is passed in. */
 import type { DrillDial, Plan, Signal, ToolCallFacts } from "./core/index.js";
 import { planStep } from "./plan.js";
-import { applyScopes, type Preset, type Realpath, type Scopes } from "./scopes.js";
+import { applyScopes, targetsOf, type Preset, type Realpath, type Scopes, type Targets } from "./scopes.js";
 
 export type GateStepOptions = {
   preset: Preset; scopes: Scopes; cwd?: string; realpath?: Realpath; plan?: Plan; now: number; tainted: boolean;
@@ -15,8 +15,11 @@ export type GateStepOptions = {
 };
 
 export function gateStep(tier: 1 | 2 | 3, facts: ToolCallFacts, signals: readonly Signal[], o: GateStepOptions) {
-  const scopedStep = o.tainted && !o.scopesWhileTainted ? { tier, scoped: false } : applyScopes(tier, facts, signals, { preset: o.preset, scopes: o.scopes, cwd: o.cwd, realpath: o.realpath });
-  const planned = planStep(scopedStep.tier, facts, signals, { plan: o.plan, preset: o.preset, now: o.now, cwd: o.cwd, realpath: o.realpath, tainted: o.tainted });
+  /* The step's targets, read at most once and only when scopes or the plan ask (a command line is parsed once, not twice). */
+  let read: { t: Targets | undefined } | undefined;
+  const targets = () => (read ??= { t: targetsOf(facts) }).t;
+  const scopedStep = o.tainted && !o.scopesWhileTainted ? { tier, scoped: false } : applyScopes(tier, facts, signals, { preset: o.preset, scopes: o.scopes, cwd: o.cwd, realpath: o.realpath, targets });
+  const planned = planStep(scopedStep.tier, facts, signals, { plan: o.plan, preset: o.preset, now: o.now, cwd: o.cwd, realpath: o.realpath, tainted: o.tainted, targets });
   return { tier: planned.tier, scoped: scopedStep.scoped && !planned.raised, planned };
 }
 

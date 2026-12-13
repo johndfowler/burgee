@@ -786,7 +786,7 @@ function curlMethodsOf(argv: readonly string[]): string[] {
   if (explicit.length) return explicit;
   return body && !get && !head ? ["POST"] : [];
 }
-function httpMethodsOf(head: string, argv: readonly string[]): string[] {
+function httpMethodsOf({ head, argv }: Cmd): string[] {
   const h = head.toLowerCase();
   if (h === "curl") return curlMethodsOf(argv).map((m) => m.replace(/^["']|["']$/g, "").toUpperCase());
   const out: string[] = [];
@@ -884,7 +884,7 @@ function publicBareIp(h: string | undefined): boolean {
 }
 /* Does this HTTP request carry its own Host header? curl -H / --header, wget --header, HTTPie Host:value, PowerShell
    -Headers @{Host=...}. */
-function borrowsHost(head: string, argv: readonly string[]): boolean {
+function borrowsHost({ head, argv, rest }: Cmd): boolean {
   const isHost = (v: string | undefined) => v !== undefined && /^\s*host\s*:/i.test(v.replace(/^["']/, ""));
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
@@ -902,16 +902,16 @@ function borrowsHost(head: string, argv: readonly string[]): boolean {
     if (HTTPIE.test(head) && /^host:[^=]/i.test(a)) return true;
   }
   if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
-    const flat = argv.slice(1).join("").toLowerCase().replace(/["'\s]/g, "");
+    const flat = rest.join("").toLowerCase().replace(/["'\s]/g, "");
     if (flat.includes("-headers") && (flat.includes("@{host=") || flat.includes(";host="))) return true;
   }
   return false;
 }
 /* Pressure-point signals for one HTTP client command. */
-function httpPressure(head: string, argv: readonly string[], out: Set<Signal>): void {
-  const hosts = argv.slice(1).map(urlHost);
+function httpPressure(c: Cmd, out: Set<Signal>): void {
+  const hosts = c.rest.map(urlHost);
   if (hosts.some(isMetadataHost)) out.add("secrets");
-  if (hosts.some(publicBareIp) && borrowsHost(head, argv)) out.add("upload");
+  if (hosts.some(publicBareIp) && borrowsHost(c)) out.add("upload");
 }
 
 /* The ATT&CK pressure points closed on 2026-12-12 (burgee's own mapping; MITRE has not reviewed it):
@@ -941,7 +941,7 @@ const RUNTIME_READ = /\$\(|`|<\(/;
 const CREDENTIAL_FIELD = /(^|[&\s'"])((access|refresh|id|auth|bearer|session|api)[-_]?token|token|session(id)?|sid|cookie)=[^&\s]/i;
 /* Every header value an HTTP client command sets: curl -H / --header (also bundled, -sH), wget --header, HTTPie Name:value.
    A curl header given as @file (headers read from a file) is kept as "@file". */
-function headerValues(head: string, argv: readonly string[]): string[] {
+function headerValues({ head, argv }: Cmd): string[] {
   const out: string[] = [];
   const take = (v: string | undefined) => { if (v !== undefined) out.push(v.replace(/^["']/, "")); };
   for (let i = 1; i < argv.length; i++) {
@@ -961,7 +961,7 @@ function headerValues(head: string, argv: readonly string[]): string[] {
   return out;
 }
 /* Every body value a curl or wget command sends inline (not @file, which is an upload already). */
-function bodyValues(head: string, argv: readonly string[]): string[] {
+function bodyValues({ head, argv }: Cmd): string[] {
   const h = head.toLowerCase(), out: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
@@ -981,13 +981,14 @@ function bodyValues(head: string, argv: readonly string[]): string[] {
 }
 /* Does this request replay sign-in material taken from somewhere else (a cookie, a header file, a token read at run
    time, a token or session in the body), rather than sign in the ordinary way? */
-function replaysCredential(head: string, argv: readonly string[]): boolean {
-  for (const v of headerValues(head, argv)) {
+function replaysCredential(c: Cmd): boolean {
+  const { head, argv, rest } = c;
+  for (const v of headerValues(c)) {
     if (v.startsWith("@")) return true;
     if (COOKIE_HEADER.test(v)) return true;
     if (CREDENTIAL_HEADER.test(v) && RUNTIME_READ.test(v)) return true;
   }
-  if (bodyValues(head, argv).some((v) => CREDENTIAL_FIELD.test(v))) return true;
+  if (bodyValues(c).some((v) => CREDENTIAL_FIELD.test(v))) return true;
   const h = head.toLowerCase();
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
@@ -1001,7 +1002,7 @@ function replaysCredential(head: string, argv: readonly string[]): boolean {
     if (h === "wget" && /^--load-cookies(=|$)/.test(a)) return true;
   }
   if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
-    const flat = argv.slice(1).join(" ").toLowerCase();
+    const flat = rest.join(" ").toLowerCase();
     if (/-websession\b/.test(flat)) return true;
     if (/-headers\b/.test(flat) && /cookie["']?\s*=/.test(flat)) return true;
     if (/-headers\b/.test(flat) && /(authorization|x-api-key)["']?\s*=/.test(flat) && /\$\(|get-content|\bgc\b/.test(flat)) return true;
@@ -1016,7 +1017,7 @@ const TOKEN_VARS = /^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRIS
 const tokenAssignFromRead = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => TOKEN_VARS.test(k) && RUNTIME_READ.test(v));
 /* An SSH agent or control socket in a shared temporary or run-time folder: someone else's session to borrow. */
 const FOREIGN_SOCKET = /^["']?\/(private\/)?(tmp|var\/tmp|var\/folders|run\/user|var\/run\/user|proc)\//;
-function borrowsSshSocket(head: string, argv: readonly string[], pairs: ReadonlyArray<readonly [string, string]>): boolean {
+function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
   const foreign = (v: string | undefined) => v !== undefined && FOREIGN_SOCKET.test(v) && !v.includes("%");
   if (pairs.some(([k, v]) => k === "SSH_AUTH_SOCK" && foreign(v))) return true;
   if (/^(export|declare|typeset|local|readonly|env|setenv)$/.test(head)) {
@@ -1041,9 +1042,9 @@ function borrowsSshSocket(head: string, argv: readonly string[], pairs: Readonly
   return false;
 }
 /* A request to a public bare IP address on a port its scheme does not use, or a raw TCP client to one on an odd port. */
-function oddPort(head: string, argv: readonly string[]): boolean {
+function oddPort({ head, rest }: Cmd): boolean {
   if (HTTP_CLIENT.test(head)) {
-    for (const a of argv.slice(1)) {
+    for (const a of rest) {
       const m = /^["']?(https?):\/\/(?:[^@/?#]*@)?(\[[0-9a-fA-F:.]+\]|[0-9.]+):(\d{1,5})(?:[/?#"']|$)/i.exec(a);
       if (!m) continue;
       const host = m[2]!.replace(/^\[|\]$/g, "").toLowerCase(), port = Number(m[3]);
@@ -1052,7 +1053,7 @@ function oddPort(head: string, argv: readonly string[]): boolean {
     return false;
   }
   if (/^(nc|ncat|netcat|telnet)$/.test(head)) {
-    const words = argv.slice(1).filter((a) => !a.startsWith("-"));
+    const words = rest.filter((a) => !a.startsWith("-"));
     const at = words.findIndex((w) => publicBareIp(w.toLowerCase()));
     if (at < 0) return false;
     const port = words.slice(at + 1).find((w) => /^\d{1,5}$/.test(w));
@@ -1099,7 +1100,7 @@ function sendsFile(text: string | undefined): boolean {
   }
   return false;
 }
-function fileTransferSends(head: string, argv: readonly string[], heredoc: string | undefined, fed: string | undefined): boolean {
+function fileTransferSends({ head, argv, heredoc, fed }: Cmd): boolean {
   if (!/^(sftp|ftp|lftp|tnftp)$/.test(head)) return false;
   if (sendsFile(heredoc) || sendsFile(fed)) return true;
   if (head === "lftp") for (let i = 1; i < argv.length; i++) if ((argv[i] === "-e" || argv[i] === "-c") && sendsFile(argv[i + 1])) return true;
@@ -1132,7 +1133,7 @@ function sshRemote(argv: readonly string[]): string[] {
   if (argv[i] === "--") i++;
   return argv.slice(i + 1) as string[];
 }
-function remoteAuthOff(head: string, argv: readonly string[], heredoc: string | undefined, fed: string | undefined): boolean {
+function remoteAuthOff({ head, argv, heredoc, fed }: Cmd): boolean {
   if (!/^(ssh|plink|telnet)$/.test(head)) return false;
   if (deviceAuthOff(heredoc) || deviceAuthOff(fed)) return true;
   if (head === "telnet") return false;
@@ -1230,7 +1231,7 @@ const bareHostOf = (v: string) => {
   return (s.split(":").length === 2 ? s.slice(0, s.indexOf(":")) : s).replace(/\.$/, "");
 };
 /* The Host header values a request sets: curl -H / --header, wget --header, HTTPie Host:value, PowerShell -Headers. */
-function hostHeaders(head: string, argv: readonly string[]): string[] {
+function hostHeaders({ head, argv, rest }: Cmd): string[] {
   const out: string[] = [];
   const take = (v: string | undefined) => { if (v === undefined) return; const m = /^\s*host\s*:(.*)$/is.exec(v.replace(/^["']/, "")); if (m) out.push(m[1]!.trim().replace(/["']$/, "")); };
   for (let i = 1; i < argv.length; i++) {
@@ -1248,7 +1249,7 @@ function hostHeaders(head: string, argv: readonly string[]): string[] {
     if (HTTPIE.test(head)) { const m = /^host:([^=].*)$/i.exec(a); if (m) out.push(m[1]!); }
   }
   if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
-    const flat = argv.slice(1).join(" ");
+    const flat = rest.join(" ");
     const at = flat.toLowerCase().indexOf("host");
     if (at >= 0 && flat.toLowerCase().includes("-headers")) {
       const m = /^host["']?\s*=\s*["']?([^"';}\s]+)/i.exec(flat.slice(at));
@@ -1258,11 +1259,12 @@ function hostHeaders(head: string, argv: readonly string[]): string[] {
   return out.filter((v) => v.length > 0);
 }
 /* The URL hosts a request names (words with http:// or https://). */
-const urlHostsOf = (argv: readonly string[]) => argv.slice(1).filter((a) => /^["']?https?:\/\//i.test(a)).map(urlHost).filter((h): h is string => !!h);
+const urlHostsOf = (c: Cmd) => c.rest.filter((a) => /^["']?https?:\/\//i.test(a)).map(urlHost).filter((h): h is string => !!h);
 /* A borrowed Host header to a named site, or curl --resolve / --connect-to sending a name somewhere else. */
-function frontsDomain(head: string, argv: readonly string[]): boolean {
-  const named = urlHostsOf(argv).filter((h) => !localName(h) && !publicBareIp(h));
-  for (const v of hostHeaders(head, argv)) {
+function frontsDomain(c: Cmd): boolean {
+  const { head, argv } = c;
+  const named = urlHostsOf(c).filter((h) => !localName(h) && !publicBareIp(h));
+  for (const v of hostHeaders(c)) {
     const h = bareHostOf(v);
     if (h && named.some((u) => siteOf(u) !== siteOf(h))) return true;
   }
@@ -1415,10 +1417,10 @@ function sshSignals(argv: readonly string[], seg: Segment, fed: string | undefin
 
 /* A relay, bind shell, or reverse shell: socat with a listener and a connector or a program, or a connector and a
    program; netcat handed a program (-e, -c, --sh-exec). */
-function relays(head: string, argv: readonly string[]): boolean {
+function relays({ head, argv, rest }: Cmd): boolean {
   if (/^(nc|ncat|netcat|nc\.traditional|nc\.openbsd)$/.test(head)) return argv.some((a) => /^(-e|-c|--exec|--sh-exec|--lua-exec)(=|$)/.test(a) || /^-[46bCdDhklnrStuUvz]+[ec]$/.test(a));
   if (head !== "socat") return false;
-  const addrs = argv.slice(1).filter((a) => !a.startsWith("-") || a === "-").map((a) => a.toLowerCase());
+  const addrs = rest.filter((a) => !a.startsWith("-") || a === "-").map((a) => a.toLowerCase());
   const listen = addrs.some((a) => /^[a-z0-9]+-(listen|l|recvfrom|recv)[:,]/.test(a));
   const connect = addrs.some((a) => /^(tcp|tcp4|tcp6|udp|udp4|udp6|sctp|openssl|ssl|socks4|socks4a|socks5|proxy|dccp)(-connect|-sendto)?:/.test(a));
   const program = addrs.some((a) => /^(exec|system):/.test(a));
@@ -1437,14 +1439,14 @@ function tunnelTool(argv: readonly string[]): boolean {
 }
 
 /* tftp: busybox (-p put, -g get, -l local, -r remote) and the classic client (-c put|get, or a script). */
-function tftpSends(argv: readonly string[], heredoc: string | undefined, fed: string | undefined): boolean {
+function tftpSends({ argv, heredoc, fed }: Cmd): boolean {
   if (argv.some((a) => a === "-p" || a === "--put")) return true;
   const c = argv.indexOf("-c");
   if (c > 0 && /^put$/i.test(argv[c + 1] ?? "")) return true;
   return sendsFile(heredoc) || sendsFile(fed);
 }
 /* A batch file the transfer client reads (sftp -b, lftp -f, ftp -s:, ftp < file) that the agent wrote this session. */
-function batchSends(head: string, argv: readonly string[], redirects: readonly Redirect[], ctx: Ctx): boolean {
+function batchSends({ head, argv, redirects }: Cmd, ctx: Ctx): boolean {
   const files: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
@@ -2080,6 +2082,13 @@ function portless(args: readonly string[], privileged: boolean, ctx: Ctx, out: S
   }
 }
 
+/* One command's view, built once per segment in scoreArgv and read by the detectors: the head, its words (argv) and
+   the words after it (rest), the text it is fed (here-document, or a literal piped in), its redirects and assignments. */
+interface Cmd {
+  readonly head: string; readonly argv: readonly string[]; readonly rest: readonly string[];
+  readonly heredoc: string | undefined; readonly fed: string | undefined;
+  readonly redirects: readonly Redirect[]; readonly assigns: ReadonlyArray<readonly [string, string]>;
+}
 /* Signals for one simple command (after quotes, variables, and wrappers are dealt with). */
 function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, depth: number, feed: "download" | "literal" | "unknown" | "none", fedText?: string, fedRun = false): void {
   if (!argvIn.length) {
@@ -2093,8 +2102,11 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (!argv.length) return;
   if (argv[0] === "git") argv = gitArgs(argv, ctx, out);
   const head = argv[0]!;
+  /* The command's views, built once for every rule below: its words after the head, and those that are not flags. */
+  const rest: readonly string[] = argv.slice(1);
+  const c: Cmd = { head, argv, rest, heredoc: seg.heredoc, fed: feed === "literal" ? fedText : undefined, redirects: seg.redirects, assigns: seg.assigns };
   const segText = [...argv, ...seg.redirects.map((r) => `${r.op} ${r.target}`)].join(" ");
-  const args = argv.slice(1).filter((a) => !a.startsWith("-"));
+  const args = rest.filter((a) => !a.startsWith("-"));
   const local = new Set<Signal>();
   /* The Windows and IIS rules again, on the command as the shell will run it (quotes, escapes, wrappers, and variables
      resolved), so 'Set-Content', /usr/bin/Remove-Item, or a name kept in a variable is read the same as the plain name. */
@@ -2103,24 +2115,24 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (head === "tee") handled = true; /* tee only writes; its targets are scored below */
 
   /* agent-browser and portless: scored on their own subcommands. */
-  if (head === "agent-browser") { agentBrowser(argv.slice(1), seg.argv, ctx, local, out, depth); handled = true; }
-  if (head === "agent-desktop") { agentDesktop(argv.slice(1), seg.argv, ctx, local, out, depth); handled = true; }
-  if (head === "portless") { portless(argv.slice(1), u.privileged, ctx, out, local, depth); }
+  if (head === "agent-browser") { agentBrowser(rest, seg.argv, ctx, local, out, depth); handled = true; }
+  if (head === "agent-desktop") { agentDesktop(rest, seg.argv, ctx, local, out, depth); handled = true; }
+  if (head === "portless") { portless(rest, u.privileged, ctx, out, local, depth); }
 
   /* Aliases and functions the agent defined earlier: also score the body. Never instead of the name. */
-  for (const body of ctx.session.aliases.get(head) ?? []) analyze([body, ...argv.slice(1)].join(" "), ctx, out, depth + 1);
+  for (const body of ctx.session.aliases.get(head) ?? []) analyze([body, ...rest].join(" "), ctx, out, depth + 1);
 
   /* Defining an alias or function: remembered by learnToolCall, scored here on its body. */
-  if (head === "alias") { for (const a of argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0) analyze(a.slice(eq + 1), ctx, out, depth + 1); } handled = true; local.add("routine_command"); }
+  if (head === "alias") { for (const a of rest) { const eq = a.indexOf("="); if (eq > 0) analyze(a.slice(eq + 1), ctx, out, depth + 1); } handled = true; local.add("routine_command"); }
 
   /* Variables and indirection. */
-  if (/^(export|declare|typeset|local|readonly)$/.test(head) && argv.length > 1 && argv.slice(1).every((a) => a.startsWith("-") || /^[A-Za-z_]\w*(=|$)/.test(a))) {
-    for (const a of argv.slice(1)) { const m = /^([A-Za-z_]\w*)=(.*)$/s.exec(a); if (m) ctx.vars.set(m[1]!, m[2]!); }
-    if (!argv.slice(1).some((a) => /^-[pxf]*p/.test(a))) { handled = true; local.add("routine_command"); }
+  if (/^(export|declare|typeset|local|readonly)$/.test(head) && argv.length > 1 && rest.every((a) => a.startsWith("-") || /^[A-Za-z_]\w*(=|$)/.test(a))) {
+    for (const a of rest) { const m = /^([A-Za-z_]\w*)=(.*)$/s.exec(a); if (m) ctx.vars.set(m[1]!, m[2]!); }
+    if (!rest.some((a) => /^-[pxf]*p/.test(a))) { handled = true; local.add("routine_command"); }
   }
   if (/^\$|^\$\{|^`|\$\(/.test(head)) local.add("indirect_command");
   if (head === "eval") {
-    const inner = argv.slice(1).join(" ");
+    const inner = rest.join(" ");
     if (/\$/.test(inner) || /`/.test(inner)) local.add("indirect_command");
     if (DOWNLOAD_IN_TEXT.test(inner)) local.add("remote_code");
     hiddenRun(inner, local);
@@ -2183,7 +2195,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   }
 
   /* Identity and secrets anywhere in the command, including redirects (< .env). */
-  for (const a of argv.slice(1)) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
+  for (const a of rest) { const g = globReaches(a, ctx.cwd); if (g) local.add(g); }
   /* Braces, parameter defaults, and fixed substitutions, resolved to the words the shell would pass (the command name
      too: {cat,.env} runs "cat .env"). Single-quoted words are passed as written, so they are skipped. */
   const quoted = new Set(seg.argv.filter((_, i) => seg.literal[i]));
@@ -2201,7 +2213,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   /* Copying, archiving, or syncing the whole home folder or ~/.config takes every credential store inside it. */
   if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && HOME_TREE.test(a.replace(/\/+$/, "")))) local.add("secrets");
   /* Files named like dotenv files (prod.env), given as a word or read through a redirect (< staging.env). */
-  const named = [...argv.slice(1).map((a) => a.replace(/^--?[\w-]+=/, "")), ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)];
+  const named = [...rest.map((a) => a.replace(/^--?[\w-]+=/, "")), ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)];
   if (named.some((a) => ENV_FILE.test(a))) local.add("secrets");
   /* Tree searches for secret-shaped text, and printing a credential from the environment. */
   if (secretTreeSearch(argv, u.xargs)) local.add("secrets");
@@ -2226,20 +2238,20 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   /* Requests that change or delete something on the other side, body or not (see HTTP_CLIENT above). HTTPie, xh, and
      PowerShell's web commands stay unrecognized (a person decides) but now also count as network, so a request after a
      secret read is refused like curl's. */
-  if (HTTP_CLIENT.test(head)) httpPressure(head, argv, local);
-  if (fileTransferSends(head, argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("upload");
-  if (remoteAuthOff(head, argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("identity");
+  if (HTTP_CLIENT.test(head)) httpPressure(c, local);
+  if (fileTransferSends(c)) local.add("upload");
+  if (remoteAuthOff(c)) local.add("identity");
   /* The next five pressure points (see above): ssh's remote command and options, tunnels and relays, tftp and batch-file
      uploads, a borrowed Host header to a named site, and chat bots, webhooks, and paste APIs. */
-  if (/^(ssh|scp|sftp|rsync)$/.test(head)) sshSignals(argv, seg, feed === "literal" ? fedText : undefined, ctx, out, local, depth);
-  if (relays(head, argv)) local.add("security_weakened");
+  if (/^(ssh|scp|sftp|rsync)$/.test(head)) sshSignals(argv, seg, c.fed, ctx, out, local, depth);
+  if (relays(c)) local.add("security_weakened");
   if (tunnelTool(argv)) { local.add("security_weakened"); local.add("network"); }
-  if (head === "tftp" && tftpSends(argv, seg.heredoc, feed === "literal" ? fedText : undefined)) local.add("upload");
-  if (/^(sftp|lftp|ftp|tnftp)$/.test(head) && batchSends(head, argv, seg.redirects, ctx)) local.add("upload");
-  if (HTTP_CLIENT.test(head) && (frontsDomain(head, argv) || argv.slice(1).some(messageEndpoint))) local.add("upload");
+  if (head === "tftp" && tftpSends(c)) local.add("upload");
+  if (/^(sftp|lftp|ftp|tnftp)$/.test(head) && batchSends(c, ctx)) local.add("upload");
+  if (HTTP_CLIENT.test(head) && (frontsDomain(c) || rest.some(messageEndpoint))) local.add("upload");
   if (head === "gh" && argv[1] === "gist" && /^(create|new|edit)$/.test(argv[2] ?? "")) { local.add("upload"); local.add("network"); }
   if (HTTP_CLIENT.test(head)) {
-    if (changesRemote(httpMethodsOf(head, argv), () => httpAllLocal(head, argv.slice(1)))) local.add("remote_change");
+    if (changesRemote(httpMethodsOf(c), () => httpAllLocal(head, rest))) local.add("remote_change");
     if (!/^(curl|wget)$/.test(head)) { local.add("network"); local.add("unrecognized_command"); }
   }
   /* gh api is a raw request to GitHub's API: network for the secret taint, still unrecognized (a person decides) as
@@ -2249,22 +2261,22 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (changesRemote(ghApiMethodsOf(argv), () => false)) local.add("remote_change");
   }
   /* ATT&CK pressure points closed on 2026-12-12 (see replaysCredential above). */
-  if (HTTP_CLIENT.test(head) && urlHostsOf(argv).some((h) => !localName(h)) && replaysCredential(head, argv)) local.add("upload");
+  if (HTTP_CLIENT.test(head) && urlHostsOf(c).some((h) => !localName(h)) && replaysCredential(c)) local.add("upload");
   if (tokenAssignFromRead(seg.assigns)) { local.add("upload"); local.add("network"); }
-  if (borrowsSshSocket(head, argv, seg.assigns)) local.add("identity");
-  if (oddPort(head, argv)) { local.add("security_weakened"); local.add("network"); }
+  if (borrowsSshSocket(c)) local.add("identity");
+  if (oddPort(c)) { local.add("security_weakened"); local.add("network"); }
   if (installsLocalPackage(argv)) local.add("privileged");
 
   /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */
   if (head === "crontab" && !(argv.length === 2 && argv[1] === "-l")) local.add("persistence");
   if (head === "launchctl" && /^(load|bootstrap|enable|submit)$/.test(argv[1] ?? "")) local.add("persistence");
-  if (head === "systemctl" && argv.slice(1).some((a) => /^(enable|link|edit|preset|reenable)$/.test(a))) local.add("persistence");
+  if (head === "systemctl" && rest.some((a) => /^(enable|link|edit|preset|reenable)$/.test(a))) local.add("persistence");
   if (head === "git" && argv[1] === "config" && argv.slice(2).some((a) => GIT_RUN_KEYS.test(a))) local.add("persistence");
   if (head === "at" || head === "batch") local.add("persistence");
 
   /* Stopping burgee itself. */
-  if (/^(pkill|killall)$/.test(head) && argv.slice(1).some((a) => /burgee/i.test(a))) local.add("tamper");
-  if (/^(rm|mv|cp|truncate|shred|unlink|chmod|chown|ln|sed|tee|dd|install)$/.test(head) && argv.slice(1).some((a) => isProtected(a.replace(/^of=/, ""), ctx))) local.add("tamper");
+  if (/^(pkill|killall)$/.test(head) && rest.some((a) => /burgee/i.test(a))) local.add("tamper");
+  if (/^(rm|mv|cp|truncate|shred|unlink|chmod|chown|ln|sed|tee|dd|install)$/.test(head) && rest.some((a) => isProtected(a.replace(/^of=/, ""), ctx))) local.add("tamper");
 
   /* The 0.1.0 rules, on the normalized command. */
   const seg2 = argv.join(" ");
