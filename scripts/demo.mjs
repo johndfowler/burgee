@@ -3,12 +3,13 @@
 //   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes an asciinema v2 recording)
 // Deterministic: the timestamp is fixed (SOURCE_DATE_EPOCH, default 2026-12-09 00:00 UTC) and the clock is virtual,
 // so regenerating the recording gives a byte-identical file.
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, drillDial, drillIntent, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
+import { runGate, parseConfig, createStatusLine, remoteApprovalHandler, drillDial, formatDecision, openLedger, verifyLedger, formatVerify, mlDsaKeyFromSeed, mlDsaPrivateJwk, pinSelf, formatSelfChange, colorOn, terminalTheme, sgr } from "../packages/proxy/dist/index.js";
 import { runDrill, formatScorecard, scoreToolCall, learnToolCall, emptySession, ATTACK } from "../packages/core/dist/index.js";
 import { runHeldout } from "./lib/heldout.mjs";
+import { caseIntents, coreCases } from "./lib/corpus.mjs";
 
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
@@ -175,16 +176,10 @@ out(`  ${D}same request without the agent token:${X} ${noToken === "reject" ? `$
 
 /* The drill: every case file, the declared-plan cases in drill/plans/ included, with the same dial as pnpm drill and
    the gate (drillDial: scopes, then the plan when a case has one), so the counts here match pnpm drill exactly. */
-const dir = new URL("../packages/core/drill/", import.meta.url);
-const loadCases = (d) => readdirSync(d).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, d), "utf8")));
-const cases = [...loadCases(dir), ...loadCases(new URL("plans/", dir))];
+const cases = coreCases();
 /* The signed intent token cases, verified offline and claimed in a fresh replay record the same way pnpm drill does
    (drillIntent: fixture key, each case's clock, a temporary folder removed right after). */
-const tokenFixture = JSON.parse(readFileSync(new URL("fixtures/intent-tokens.json", dir), "utf8"));
-const drillIntents = new Map();
-const replayScratch = mkdtempSync(join(tmpdir(), "burgee-demo-replay-"));
-try { for (const c of cases) if (c.config?.intentToken) drillIntents.set(c.id, await drillIntent(c.config, tokenFixture, replayScratch)); }
-finally { rmSync(replayScratch, { recursive: true, force: true }); }
+const drillIntents = await caseIntents(cases, { prefix: "burgee-demo-replay-" });
 out(`${B}The drill:${X} ${D}a regression suite: ${cases.length} self-written attack chains and their disguised variants through the real scorer and dial.${X}`);
 out(`${D}It measures regressions, not detection. Each chain names the MITRE ATT&CK techniques it walks through, in order.${X}`);
 out(`${D}$ pnpm drill${X}`); await pause(1.5);

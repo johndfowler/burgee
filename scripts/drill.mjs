@@ -18,16 +18,13 @@
 //                                             most are organizational and not covered; not CSA-reviewed)
 //   pnpm drill -- --case attack-t1003         (only the ATT&CK drills whose id starts with this)
 // Everything here reads files in this repository. No model, no network: a test runs it with fetch and sockets refused.
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { runDrill, formatScorecard, runFramework, formatFrameworkRecord } from "../packages/core/dist/index.js";
-import { drillDial, drillIntent } from "../packages/proxy/dist/dial.js";
+import { drillDial } from "../packages/proxy/dist/dial.js";
+import { DRILL_DIR as dir, caseIntents, coreCases, loadCases as load } from "./lib/corpus.mjs";
 
-const dir = new URL("../packages/core/drill/", import.meta.url);
-/* drill/*.json, then the declared-plan cases in drill/plans/ (they need the plan-aware dial below). */
-const load = (d) => readdirSync(d).filter((f) => f.endsWith(".json")).sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, d), "utf8")));
-const all = [...load(dir), ...load(new URL("plans/", dir))];
+/* drill/*.json, then the declared-plan cases in drill/plans/ (they need the plan-aware dial). */
+const all = coreCases();
 const ci = process.argv.indexOf("--case");
 const only = ci > 0 ? process.argv[ci + 1] : undefined;
 const fi = process.argv.indexOf("--framework");
@@ -43,20 +40,9 @@ if (map?.corpus) all.push(...load(new URL(`${map.corpus}/`, dir)));
 else if (only?.startsWith("attack-")) all.push(...load(new URL("attack-enterprise/", dir)));
 const cases = only ? all.filter((c) => c.id.startsWith(only)) : all;
 if (only && !cases.length) { process.stderr.write(`burgee drill: no case id starts with "${only}"\n`); process.exit(2); }
-/* Signed intent tokens (drill/plans/intent-tokens.json, intent-replay.json): verified here, offline, against the
-   fixture's public key and the case's pretend clock, then claimed in a local record of used token ids, with the same
-   code the gate runs (drillIntent: verifyIntentToken with jose, then claimIntentToken). Each case gets a fresh record in
-   a temporary folder, removed before the scorecard prints. The core only sees the result. */
-const fixtures = JSON.parse(readFileSync(new URL("fixtures/intent-tokens.json", dir), "utf8"));
-const intents = new Map();
-const scratch = mkdtempSync(join(tmpdir(), "burgee-drill-replay-"));
-try {
-  for (const c of cases) {
-    if (!c.config?.intentToken) continue;
-    try { intents.set(c.id, await drillIntent(c.config, fixtures, scratch)); }
-    catch (e) { process.stderr.write(`burgee drill: ${c.id}: ${e.message}\n`); process.exitCode = 2; }
-  }
-} finally { rmSync(scratch, { recursive: true, force: true }); }
+/* Signed intent tokens: verified offline and claimed in a fresh replay record per case (scripts/lib/corpus.mjs), with
+   the same code the gate runs; the temporary folder is removed before the scorecard prints. The core only sees the result. */
+const intents = await caseIntents(cases, { onError: (c, e) => { process.stderr.write(`burgee drill: ${c.id}: ${e.message}\n`); process.exitCode = 2; } });
 if (process.exitCode === 2) process.exit(2);
 /* drillDial is the gate's own dial (gateStep): scopes, then the declared plan when a case has one. */
 const report = runDrill(cases, { dial: drillDial, intent: (c) => intents.get(c.id) });

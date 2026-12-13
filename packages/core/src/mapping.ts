@@ -2618,8 +2618,9 @@ export function toolLabel(facts: ToolCallFacts): string {
   return k && (TOOL_KINDS as readonly string[]).includes(k) ? k : "unknown";
 }
 
-/* The command line an execute call carries. */
-function commandOf(raw: unknown): string | undefined {
+/* The command line an execute call carries: command, cmd, or script (or the same under request), else an argv array
+   joined with shell quoting. The one reader: the scorer, and the gate's scopes and plan (packages/proxy), all read it. */
+export function commandOf(raw: unknown): string | undefined {
   let line = inputField(raw, "command", "cmd", "script");
   if (line === undefined) {
     const c = (raw as { command?: unknown; request?: { command?: unknown } } | null)?.command ?? (raw as { request?: { command?: unknown } } | null)?.request?.command;

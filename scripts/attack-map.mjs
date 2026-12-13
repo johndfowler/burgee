@@ -19,6 +19,7 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { runDrill } from "../packages/core/dist/index.js";
 import { drillDial } from "../packages/proxy/dist/dial.js";
+import { coreCases } from "./lib/corpus.mjs";
 
 const dir = new URL("../packages/core/drill/", import.meta.url);
 const outDir = new URL("attack-enterprise/", dir);
@@ -27,8 +28,7 @@ const check = process.argv.includes("--check");
 const read = (u) => JSON.parse(readFileSync(u, "utf8"));
 const attack = read(new URL("attack/enterprise-attack.json", dir));
 const forms = read(new URL("attack/forms.json", dir)).techniques;
-const load = (d) => readdirSync(d).filter((f) => f.endsWith(".json")).sort().flatMap((f) => read(new URL(f, d)));
-const core = [...load(dir), ...load(new URL("plans/", dir))];
+const core = coreCases();
 
 const T = new Map(attack.techniques.map((t) => [t.id, t]));
 const subsOf = new Map();
