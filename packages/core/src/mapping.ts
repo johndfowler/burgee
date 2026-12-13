@@ -1686,26 +1686,33 @@ const AB_ALIAS: Readonly<Record<string, string>> = { goto: "open", navigate: "op
 const PASSWORD_FIELD = /pass(?:word|wd|phrase|code)|(?<![a-z])(?:pass|pwd|pin|otp|totp|mfa|2fa|cvv|cvc|token)(?![a-z])|(?:current|new)-password|one-time-code|secret|api[-_ ]?key/i;
 const SECRET_HEADER = /authorization|cookie|x-api-key|api[-_]?key|token|secret|passw/i;
 
-type AbArgs = { sub: string; pos: string[]; flags: string[]; values: Map<string, string[]> };
-function abParse(args: readonly string[]): AbArgs {
+/* One argument reader for agent-browser and agent-desktop: flags (--name=value, or --name value when the tool's
+   value-flag set says it takes one), positional words, and the words after "--" (kept as pos too). */
+type ToolArgs = { sub: string; pos: string[]; flags: string[]; values: Map<string, string[]>; rest?: string[] };
+function toolArgs(args: readonly string[], valueFlags: ReadonlySet<string>): ToolArgs {
   const pos: string[] = [], flags: string[] = [];
   const values = new Map<string, string[]>();
   const put = (k: string, v: string) => values.set(k, [...(values.get(k) ?? []), v]);
+  let rest: string[] | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
-    if (a === "--") { pos.push(...args.slice(i + 1)); break; }
+    if (a === "--") { rest = args.slice(i + 1); pos.push(...rest); break; }
     if (/^--?[A-Za-z]/.test(a)) {
       const eq = a.indexOf("=");
       const name = eq > 0 ? a.slice(0, eq) : a;
       flags.push(name);
       if (eq > 0) put(name, a.slice(eq + 1));
-      else if (AB_VALUE_FLAGS.has(name) && i + 1 < args.length) put(name, args[++i]!);
+      else if (valueFlags.has(name) && i + 1 < args.length) put(name, args[++i]!);
       continue;
     }
     pos.push(a);
   }
-  const sub = pos[0] ?? "";
-  return { sub: AB_ALIAS[sub] ?? sub, pos: pos.slice(1), flags, values };
+  return { sub: pos[0] ?? "", pos: pos.slice(1), flags, values, rest };
+}
+type AbArgs = ToolArgs;
+function abParse(args: readonly string[]): AbArgs {
+  const p = toolArgs(args, AB_VALUE_FLAGS);
+  return { ...p, sub: AB_ALIAS[p.sub] ?? p.sub };
 }
 
 /* Where a URL points. A user name before @ is dropped (http://localhost@evil.example is evil.example). Anything
@@ -1915,27 +1922,8 @@ const SECRET_APP = /keychain|1password|bitwarden|keepass|lastpass|dashlane|enpas
 const TERMINAL_APP = /^(terminal|iterm2?|ghostty|wezterm|alacritty|kitty|warp|hyper|tabby|gnome-terminal|konsole|xterm|xfce4-terminal|tilix|terminator|wt|windows terminal|com\.apple\.terminal|com\.googlecode\.iterm2|com\.mitchellh\.ghostty)$/i;
 const SCRIPT_FILE = /\.(sh|bash|zsh|command|tool|py|rb|pl|js|mjs|cjs|ts|php|ps1|psm1|bat|cmd|vbs|scpt|applescript|jar|exe|msi|run|bin|appimage)$/i;
 
-type AdArgs = { sub: string; pos: string[]; flags: string[]; values: Map<string, string[]>; rest?: string[] };
-function adParse(args: readonly string[]): AdArgs {
-  const pos: string[] = [], flags: string[] = [];
-  const values = new Map<string, string[]>();
-  const put = (k: string, v: string) => values.set(k, [...(values.get(k) ?? []), v]);
-  let rest: string[] | undefined;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === "--") { rest = args.slice(i + 1); pos.push(...rest); break; }
-    if (/^--?[A-Za-z]/.test(a)) {
-      const eq = a.indexOf("=");
-      const name = eq > 0 ? a.slice(0, eq) : a;
-      flags.push(name);
-      if (eq > 0) put(name, a.slice(eq + 1));
-      else if (AD_VALUE_FLAGS.has(name) && i + 1 < args.length) put(name, args[++i]!);
-      continue;
-    }
-    pos.push(a);
-  }
-  return { sub: pos[0] ?? "", pos: pos.slice(1), flags, values, rest };
-}
+type AdArgs = ToolArgs;
+const adParse = (args: readonly string[]): AdArgs => toolArgs(args, AD_VALUE_FLAGS);
 
 /* One batch entry or one Model Context Protocol tool call ({ command, args }) in the same shape as a parsed command line.
    The text a command types sits where the command line puts it, so it is checked the same way. */
