@@ -35,6 +35,10 @@ Open a [GitHub issue](https://github.com/johndfowler/burgee/issues/new). Issues 
 
 I aim to acknowledge every bug report and feature request, even when the answer is "not now".
 
+## Versioning and the public API
+
+From 1.0.0 burgee follows Semantic Versioning. Removing or renaming an export, a CLI flag, a `burgee.json` key, a ledger or event field, a span attribute, or an exit code is breaking and waits for 2.0. A rule that makes burgee stricter ships in a minor release; loosening a tier 3 step never ships. The exported names are frozen by a snapshot test: after an intended change, run `node scripts/api-surface.mjs --write` and say why in the pull request. Details: [docs/API.md](docs/API.md).
+
 ## Propose a change
 
 Changes come in as pull requests against `main`:

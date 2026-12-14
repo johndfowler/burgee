@@ -98,6 +98,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Purple team: ATT&CK, taint, and drill](#purple-team-attck-taint-and-drill)
 - [Limits and threat model](#limits-and-threat-model)
 - [Prior art](#prior-art)
+- [Versioning and the public API](#versioning-and-the-public-api)
 - [Development](#development)
 
 Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Post-quantum readiness](docs/post-quantum.md) · [Run it as a separate user](docs/separate-user.md) · [Check a download](docs/VERIFY.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
@@ -1322,6 +1323,10 @@ Kindred work, not dependencies:
 - **Signed requests instead of bearer tokens.** [AAuth](https://www.aauth.dev/) by Dick Hardt gives every HTTP client its own cryptographic identity, with signed requests in place of API keys, and an exploratory per-call authorization proposal (R3). burgee does not implement it.
 
 The blast-radius model itself is John D. Fowler's ([johndfowler.com/scorer](https://johndfowler.com/scorer/)).
+
+## Versioning and the public API
+
+From 1.0.0 burgee follows Semantic Versioning. Removing or renaming an export, a CLI flag, a `burgee.json` key, a ledger or event-sink field, a span attribute, or an exit code is breaking and waits for 2.0, with a deprecation warning for at least one minor release first. A rule that makes burgee stricter (a step that now asks or is refused) ships in a minor release under "Read before you upgrade"; loosening a tier 3 step never ships. Every 1.x release verifies every ledger version written before it. The exported names of both packages are frozen by a snapshot test ([`api/`](api), [`packages/proxy/test/api-freeze.test.ts`](packages/proxy/test/api-freeze.test.ts)). Details, including what is not public: [docs/API.md](docs/API.md).
 
 ## Development
 
