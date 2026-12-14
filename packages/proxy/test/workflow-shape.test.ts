@@ -324,3 +324,19 @@ describe("workflow shape: OSV scan", () => {
     }
   });
 });
+
+describe("workflow shape: npm registry signatures and provenance", () => {
+  const job = jobsOf(readFileSync(resolve(dir, "ci.yml"), "utf8")).find((j) => j.name === "signatures");
+
+  it("checks registry signatures (pnpm) and provenance attestations (npm 11 or newer) in a read-only job", () => {
+    expect(job, "ci.yml has a signatures job").toBeDefined();
+    expect(job!.text).toMatch(/^ {4}permissions:\n {6}contents: read\n/m);
+    expect(writeScopes(job!)).toEqual([]);
+    expect(job!.text).not.toMatch(/\$\{\{\s*secrets\.|continue-on-error|--ignore-registry-errors/);
+    expect(job!.text).toMatch(/node-version: 24\b/);
+    expect(job!.text).toMatch(/run: pnpm install --frozen-lockfile --ignore-scripts --config\.node-linker=hoisted$/m);
+    expect(job!.text).toMatch(/run: pnpm audit signatures$/m);
+    expect(job!.text).toMatch(/^ {10}npm audit signatures$/m);
+    expect(job!.text).toMatch(/-lt 11 \]/);
+  });
+});
