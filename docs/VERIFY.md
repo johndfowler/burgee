@@ -11,6 +11,7 @@ From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.g
 | `johndfowler-burgee-X.Y.Z.tgz` | The gate (`@johndfowler/burgee`), packed with `pnpm pack`. |
 | `johndfowler-burgee-core-X.Y.Z.tgz` | The scoring core (`@johndfowler/burgee-core`), packed the same way. |
 | `johndfowler-burgee-X.Y.Z.cdx.json`, `johndfowler-burgee-core-X.Y.Z.cdx.json` | A CycloneDX software bill of materials (SBOM) per package, from `pnpm sbom`: what each one depends on at run time. |
+| `johndfowler-burgee-X.Y.Z.spdx.json`, `johndfowler-burgee-core-X.Y.Z.spdx.json` | The same list in SPDX 2.3, also from `pnpm sbom`, for tools that read SPDX. The release build checks that both SBOMs name the package and version and list the same dependencies (`scripts/check-sboms.mjs`). From the first release after 2026-12-14; earlier releases have only the CycloneDX files. |
 | `burgee.rb` | The Homebrew formula for this release: the URLs and SHA-256 of the two tarballs above ([Homebrew](#homebrew)). |
 | `SHA256SUMS` | The SHA-256 of each file above. |
 
@@ -30,7 +31,8 @@ cd burgee-vX.Y.Z
 sha256sum -c SHA256SUMS                # macOS: shasum -a 256 -c SHA256SUMS
 
 # 2. Each file was built by this repository's release workflow, from that tag.
-for f in *.tgz *.cdx.json burgee.rb; do
+#    (Before the SPDX files were added, leave out *.spdx.json.)
+for f in *.tgz *.cdx.json *.spdx.json burgee.rb; do
   gh attestation verify "$f" --repo johndfowler/burgee \
     --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
     --source-ref refs/tags/vX.Y.Z --deny-self-hosted-runners
