@@ -2,7 +2,7 @@
 /* burgee CLI. Your editor launches burgee instead of the agent; burgee launches the agent.
      burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
      burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
-     burgee drill [--framework <id>] [--case <prefix>] [--verbose]
+     burgee drill [--framework <id>] [--case <prefix>] [--verbose] | burgee drill --check [burgee.json]
    stdout carries protocol messages only. burgee's one-line notes go to stderr.
    --help and --version answer before anything else loads. The rest loads after them; the remote scorer (AI SDK) and
    the trace file (OpenTelemetry SDK) load only when asked for, and all of it before the self-check pins the files. */
@@ -22,6 +22,9 @@ Usage:
   burgee drill [--framework <id>] [--case <prefix>] [--verbose]
                          Run the bundled attack-chain drill, or a framework record (acsc-agentic,
                          attack-enterprise, csa-aicm, csa-maestro, csa-redteam), offline. Exit 1 on a miss.
+  burgee drill --check [burgee.json]
+                         Check the "frameworks" manifest in burgee.json, and that no preset, scope, routine
+                         command, or plan in it lowers a tier 3 step. Exit 1 on a failure. For CI.
 
 Options:
   --config <file>        Settings file (default: ./burgee.json when it exists)
@@ -138,6 +141,18 @@ if (skip && !config.allowFullAccess) {
   process.exit(2);
 }
 const quiet = Boolean(values.quiet) || config.quiet || quietFromEnv(process.env);
+/* The framework manifest: when burgee.json lists frameworks, the gate checks the same records and the tier 3 hold that
+   `burgee drill --check` does, before it starts the agent, and refuses to start when one fails (fail closed). */
+if (config.frameworks && Object.keys(config.frameworks).length > 0) {
+  const { checkManifest, formatManifest } = await import("./framework-manifest.js");
+  const r = await checkManifest(config);
+  if (!r.ok) {
+    process.stderr.write(formatManifest(r, configPath ?? "burgee.json"));
+    process.stderr.write("burgee: refusing to start: the framework manifest in burgee.json failed (see above). Fix it, or run burgee drill --check to see it again.\n");
+    process.exit(2);
+  }
+  if (!quiet) process.stderr.write(`burgee: framework manifest checked: ${r.lines.length - 1} listed, tier 3 holds\n`);
+}
 const remoteMod = config.scoring.mode === "remote" ? await import("./remote.js") : undefined;
 const traceMod = values["trace-file"] ? await import("./trace-file.js") : undefined;
 if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)

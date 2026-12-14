@@ -84,6 +84,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Settings (burgee.json)](#settings-burgeejson)
   - [Presets and scopes](#presets-and-scopes)
   - [Declared plan: just-in-time, task-scoped permission](#declared-plan-just-in-time-task-scoped-permission)
+  - [Framework manifest: know before your code ships](#framework-manifest-know-before-your-code-ships)
 - [How an action is scored](#how-an-action-is-scored)
 - [The budget](#the-budget)
 - [What burgee records](#what-burgee-records)
@@ -525,6 +526,7 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `plan.outside` | `"ask"` | A tier 1 step outside the plan: ask a person (`"ask"`), or only mark it `outside_plan` (`"note"`). |
 | `allowAlways` | `"downgrade"` | Turn a person's "allow for this session" into "allow once" (`"downgrade"`), or let it through (`"pass"`). `strict` always downgrades. |
 | `routineCommands` | `[]` | Extra commands your team treats as routine (tier 1). Matched on whole leading words. Ignored under `strict`. |
+| `frameworks` | none | The [framework manifest](#framework-manifest-know-before-your-code-ships): framework records and intel packs this project holds itself to, by id, each with `failOnUnmapped` and `require`. Checked by `burgee drill --check` and at start. |
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
 | `quiet` | `false` | No status line and no one-line notes on stderr. Same as `--quiet`. The one `burgee: STOPPED:` line of the self-check still prints. |
 | `selfCheck` | `true` | Pin the SHA-256 of burgee's settings and program files at start, check them before each decision, and refuse every action once one changed. See [Self-check](#self-check-burgee-watches-its-own-files). |
@@ -626,6 +628,29 @@ The plan can also come in a signed JSON Web Token (JWT): an intent token as the 
 - **Not done:** no fetching of status lists, no key discovery, and no token exchange. The token is read once; a new token (with a new `jti`) needs a restart.
 
 **burgee checks actions against a declared, signed plan; it does not read intent.** It does not read the request, and it does not guess what you meant. Turning a request into a plan is a step outside burgee: you, a script, or a model can write it, and someone should approve it. A signature shows who issued the plan, not that the plan is what the person wanted. Kindred work: the IETF individual draft above, Microsoft agent-governance-toolkit's intent-based authorization, IndyKite Intent Agent and AuthZEN, and AARM's requirement that a call serve the stated request. Why it is built this way: [ADR 0015](docs/adr/0015-declared-plan-and-drift.md) and [ADR 0018](docs/adr/0018-signed-intent-tokens-and-hand-back.md).
+
+### Framework manifest: know before your code ships
+
+burgee is a framework manifest drill tool. The `frameworks` block in `burgee.json` names the framework records and intel packs your project holds itself to, and `burgee drill --check burgee.json` checks them against the burgee you have installed and your own settings, offline. Put it in CI and you know before your code ships whether your gate settings still pass the tests you picked.
+
+```json
+{
+  "frameworks": {
+    "attack-enterprise": {},
+    "csa-redteam": { "failOnUnmapped": true },
+    "ai-hulud": {},
+    "nemesiis": { "require": ["nemesiis-powershell-cradle"] }
+  }
+}
+```
+
+- **Ids:** the framework records that ship with burgee (`acsc-agentic`, `attack-enterprise`, `csa-aicm`, `csa-maestro`, `csa-redteam`) and intel packs, named groups of drill cases about one published campaign (`ai-hulud`, `nemesiis`). An unknown id is an error that names the closest known one, so a typo never drops a framework silently.
+- **Options, each only adding a requirement:** `failOnUnmapped: true` fails when the framework's own drill folder holds a case no entry cites; `require` lists drill case ids that must exist and pass. Unknown keys are rejected.
+- **Tighten-only.** Nothing in the block can lower a tier or turn a rule off. The check also runs every tier 3 step in the corpus, and every mutation variant of it, under `strict`, `standard`, and `relaxed` with your own `scopes`, `routineCommands`, and `plan`, and fails if any comes out lower.
+- **`burgee drill --check [burgee.json]`** prints one line per listed record or pack and one for the tier 3 check. Exit 0 when all pass, 1 on a failure, 2 when `burgee.json` itself is invalid.
+- **The gate loads the same manifest.** When `frameworks` is set, burgee runs the same check before it starts the agent and refuses to start when it fails. A manifest with `attack-enterprise` takes about 3 seconds on one test machine; a smaller one, well under a second.
+- **CI:** copy [`docs/examples/burgee-drill-check.yml`](docs/examples/burgee-drill-check.yml) to `.github/workflows/`. Pinned actions, a read-only token, no repository secrets; it installs burgee from its release files after `sha256sum -c` and `gh attestation verify`, then runs the check.
+- **What a pass shows:** the cited rules hold, on cases written by burgee's author. The records are burgee's own mappings, not reviewed by the frameworks' authors; a pass is a test record, not a detection, coverage, or compliance claim.
 
 ## How an action is scored
 

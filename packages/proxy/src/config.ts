@@ -179,6 +179,18 @@ export const ConfigSchema = z.strictObject({
     path: z.string().min(1).max(4096),
     keyFile: z.string().min(1).max(4096).optional(),
   })]).optional(),
+  /* The framework manifest (framework-manifest.ts): framework records and intel packs this project holds itself to, by
+     id, each with options that can only add requirements. `burgee drill --check burgee.json` checks them, and the gate
+     checks them at start and refuses to start when one fails. Ids are checked against the program's own list there. */
+  frameworks: z.record(
+    z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be a framework or pack id, such as csa-redteam").max(64),
+    z.strictObject({
+      /* Fail when a drill case in the framework's own corpus is cited by no entry. */
+      failOnUnmapped: z.boolean().default(false),
+      /* Drill case ids that must exist and pass in this record or pack. */
+      require: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120)).max(500).default([]),
+    }).default({ failOnUnmapped: false, require: [] }),
+  ).refine((m) => Object.keys(m).length <= 32, "at most 32 frameworks").optional(),
   /* Optional non-blocking decision/notice sink (for example the viewer's POST /api/decisions). Closed-set attributes only. */
   events: z.strictObject({
     url: httpsOrLoopback,

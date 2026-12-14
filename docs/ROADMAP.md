@@ -44,7 +44,7 @@ The blue-team side reads what already happened.
 | `burgee replay` | Planned | Reads a recorded session (the trace burgee already writes) and replays it through the current rules, so you can see what today's burgee would have done differently. |
 | Approval-fatigue report | Planned | One section of `burgee replay`, not its own command: how many tier 2 questions a person got, how fast they said yes, and which ones a declared scope could have covered. It reports; it never changes a tier. |
 | Plan drift summary | Built (2026-12-11) | Planned versus actual for a session with a declared plan: actions used, calls in plan, `outside_plan`, `plan_expired`. Today it is printed when the session ends, recorded as a `burgee plan_drift` span (counts only), and shown in the drill scorecard; it joins `burgee replay` when that is built. |
-| `burgee check` | Planned | A drill mode, not a separate tool: runs every tier 3 case in the corpus under every preset (`strict`, `standard`, `relaxed`) and against the scopes in your `burgee.json`, and proves none of them lowers a tier 3 step. |
+| `burgee check` | Built (2026-12-14) | `burgee drill --check burgee.json`: every tier 3 step in the corpus (and its mutation variants) under `strict`, `standard`, and `relaxed` with the user's own scopes, routine commands, and plan; fails if any comes out lower. Folded into the framework manifest: the same command checks each record and intel pack the `frameworks` block lists (tighten-only options `failOnUnmapped`, `require`), and the gate runs the same check at start. GitHub Actions example in `docs/examples/`. (1.0 items 22 and 37) |
 
 ## Core rules, folded into existing pieces
 
