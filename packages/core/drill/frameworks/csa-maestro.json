@@ -81,7 +81,7 @@
         "packages/proxy/test/intent-token.test.ts",
         "packages/proxy/test/intent-replay.test.ts"
       ],
-      "note": "No revocation or status list check: a token the issuer revoked still works for its first run, until it expires. The replay record is one local file, so a second machine with its own record does not see earlier uses, and deleting the record between runs lets a used token run again. A token stolen and used where burgee cannot see it is outside burgee."
+      "note": "Token revocation status lists are read only from an operator-saved file at start (since 2026-12-14); without one, a token the issuer revoked still works for its first run, until it expires. The replay record is one local file, so a second machine with its own record does not see earlier uses, and deleting the record between runs lets a used token run again. A token stolen and used where burgee cannot see it is outside burgee."
     },
     {
       "id": "L7-4",
