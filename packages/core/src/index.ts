@@ -5,6 +5,7 @@ export * from "./mapping.js";
 export * from "./budget.js";
 export * from "./policy.js";
 export * from "./plan.js";
+export * from "./popular-packages.js";
 import { score, type Answers } from "./scorer.js";
 import { mapToolCall, type ToolCallFacts, type MapOptions, type Mapped } from "./mapping.js";
 

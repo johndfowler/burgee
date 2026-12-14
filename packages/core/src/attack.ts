@@ -16,7 +16,8 @@
    T1550.004, T1563.001, and T1571 were added on 2026-12-12 for the pressure points closed that day (burgee's own
    mapping; MITRE has not reviewed it), each opened on attack.mitre.org the same day. T1016, T1049, T1057, T1082,
    T1087.001, T1134.001, and T1567.001 were added on 2026-12-13 for the AI Hulud and ARTEX drill cases (T1134.001 also
-   on the identity signal), each opened on attack.mitre.org the same day.
+   on the identity signal), each opened on attack.mitre.org the same day. T1204.005 was added on 2026-12-14 for the
+   supply_chain signal (look-alike and off-registry installs), opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -56,6 +57,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1195.001": { name: "Compromise Software Dependencies and Development Tools", parent: "Supply Chain Compromise" },
   "T1195.002": { name: "Compromise Software Supply Chain", parent: "Supply Chain Compromise" },
   "T1204.002": { name: "Malicious File", parent: "User Execution" },
+  "T1204.005": { name: "Malicious Library", parent: "User Execution" },
   "T1222.002": { name: "Linux and Mac Permissions", parent: "File and Directory Permissions Modification" },
   "T1485": { name: "Data Destruction" },
   "T1489": { name: "Service Stop" },
