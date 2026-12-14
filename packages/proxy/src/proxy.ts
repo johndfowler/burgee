@@ -36,7 +36,7 @@ import { fsRealpath, type Realpath } from "./scopes.js";
 import { recordDecision, recordDrift, recordIntent, recordNotice, recordPersonAnswer, startDecisionSpan } from "./telemetry.js";
 import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
-import { approvalText, type PersonAnswerCode } from "./status.js";
+import { approvalText, fullActionOf, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
 import type { Ledger } from "./ledger.js";
 import type { SelfChange } from "./integrity.js";
@@ -644,7 +644,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cost,
             spent,
             cap: budget.cap,
-            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }),
+            message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, rule: cls.rule, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }),
           });
         } catch {
           outcome = "reject";
@@ -692,7 +692,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, ...(budgetBack ? { budgetBack: true } : {}) });
-        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }), tier, reason) : msg as AnyMessage);
+        const full = fullActionOf(facts, cwd);
+        await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...full, rule: cls.rule, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();

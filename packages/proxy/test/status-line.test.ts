@@ -215,8 +215,9 @@ describe("the gate with the status line", () => {
     await agent.send(m);
     await agent.until((r: any) => r.id === m.id && !("method" in r));
     await agent.close(); await editor.close(); await done;
-    expect(prompts[0]!.message).toBe("🚩 burgee asks you: run a shell command. This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort.");
+    expect(prompts[0]!.message).toBe("🚩 burgee asks you: run a shell command. This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort. Rule: signal.delete_in_workspace.");
     expect(prompts[0]!.message).not.toContain("rm -rf");
+    expect(prompts[0]!.message).not.toContain("Runs:");
   });
 });
 

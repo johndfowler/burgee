@@ -491,13 +491,15 @@ burgee keeps one status line on stderr: the preset from the dial and what happen
 
 `ran` counts steps allowed by burgee or by you, `waiting` counts steps asking you right now, and `blocked` counts steps refused by burgee or by you. On a terminal the line is redrawn in place (a carriage return), and the decision notes print above it. When stderr is not a terminal (a log file, an editor's output panel), each change is a plain new line. Colors appear on a terminal or with `FORCE_COLOR`, and never with `NO_COLOR` or `--no-color`; the flag emoji stays. The line uses the same palette as the decision notes (`waiting` in the ask color, `blocked` in the refuse color, gray separators on a dark background). The line never goes to stdout. Turn it off with `--quiet`, `"quiet": true`, or `BURGEE_QUIET=1`.
 
-When a tier 2 step goes to you, the request your editor shows starts with burgee's words: what the step is, its tier, why, and whether a declared scope applied.
+When a tier 2 step goes to you, the request your editor shows starts with burgee's words: what the step is, what will actually run and where, its tier, why, the rule that asks, and whether a declared scope applied.
 
 ```text
-🚩 burgee asks you: run a shell command ("shell.run rm -rf build"). This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort. Not in scope: declared scopes do not cover every target.
+🚩 burgee asks you: run a shell command ("shell.run rm -rf build"). Runs: `rm -rf build`. This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort. Rule: signal.delete_in_workspace. Not in scope: declared scopes do not cover every target.
 ```
 
-Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool call, its input, and its options reach the editor exactly as the agent sent them. A remote approval handler gets the same words without the agent's title, and the approval webhook's body is unchanged. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
+Since 1.0 the prompt shows the full action, so you answer about the real step and not the agent's description of it: `Runs:` is the tool call's own command (not its title), `Target:` lists up to three paths the call names, resolved against the session's working directory, and `Rule:` is the [rule ID](#what-burgee-records) that decided. When the agent's title is not the command, the prompt says so (`Note: the agent's title is not the command that will run; answer about the command.`). Control characters and bidirectional-override characters in the command or a path show as `�`, so the text cannot read differently from what runs. This maps to AARM R4 ("full action context") and to MCP-C03 (UI deception) in CSA's MCP Client Top 10 (mappings, self-assessed).
+
+Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool call, its input, and its options reach the editor exactly as the agent sent them. A remote approval handler gets the same words, including the rule ID, without the agent's title, the command, or any path (those never leave the machine), and the approval webhook's body is unchanged. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
 
 ## Settings (burgee.json)
 
