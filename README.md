@@ -805,6 +805,22 @@ With `--remote`, each call to the scorer adds a child span named `tools/call sco
 
 **Never recorded:** the title, the command, file paths, URLs, arguments, tool output, the prompt, or anything else the agent wrote. Also never the agent's raw identifier, a grant, or an access token: an agent id is not a command or a path, but it is chosen by the platform and can be traced back to a person's agent, so only the salted hash goes out. A test replays a recorded fx session and checks the spans contain none of its commands or paths.
 
+### Event sink in OCSF
+
+An `events` block sends each decision and notice to an HTTPS address as it happens (non-blocking; a failure never stops the gate). By default the body is burgee's own closed schema. `"format": "ocsf"` sends the same fields as an [Open Cybersecurity Schema Framework](https://schema.ocsf.io) 1.10.0 **API Activity** record (class 6003) instead, so a security data lake or SIEM that reads OCSF takes it without a custom parser. `include` sends only some events.
+
+```json
+{
+  "events": {
+    "url": "https://<your collector>/burgee",
+    "format": "ocsf",
+    "include": { "decisions": ["forward", "deny"], "minTier": 2, "notices": true }
+  }
+}
+```
+
+The field mapping is fixed and listed in [docs/ocsf.md](docs/ocsf.md): tool kind to `activity_id`, tier to `severity_id`, the decision and the person's answer to `action_id` and `disposition_id`, ATT&CK IDs to `attacks`, and burgee's own fields in `unmapped`. Both formats carry the same closed set of labels and numbers: never a command, path, title, or output. Since 2026-12-14.
+
 ### Decision ledger: a signed track record
 
 With `--ledger <file>` (or `"ledger": {"path": "decisions.jsonl"}` in `burgee.json`), burgee appends one JSON Lines record per final decision. It is also on by default whenever `--trace-file` is given, beside the trace file (`spans.jsonl` → `spans.ledger.jsonl`); `"ledger": false` turns it off. It stays local: burgee never sends it anywhere.

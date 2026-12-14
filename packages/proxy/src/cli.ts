@@ -202,7 +202,8 @@ const approvalHandler = config.approvals
 const pendingSinks: Array<Promise<void>> = [];
 const eventSink = config.events
   ? (evt: Parameters<ReturnType<typeof httpEventSink>>[0]) => {
-      const p = Promise.resolve((token ? httpEventSink(config.events!.url, config.events!.timeoutMs, fetch, token) : httpEventSink(config.events!.url, config.events!.timeoutMs))(evt));
+      const sinkOptions = { format: config.events!.format, productVersion: VERSION, ...(config.events!.include ? { include: config.events!.include } : {}) };
+      const p = Promise.resolve(httpEventSink(config.events!.url, config.events!.timeoutMs, fetch, token ?? process.env.BURGEE_AGENT_TOKEN, sinkOptions)(evt));
       pendingSinks.push(p);
       return p;
     }

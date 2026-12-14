@@ -3,6 +3,7 @@
    so commands, titles, file paths, and agent outputs can never leave the machine through the sink. */
 import { z } from "zod";
 import type { Signal } from "./core/index.js";
+import { toOcsf } from "./ocsf.js";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
 const AgentHash = z.string().regex(/^[0-9a-f]{16}$/);
@@ -76,14 +77,34 @@ export function agentEnv(env: NodeJS.ProcessEnv = process.env, alsoRemove: reado
   return rest;
 }
 
+/* What the sink sends (events.format, events.include in burgee.json). Default: burgee's own schema, every event. */
+export type SinkOptions = {
+  format?: "burgee" | "ocsf";
+  productVersion?: string;
+  include?: { decisions?: readonly ("allow" | "forward" | "deny")[]; minTier?: 1 | 2 | 3; notices?: boolean };
+};
+
+/* True when the include filter lets this event through. An event with no tier passes a minTier filter only when it is
+   a refusal or a notice (fail toward sending). */
+export function includes(event: ExportedEvent, inc: SinkOptions["include"]): boolean {
+  if (!inc) return true;
+  if (event.type === "notice") return inc.notices !== false;
+  if (inc.decisions && !inc.decisions.includes(event.decision)) return false;
+  if (inc.minTier !== undefined && (event.tier ?? (event.decision === "deny" ? 3 : 0)) < inc.minTier) return false;
+  return true;
+}
+
 export function httpEventSink(
   url: string,
   timeoutMs = 2000,
   fetchImpl: typeof fetch = fetch,
   token: TokenSource = process.env[AGENT_TOKEN_ENV],
+  options: SinkOptions = {},
 ): EventSink {
   return async (event) => {
     const safe = ExportedEventSchema.parse(event);
+    if (!includes(safe, options.include)) return;
+    const body = options.format === "ocsf" ? toOcsf(safe, options.productVersion ?? "0.0.0") : safe;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -92,7 +113,7 @@ export function httpEventSink(
       await fetchImpl(url, {
         method: "POST",
         headers: { "content-type": "application/json", ...auth },
-        body: JSON.stringify(safe),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
     } catch {
