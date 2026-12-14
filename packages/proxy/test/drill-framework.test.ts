@@ -23,7 +23,7 @@ describe("pnpm drill -- --framework acsc-agentic", { timeout: 30_000 }, () => {
   it("refuses an unknown framework and names the known ones (exit 2)", () => {
     const r = drill("--framework", "nist-ai-rmf");
     expect(r.status).toBe(2);
-    expect(r.stderr).toBe('burgee drill: unknown framework "nist-ai-rmf". Known: acsc-agentic, attack-enterprise, csa-aicm, csa-maestro, csa-redteam\n');
+    expect(r.stderr).toBe('burgee drill: unknown framework "nist-ai-rmf". Known: aarm, acsc-agentic, attack-enterprise, csa-aicm, csa-maestro, csa-redteam\n');
     expect(drill("--framework").status).toBe(2);
   });
   it("refuses --framework with --case, since the record needs every case (exit 2)", () => {

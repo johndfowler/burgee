@@ -15,7 +15,7 @@ cd "$R"
 run() { local name=$1; shift; "$@" > "$O/$name.out" 2> "$O/$name.err"; echo "exit=$?" > "$O/$name.exit"; echo "$*" > "$O/$name.cmd"; }
 run drill                 node scripts/drill.mjs
 run drill-verbose         node scripts/drill.mjs --verbose
-for f in acsc-agentic attack-enterprise csa-maestro csa-aicm csa-redteam; do
+for f in acsc-agentic attack-enterprise csa-maestro csa-aicm csa-redteam aarm; do
   run drill-$f            node scripts/drill.mjs --framework $f
   run drill-$f-verbose    node scripts/drill.mjs --framework $f --verbose
 done

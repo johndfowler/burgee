@@ -20,7 +20,7 @@ Usage:
   burgee [options] -- <agent command> [args...]
   burgee -- fx acp --ask
   burgee drill [--framework <id>] [--case <prefix>] [--verbose]
-                         Run the bundled attack-chain drill, or a framework record (acsc-agentic,
+                         Run the bundled attack-chain drill, or a framework record (aarm, acsc-agentic,
                          attack-enterprise, csa-aicm, csa-maestro, csa-redteam), offline. Exit 1 on a miss.
   burgee drill --check [burgee.json]
                          Check the "frameworks" manifest in burgee.json, and that no preset, scope, routine
