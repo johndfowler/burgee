@@ -242,7 +242,7 @@ export function parseConfig(input: unknown): GateConfig {
 /* The published JSON Schema of burgee.json (draft 2020-12), generated from ConfigSchema. Committed as burgee.schema.json. */
 export function configJsonSchema(): Record<string, unknown> {
   const s = z.toJSONSchema(ConfigSchema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
-  return { ...s, $id: "https://github.com/johndfowler/burgee/blob/main/burgee.schema.json", title: "burgee.json (settings schema version 1)" };
+  return { ...s, $id: "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json", title: "burgee.json (settings schema version 1)" };
 }
 
 let schemaCache: Record<string, unknown> | undefined;

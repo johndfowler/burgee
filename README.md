@@ -508,6 +508,14 @@ Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool c
 
 Every key is optional. Unknown keys are an error, and so is a missing file you named: burgee fails closed, never open.
 
+**Settings schema version 1.** From 1.0 the shape of `burgee.json` is frozen for every 1.x release: keys can be added in a minor release, and removing or renaming one waits for 2.0 after at least one minor release with a deprecation warning. Add `"version": 1` to say which schema a file is written for (left out, burgee reads it as 1; any other value is refused). An unknown key is refused with the closest known key, for example `unknown key in burgee.json: "budget.capp" (did you mean "budget.cap"?)`. The JSON Schema, generated from the gate's own settings schema, is [`burgee.schema.json`](burgee.schema.json); point `$schema` at it for editor completion and checks:
+
+```json
+{ "$schema": "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json", "version": 1 }
+```
+
+`$schema` is only an editor hint; burgee does not fetch it. Regenerate the file after a settings change with `node scripts/config-schema.mjs --write` (a test fails when it is out of date).
+
 ```json
 {
   "budget": { "cap": 100, "points": { "1": 1, "2": 10 }, "handBackAt": 0.8 },

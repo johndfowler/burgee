@@ -636,6 +636,6 @@
     }
   },
   "additionalProperties": false,
-  "$id": "https://github.com/johndfowler/burgee/blob/main/burgee.schema.json",
+  "$id": "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json",
   "title": "burgee.json (settings schema version 1)"
 }
