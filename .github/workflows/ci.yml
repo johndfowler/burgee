@@ -76,6 +76,35 @@ jobs:
           test "$(docker image inspect -f '{{.Config.User}}' burgee:ci)" = "65532:65532"
           docker image ls burgee:ci
 
+  # Dependency hygiene for this repository, not something the gate does: checks that every npm package pnpm-lock.yaml
+  # installs carries a valid npm registry signature, and that every package published with a provenance attestation
+  # has a valid one. pnpm checks the signatures of everything in the lockfile; npm also checks provenance attestations,
+  # but reads only an npm-style node_modules, so this job installs with the hoisted layout. Install scripts do not run.
+  # npm 11 or newer (Node.js 24) is needed: npm 10 stops on attestations signed with npm's newer key.
+  signatures:
+    name: npm registry signatures and provenance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+      - name: Registry signatures of every package in pnpm-lock.yaml (pnpm)
+        run: pnpm audit signatures
+      - name: Registry signatures and provenance attestations of every installed package (npm)
+        run: |
+          set -euo pipefail
+          npm_version="$(npm --version)"
+          if [ "${npm_version%%.*}" -lt 11 ]; then echo "::error::npm $npm_version is older than 11"; exit 1; fi
+          npm audit signatures
+
   # Dependency hygiene for this repository, not something the gate does: fails when pnpm-lock.yaml resolves a version
   # affected by an entry in CISA's Known Exploited Vulnerabilities (KEV) catalog. Cross-checks OSV's version ranges and
   # the GitHub advisories KEV entries cite. Needs the network (cisa.gov, api.osv.dev, api.github.com) and nothing else:
