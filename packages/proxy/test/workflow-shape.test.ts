@@ -267,3 +267,60 @@ describe("workflow shape: daily KEV check", () => {
     expect(daily).not.toMatch(/pnpm install|npm (?:ci|install)|pip install|cache: pnpm/);
   });
 });
+
+describe("workflow shape: OSV scan", () => {
+  const osv = readFileSync(resolve(dir, "osv.yml"), "utf8");
+  const jobs = jobsOf(osv);
+  const on = (() => {
+    const rest = osv.slice(osv.search(/^on:/m) + 3);
+    return rest.slice(0, rest.search(/^\S/m));
+  })();
+
+  it("runs on pull requests, on push to main, once a day, and on demand", () => {
+    expect(on).toMatch(/^ {2}pull_request:\s*$/m);
+    expect(on).toMatch(/^ {2}push:\n {4}branches: \[main\]\s*$/m);
+    expect(on).toMatch(/^ {2}workflow_dispatch:\s*$/m);
+    const crons = [...on.matchAll(/cron:\s*"([^"]+)"/g)].map((m) => m[1]!);
+    expect(crons).toHaveLength(1);
+    expect(crons[0]).toMatch(/^\d{1,2} \d{1,2} \* \* \*$/);
+    // Not at the same minute as the daily KEV check.
+    const kev = /cron:\s*"([^"]+)"/.exec(readFileSync(resolve(dir, "kev-daily.yml"), "utf8"))![1];
+    expect(crons[0]).not.toBe(kev);
+  });
+
+  it("has one read-only job that installs nothing and uses no secrets", () => {
+    expect(osv).toMatch(/^permissions:\s*\{\}\s*$/m);
+    expect(jobs.map((j) => j.name)).toEqual(["osv"]);
+    expect(jobs[0]!.text).toMatch(/^ {4}permissions:\n {6}contents: read\n/m);
+    expect(writeScopes(jobs[0]!)).toEqual([]);
+    expect(osv).not.toMatch(/\$\{\{\s*secrets\./);
+    expect(osv).not.toMatch(/pnpm install|npm (?:ci|install)|pip install|continue-on-error/);
+  });
+
+  it("scans every file that pins what CI installs, as a lockfile, with the ignore file", () => {
+    const args = jobs[0]!.text;
+    expect(args).toMatch(/uses: google\/osv-scanner-action\/osv-scanner-action@[0-9a-f]{40} # v\d/);
+    expect(args).toMatch(/^\s+--config=osv-scanner\.toml$/m);
+    expect(args).toMatch(/^\s+--no-resolve$/m);
+    expect(args).toMatch(/^\s+--lockfile=pnpm-lock\.yaml$/m);
+    expect(args).toMatch(/^\s+--lockfile=requirements\.txt:examples\/fastapi\/requirements\.lock$/m);
+    for (const d of readdirSync(resolve(root, ".github"), { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== "workflows")) {
+      if (readdirSync(resolve(root, ".github", d.name)).includes("requirements.txt")) {
+        expect(args, `.github/${d.name}/requirements.txt is scanned`).toContain(`--lockfile=.github/${d.name}/requirements.txt`);
+      }
+    }
+  });
+
+  it("gives every ignored advisory an ID, an ISO 8601 end date, and a reason", () => {
+    const toml = readFileSync(resolve(root, "osv-scanner.toml"), "utf8");
+    const live = toml.split("\n").filter((l) => !/^\s*(#|$)/.test(l)).join("\n");
+    const blocks = live.split(/^\[\[IgnoredVulns\]\]\s*$/m);
+    expect(blocks[0]!.trim(), "only [[IgnoredVulns]] entries").toBe("");
+    for (const b of blocks.slice(1)) {
+      expect(b, "id").toMatch(/^id = "[A-Za-z0-9._-]+"\s*$/m);
+      expect(b, "effectiveUntil").toMatch(/^effectiveUntil = \d{4}-\d{2}-\d{2}\s*$/m);
+      expect(b, "reason").toMatch(/^reason = "[^"]{20,}"\s*$/m);
+      expect(b, "no ignoreUntil (deprecated) and no entry without an end date").not.toMatch(/^ignoreUntil\b/m);
+    }
+  });
+});

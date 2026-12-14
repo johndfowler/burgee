@@ -1,0 +1,52 @@
+# OSV advisory scan: checks every locked dependency version against the OSV database (https://osv.dev), which gathers
+# GitHub Security Advisories, PyPA, the npm registry's advisories, and others. All known advisories, not only the ones
+# in CISA's KEV catalog (that narrower check is the kev job in ci.yml and kev-daily.yml).
+#
+# Scans the three files that pin what CI installs, each read as a lockfile (exact versions, no resolving):
+#   pnpm-lock.yaml                         every npm package of every workspace package
+#   examples/fastapi/requirements.lock     the FastAPI example, installed with pip --require-hashes
+#   .github/zizmor/requirements.txt        zizmor, installed with pip --require-hashes
+# examples/fastapi/requirements.txt is not scanned on its own: it is the input pip-compile reads, not what is installed,
+# and scanning it makes osv-scanner guess the versions of its dependencies.
+#
+# Any advisory on a locked version fails the run. An advisory that does not apply can be listed in osv-scanner.toml,
+# each entry with a reason and an end date; after the end date the advisory fails the run again.
+#
+# Runs on every pull request, on push to main, once a day on main (so an advisory published between pushes is seen
+# within a day), and on demand. Needs the network (api.osv.dev) and nothing else: read-only token, no install, no
+# secrets.
+name: OSV scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 11:37 UTC every day: 30 minutes after the daily KEV check, off the top of the hour.
+    - cron: "37 11 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  osv:
+    name: OSV advisory scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --config=osv-scanner.toml
+            --no-resolve
+            --lockfile=pnpm-lock.yaml
+            --lockfile=requirements.txt:examples/fastapi/requirements.lock
+            --lockfile=.github/zizmor/requirements.txt

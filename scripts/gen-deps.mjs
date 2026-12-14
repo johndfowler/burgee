@@ -77,6 +77,7 @@ const WHY_ACTION = {
   "github/codeql-action/analyze": "CodeQL static analysis: runs the queries and uploads results to code scanning.",
   "github/codeql-action/init": "CodeQL static analysis: sets up the languages and query suite.",
   "github/codeql-action/upload-sarif": "Uploads Scorecard findings to code scanning.",
+  "google/osv-scanner-action/osv-scanner-action": "OSV advisory scan (osv.yml): checks pnpm-lock.yaml and the two pip lock files against the OSV database; any advisory fails the run.",
   "ossf/scorecard-action": "OpenSSF Scorecard: checks supply-chain practices and publishes the README badge result.",
   "pnpm/action-setup": "Installs pnpm (version from package.json packageManager).",
 };
@@ -89,6 +90,7 @@ const ACTION_LICENSE = {
   "actions/setup-python": "MIT",
   "actions/upload-artifact": "MIT",
   "github/codeql-action": "MIT",
+  "google/osv-scanner-action": "Apache-2.0",
   "ossf/scorecard-action": "Apache-2.0",
   "pnpm/action-setup": "MIT",
 };

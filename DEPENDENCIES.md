@@ -192,7 +192,7 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 | Action | Pinned commit | Tag | License | Used in | Why |
 | --- | --- | --- | --- | --- | --- |
 | `actions/attest-build-provenance` | `4d101475d8b20a2381f78447822ac1eab6504dd8` | v4.2.2 | MIT | `release.yml` | Release workflow only: keyless SLSA build provenance for the release tarballs, SBOMs, and Homebrew formula, and for the container image pushed to GHCR (GitHub OIDC and Sigstore; no stored key). |
-| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 | MIT | `ci.yml`, `codeql.yml`, `kev-daily.yml`, `release.yml`, `scorecard.yml`, `zizmor.yml` | Checks out the repository (credentials not kept). |
+| `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 | MIT | `ci.yml`, `codeql.yml`, `kev-daily.yml`, `osv.yml`, `release.yml`, `scorecard.yml`, `zizmor.yml` | Checks out the repository (credentials not kept). |
 | `actions/download-artifact` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | v8.0.2 | MIT | `release.yml` | Release workflow only: the jobs that sign, push, or publish (publish, container, npm) take the built files and image from the read-only build job instead of checking out and installing. |
 | `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | v7.2.0 | MIT | `ci.yml`, `kev-daily.yml`, `release.yml` | Installs Node.js for the CI matrix, the image check, the KEV lockfile check (in CI and daily), the release build, and (for its bundled npm CLI only) the npm publish job. |
 | `actions/setup-python` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | v7.1.0 | MIT | `ci.yml`, `zizmor.yml` | Installs Python for the FastAPI example's tests and for zizmor. |
@@ -200,6 +200,7 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 | `github/codeql-action/analyze` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: runs the queries and uploads results to code scanning. |
 | `github/codeql-action/init` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: sets up the languages and query suite. |
 | `github/codeql-action/upload-sarif` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `scorecard.yml` | Uploads Scorecard findings to code scanning. |
+| `google/osv-scanner-action/osv-scanner-action` | `32d3cd482bdadfb38b186c0ad1b031902d55d932` | v2.7.1 | Apache-2.0 | `osv.yml` | OSV advisory scan (osv.yml): checks pnpm-lock.yaml and the two pip lock files against the OSV database; any advisory fails the run. |
 | `ossf/scorecard-action` | `23f22cd43608bae7a1f1fa2603d7314dee9538a5` | v2.6.0 | Apache-2.0 | `scorecard.yml` | OpenSSF Scorecard: checks supply-chain practices and publishes the README badge result. |
 | `pnpm/action-setup` | `73e46992e05b19abd31f2f3c20e0e7370d762115` | v6.1.1 | MIT | `ci.yml`, `release.yml` | Installs pnpm (version from package.json packageManager). |
 

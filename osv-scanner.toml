@@ -1,0 +1,11 @@
+# Advisories the OSV scan (.github/workflows/osv.yml) is told to skip. Empty on purpose: on 2026-12-14 no locked
+# version had a known advisory.
+#
+# Add an entry only for an advisory that does not apply here, never to make a red run go away. Every entry needs all
+# three keys below (packages/proxy/test/workflow-shape.test.ts checks that each one is there). Keep the end date close,
+# 90 days or less, so the entry is looked at again.
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"          # the OSV or GHSA ID the scan printed
+# effectiveUntil = 2027-03-01         # ISO 8601 date; after it the advisory fails the scan again
+# reason = "Why it does not apply to this repository, in one plain sentence, with a link to the advisory."
