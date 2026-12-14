@@ -175,6 +175,15 @@ export const ConfigSchema = z.strictObject({
   events: z.strictObject({
     url: httpsOrLoopback,
     timeoutMs: z.number().int().min(100).max(30_000).default(2000),
+    /* "burgee" (default): burgee's own closed-set schema. "ocsf": the same fields as OCSF 1.10.0 API Activity records
+       (docs/ocsf.md). Either way only fixed labels and numbers leave the machine. */
+    format: z.enum(["burgee", "ocsf"]).default("burgee"),
+    /* Send only some events: decisions of these kinds, at or above this tier; notices: false drops notices. */
+    include: z.strictObject({
+      decisions: z.array(z.enum(["allow", "forward", "deny"])).min(1).max(3).optional(),
+      minTier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+      notices: z.boolean().optional(),
+    }).optional(),
   }).optional(),
 }).refine((c) => c.budget.points["2"] >= c.budget.points["1"], { message: "budget.points.2 must be at least budget.points.1", path: ["budget", "points"] })
   .refine((c) => !c.wag || Boolean(c.wag.resource || c.approvals || c.events), { message: "wag needs approvals.url, events.url, or wag.resource", path: ["wag"] });
