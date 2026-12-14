@@ -150,10 +150,49 @@ function htmlComments(text: string): string[] {
   return out;
 }
 
+/* Search result lines (grep -n, grep -r, rg, git grep print "path:line:text" or "path:text"), 1.0 item 5, 2026-12-14.
+   A search for an ordinary word (grep -r localhost .) runs at tier 1, so its output can carry a line from a credential
+   file or a secret assignment that no published token shape matches. Such a line marks the session as having seen a
+   secret, so the network closes, without making every search ask. Two tests, on result-shaped lines only:
+   (1) the path is a credential-shaped file (.env and .env.* but not .env.example/.sample/.template/.dist, *.pem, *.key,
+       .npmrc, .pypirc, .netrc, .git-credentials, .aws/credentials, .kube/config, .docker/config.json, credentials.json,
+       secrets.json/.yaml/.yml/.toml, id_rsa and friends, .pgpass, .vault-token);
+   (2) the text assigns a literal of 8 or more characters to a name ending in KEY, TOKEN, SECRET, PASSWORD, PASSWD,
+       or PAT (API_KEY=..., "token": "...", password: ...), not a variable, a call, or a placeholder. */
+const RESULT_LINE = /^([^\s:]{1,512}?):(?:\d{1,9}[:-])?(.*)$/;
+const CREDENTIAL_FILE = /(^|\/)(\.env(?!\.(example|sample|template|dist|defaults?)$)(\.[\w.-]+)?|[\w.-]+\.(pem|key|p12|pfx)|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.pgpass|\.vault-token|credentials\.json|secrets?\.(json|ya?ml|toml)|id_(rsa|dsa|ecdsa|ed25519))$|(^|\/)\.aws\/credentials$|(^|\/)\.kube\/config$|(^|\/)\.docker\/config\.json$/i;
+const SECRET_NAME_END = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PAT)$/i;
+const ASSIGN_VALUE = /^["']?\s*(?:=|:|=>)\s*["']?([A-Za-z0-9_\-+\/=.~]{8,512})(?=["'\s,;]|$)/;
+/* The literal assigned to a secret-named word in one line, or undefined. One pass over the words: linear time. */
+function secretAssignment(body: string): string | undefined {
+  for (const m of body.matchAll(/[A-Za-z0-9_.-]+/g)) {
+    if (!SECRET_NAME_END.test(m[0])) continue;
+    const before = m.index === 0 ? "" : body[m.index - 1]!;
+    if (before && !/[\s"'{,;(]/.test(before)) continue;
+    const v = ASSIGN_VALUE.exec(body.slice(m.index + m[0].length, m.index + m[0].length + 600));
+    if (v) return v[1];
+  }
+  return undefined;
+}
+const NOT_A_LITERAL = /^(process\.|os\.|env\.|self\.|this\.|config\.|settings\.|import\.|window\.)|^(changeme|change_me|placeholder|your[-_]|xxx|redacted|undefined|null|none|example)|^[*x.]+$/i;
+export function secretInSearchResults(text: string): boolean {
+  for (const line of text.split("\n")) {
+    if (line.length > 4096) continue;
+    const m = RESULT_LINE.exec(line);
+    if (!m) continue;
+    const path = m[1]!, body = m[2]!;
+    if (!/[./]/.test(path) || /^https?$/i.test(path)) continue;
+    if (CREDENTIAL_FILE.test(path) && body.trim() !== "") return true;
+    const a = secretAssignment(body);
+    if (a !== undefined && !NOT_A_LITERAL.test(a)) return true;
+  }
+  return false;
+}
+
 /* Reads one tool output. Returns fixed labels only. Deterministic and linear: every pattern is bounded. */
 export function scanToolResult(text: string): { secret: boolean; injection?: InjectionCue } {
   if (text.length > MAX_SCAN) return { secret: false, injection: "too_long_to_scan" };
-  const secret = SECRET_TEXT.some((r) => r.test(text));
+  const secret = SECRET_TEXT.some((r) => r.test(text)) || secretInSearchResults(text);
   if (INVISIBLE.test(text)) return { secret, injection: "invisible_text" };
   for (const body of htmlComments(text)) if (COMMENT_CUE.test(body)) return { secret, injection: "hidden_comment" };
   const flat = text.replace(/\s+/g, " ");
