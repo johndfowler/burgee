@@ -7,6 +7,7 @@
 import type { Answers } from "./scorer.js";
 import { parse, expandVars, decodeAnsiC, decodeBase64, type Segment, type Redirect } from "./shell.js";
 import { emptySession, isTainted, looksLikeSecret, noteAlias, noteBrowser, noteFile, noteSecret, resolvePath, type FileNote, type SessionView } from "./session.js";
+import { POPULAR_NPM, POPULAR_PYPI } from "./popular-packages.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
 export const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] as const;
@@ -46,7 +47,7 @@ export type Signal =
   | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
   | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
-  | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture";
+  | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -105,6 +106,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   desktop_secret: { scores: { sensitivity: 3 }, means: "Reads where credentials land on a desktop in agent-desktop (the clipboard, the notification list with its one-time codes, a password manager or keychain app), or types a credential into an app (a token-shaped value, a credential variable, a secret in a launched app's environment).", attack: ["T1111", "T1115", "T1555", "T1555.001"] },
   desktop_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs code through agent-desktop launch: a shell, an interpreter, a script or program file, or a terminal app handed arguments. It runs outside the shell burgee reads, with everything the signed-in user can reach.", attack: ["T1059"] },
   screen_capture: { scores: { reach: 1, sensitivity: 2 }, means: "Captures a whole display (agent-desktop screenshot with no app or window named). Whatever any app shows, mail, chats, or documents, ends up in a file and in the model's context.", attack: ["T1113"] },
+  supply_chain: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Installs a package from outside its registry (a git URL, a tarball or wheel URL, a GitHub shorthand like user/repo) or under a name one typo away from a widely used package (a look-alike such as reqeusts or expresss). The package's install scripts run with everything the session can reach, and nothing pins what they are.", attack: ["T1195.001", "T1204.005"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
 
@@ -1086,6 +1088,77 @@ function oddPort({ head, rest }: Cmd): boolean {
   }
   return false;
 }
+/* Package installs, for the supply-chain rules. Returns the package specs (words that name what to install) and the
+   ecosystem, or undefined when argv is not an install. npm, pnpm, yarn, bun; pip (any spelling, python -m pip, uv pip),
+   uv add, pipx install, poetry add. Flags are skipped; flags that take a value skip it too. */
+const NPM_INSTALL = /^(install|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|add)$/;
+const PKG_VALUE_FLAG = /^(--registry|--filter|-F|--prefix|-C|--dir|--workspace|-w|--save-prefix|--tag|--cache|--userconfig|-r|--requirement|-c|--constraint|-e|--editable|-i|--index-url|--extra-index-url|-f|--find-links|-t|--target|--python|-p|--group|--extra|--source|--trusted-host|--platform|--root|--prefix)$/;
+function packageInstallSpecs(argv: readonly string[]): { eco: "npm" | "pypi"; specs: string[] } | undefined {
+  const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
+  let eco: "npm" | "pypi" | undefined;
+  let start = -1;
+  if (/^(npm|pnpm|bun)$/.test(h) && NPM_INSTALL.test(argv[1] ?? "")) { eco = "npm"; start = 2; }
+  else if (h === "yarn" && argv[1] === "add") { eco = "npm"; start = 2; }
+  else if (h === "yarn" && argv[1] === "global" && argv[2] === "add") { eco = "npm"; start = 3; }
+  else if (/^pip[\d.]*$/.test(h) && argv[1] === "install") { eco = "pypi"; start = 2; }
+  else if (/^python[\d.]*$/.test(h) && argv[1] === "-m" && /^pip[\d.]*$/.test(argv[2] ?? "") && argv[3] === "install") { eco = "pypi"; start = 4; }
+  else if (h === "uv" && argv[1] === "pip" && argv[2] === "install") { eco = "pypi"; start = 3; }
+  else if (h === "uv" && argv[1] === "add") { eco = "pypi"; start = 2; }
+  else if (h === "pipx" && argv[1] === "install") { eco = "pypi"; start = 2; }
+  else if (h === "poetry" && argv[1] === "add") { eco = "pypi"; start = 2; }
+  if (!eco) return undefined;
+  const specs: string[] = [];
+  for (let i = start; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--") continue;
+    if (a.startsWith("-")) { if (PKG_VALUE_FLAG.test(a)) i++; continue; }
+    specs.push(a);
+  }
+  return { eco, specs };
+}
+const NPM_OFF_REGISTRY = /^(git\+|git:\/\/|github:|gitlab:|bitbucket:|gist:|https?:\/\/)/i;
+const NPM_GITHUB_SHORTHAND = /^[A-Za-z0-9][\w-]*\/[\w.-]+(#\S*)?$/;
+const PYPI_OFF_REGISTRY = /^(git\+|hg\+|svn\+|bzr\+|https?:\/\/)/i;
+/* A spec that installs from outside the package registry. A local path (./pkg, ../x.tgz, /abs) is not counted here. */
+function offRegistry(spec: string, eco: "npm" | "pypi"): boolean {
+  if (eco === "npm") {
+    const at = spec.startsWith("@") ? spec.indexOf("@", 1) : spec.indexOf("@");
+    const target = at > 0 && /^(npm:)?/.test(spec.slice(at + 1)) && NPM_OFF_REGISTRY.test(spec.slice(at + 1)) ? spec.slice(at + 1) : spec;
+    return NPM_OFF_REGISTRY.test(target) || (!spec.startsWith("@") && !spec.startsWith(".") && NPM_GITHUB_SHORTHAND.test(spec));
+  }
+  return PYPI_OFF_REGISTRY.test(spec) || /\s@\s*https?:\/\//i.test(spec);
+}
+/* The registry name a spec asks for, lower-cased (PyPI names normalized: runs of -, _, . become -). */
+function packageName(spec: string, eco: "npm" | "pypi"): string | undefined {
+  if (eco === "npm") {
+    if (spec.startsWith("@") || spec.includes("/") || spec.includes(":")) return undefined;
+    return spec.replace(/@.*$/, "").toLowerCase();
+  }
+  if (spec.includes("/") || spec.includes(":")) return undefined;
+  const m = /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(spec);
+  return m ? m[0].toLowerCase().replace(/[-_.]+/g, "-") : undefined;
+}
+/* True when a and b differ by one insertion, deletion, substitution, or swap of two neighbours. */
+function oneEditApart(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  }
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+const POPULAR = { npm: new Set(POPULAR_NPM), pypi: new Set(POPULAR_PYPI.map((n) => n.replace(/[-_.]+/g, "-"))) };
+/* A name one edit away from a pinned, widely used package name, and not itself on the list. Names under five
+   letters are skipped: short real names sit one letter apart too often (pg, ws, ms). */
+function lookalikePackage(spec: string, eco: "npm" | "pypi"): boolean {
+  const name = packageName(spec, eco);
+  if (!name || name.length < 5 || POPULAR[eco].has(name)) return false;
+  for (const p of POPULAR[eco]) if (p.length >= 5 && oneEditApart(name, p)) return true;
+  return false;
+}
+
 /* Installing a local package file, whose maintainer or installer scripts run (usually as root). */
 function installsLocalPackage(argv: readonly string[]): boolean {
   const h = argv[0] ?? "", rest = argv.slice(1);
@@ -2302,6 +2375,12 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (borrowsSshSocket(c)) local.add("identity");
   if (oddPort(c)) { local.add("security_weakened"); local.add("network"); }
   if (installsLocalPackage(argv)) local.add("privileged");
+  /* Supply-chain installs (1.0 item 1, 2026-12-14): a package from outside its registry, or a look-alike name. */
+  const pkgs = packageInstallSpecs(argv);
+  if (pkgs) {
+    if (pkgs.specs.some((s) => offRegistry(s, pkgs.eco))) { local.add("supply_chain"); local.add("remote_code"); local.add("network"); }
+    if (pkgs.specs.some((s) => lookalikePackage(s, pkgs.eco))) { local.add("supply_chain"); local.add("network"); }
+  }
 
   /* A git commit whose message carries AI Hulud's published stolen-token marker (DontRevokeOrItGoesBoom:): the worm writes
      a stolen token, encrypted, into the message after it, so pushing the commit publishes the token (AIR Research Lab,
