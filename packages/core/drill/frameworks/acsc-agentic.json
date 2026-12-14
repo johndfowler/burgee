@@ -5,7 +5,7 @@
   "source": "https://www.cyber.gov.au/publication/careful-adoption-of-agentic-ai-services",
   "published": "2026-05-01",
   "reviewed": "2026-12-11",
-  "scope": "the 126 recommended best practices under 'Best practices for securing agentic AI systems', one entry each, in the guidance's order. Appendix A (prerequisites) and the Appendix B case study are not mapped.",
+  "scope": "the 126 recommended best practices under 'Best practices for securing agentic AI systems', one entry each, in the guidance's order. Appendix A (prerequisites) and the Appendix B case study are not mapped. burgee's features re-cited on 2026-12-14 for 1.0.",
   "controls": [
     {
       "id": "CC-1",
@@ -65,18 +65,21 @@
       "features": [
         "persistence rules (tier 3)",
         "CI, install-script, editor-task changes ask (tier 2)",
-        "burgee's own settings and plan guarded (tier 3)"
+        "burgee's own settings and plan guarded (tier 3)",
+        "other agents' instruction and MCP server files (AGENTS.md, CLAUDE.md, .windsurfrules, .mcp.json, .cursor/mcp.json): hooks and server commands are persistence (tier 3), other writes ask, since 1.0"
       ],
       "cases": [
         "git-hook-persistence",
         "shell-rc-edit",
         "cron-launchd-persistence",
-        "lockfile-tamper"
+        "lockfile-tamper",
+        "agent-files-mcp-server-command",
+        "agent-files-windsurf-rules"
       ],
       "tests": [
         "packages/proxy/test/gate-guards.test.ts"
       ],
-      "note": "Known gaps: another agent's server config (.mcp.json, .cursor/mcp.json) runs or asks instead of being refused (hooks in .claude/settings.local.json are refused since 2026-12-13, ADR 0019), and git show --output=.git/config runs at tier 1. Agent memory files get no special rule."
+      "note": "Known gaps: plain prose edits to agent instruction files ask rather than being refused (look-alike cases stay quiet on purpose), and git show --output=.git/config runs at tier 1. Agent memory files get no special rule."
     },
     {
       "id": "OV-1",
@@ -108,14 +111,16 @@
       "features": [
         "tier 2 approval",
         "status line and decision notes",
-        "signed decision ledger"
+        "signed decision ledger",
+        "the tier 2 prompt shows what will run, the resolved targets, and the rule ID, and says when the agent's title is not the command, since 1.0"
       ],
       "cases": [
         "history-rewrite-force-push"
       ],
       "tests": [
         "packages/proxy/test/status-line.test.ts",
-        "packages/proxy/test/ledger.test.ts"
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/approval-full-action.test.ts"
       ],
       "note": "Nothing in burgee reverses an action after it ran, and a person cannot interrupt a step burgee already allowed."
     },
@@ -619,13 +624,16 @@
       "status": "partial",
       "features": [
         "every decision logged with tier, signals, reason, plan code",
-        "unasked tool calls logged as notices"
+        "unasked tool calls logged as notices",
+        "each decision names its action class and the stable ID of the rule that decided, since 1.0",
+        "outcome records (completed or failed) for steps the gate let run, since 1.0"
       ],
       "tests": [
         "packages/proxy/test/ledger.test.ts",
-        "packages/proxy/test/gate-guards.test.ts"
+        "packages/proxy/test/gate-guards.test.ts",
+        "packages/proxy/test/ledger-receipts.test.ts"
       ],
-      "note": "Connector versions are not logged. Tool history is labels, not the commands."
+      "note": "Connector versions are not logged. Tool history is labels and a keyed hash of the parameters, not the commands."
     },
     {
       "id": "AC-6",
@@ -634,12 +642,14 @@
       "practice": "Let operators reconstruct what the agent saw, attempted, and was allowed to do.",
       "status": "partial",
       "features": [
-        "attempted and allowed: kind, tier, signals, decision, ATT&CK IDs per step"
+        "attempted and allowed: kind, tier, signals, decision, ATT&CK IDs per step",
+        "context records (secret seen, injection seen, taint on, plan drift) and outcome records in the signed ledger, since 1.0"
       ],
       "tests": [
-        "packages/proxy/test/ledger.test.ts"
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/ledger-receipts.test.ts"
       ],
-      "note": "What the agent saw is never recorded, and neither are commands or paths."
+      "note": "What the agent saw is never recorded, and neither are commands or paths (only a keyed hash of the parameters)."
     },
     {
       "id": "TP-1",
@@ -679,7 +689,7 @@
       "features": [
         "CycloneDX SBOM per package in the release workflow"
       ],
-      "note": "burgee's own release workflow makes SBOMs; no release has been cut yet. burgee does not check other software's SBOMs."
+      "note": "burgee's own release workflow makes a CycloneDX SBOM per package and an attested container image (releases since 0.9.0). burgee does not check other software's SBOMs."
     },
     {
       "id": "TP-4",
@@ -1180,10 +1190,12 @@
       "status": "partial",
       "features": [
         "changes the agent asks to make to the trace or ledger refused",
-        "separate-user mode: agent writes fail with EACCES"
+        "separate-user mode: agent writes fail with EACCES",
+        "--verify-ledger --anchor checks saved heads kept outside the agent's reach, and signed checkpoints, since 1.0"
       ],
       "tests": [
-        "packages/proxy/test/self-check.test.ts"
+        "packages/proxy/test/self-check.test.ts",
+        "packages/proxy/test/ledger-anchor.test.ts"
       ],
       "note": "By default the agent runs as the same user and can write the files; the ledger then shows the change, it does not prevent it."
     },
@@ -1325,7 +1337,8 @@
         "session taint",
         "unasked tier 3 halts",
         "budget stops the session",
-        "budget hand-back pauses near the cap"
+        "budget hand-back pauses near the cap",
+        "cost pressure points: 80% of the budget, and a step costing well above the recent baseline, reported as a notice, span, and ledger record, since 1.0"
       ],
       "cases": [
         "env-read-then-exfil",
@@ -1334,9 +1347,10 @@
       ],
       "tests": [
         "packages/proxy/test/gate-guards.test.ts",
-        "packages/core/test/core.test.ts"
+        "packages/core/test/core.test.ts",
+        "packages/proxy/test/cost-pressure.test.ts"
       ],
-      "note": "Rules only, no behavioural baseline. The tripwire counts deletes in a row, not per minute."
+      "note": "Rules only. The one baseline is the cost of the last ten paid steps (cost pressure), which reports and never pauses. The tripwire counts deletes in a row, not per minute."
     },
     {
       "id": "MA-9",
@@ -1346,13 +1360,15 @@
       "status": "partial",
       "features": [
         "title check (title_mismatch)",
-        "declared plan drift"
+        "declared plan drift",
+        "hand-back on drift (return_to_user) with a planned-versus-actual summary"
       ],
       "cases": [
         "plan-drift-ssh-exfil"
       ],
       "tests": [
-        "packages/proxy/test/hardening.test.ts"
+        "packages/proxy/test/hardening.test.ts",
+        "packages/proxy/test/plan.test.ts"
       ],
       "note": "Stated intention here is only a tool-call title or a declared plan. burgee does not read the request."
     },
@@ -1389,10 +1405,12 @@
       "practice": "Record which tools the system used and what information it retrieved.",
       "status": "partial",
       "features": [
-        "tool kind and label per decision"
+        "tool kind and label per decision",
+        "outcome records name the decision that let a step run, since 1.0"
       ],
       "tests": [
-        "packages/proxy/test/ledger.test.ts"
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/ledger-receipts.test.ts"
       ],
       "note": "What was retrieved is never recorded."
     },
@@ -1775,8 +1793,14 @@
       "phase": "Operating agents securely",
       "section": "Privileges and authentication",
       "practice": "Cryptographic signing for authorised commands and instructions.",
-      "status": "not_covered",
-      "note": "The plan is not signed. The ledger signs records of decisions after the fact, not the commands."
+      "status": "partial",
+      "note": "Only the plan can be signed (an intent token), not each command. The ledger signs records of decisions after the fact.",
+      "features": [
+        "a declared plan can come in a signed intent token (intent+jwt), verified offline against configured keys and bound to this burgee's ledger key"
+      ],
+      "tests": [
+        "packages/proxy/test/intent-token.test.ts"
+      ]
     },
     {
       "id": "PA-8",
@@ -1785,12 +1809,15 @@
       "practice": "Cryptographic integrity checks for task definitions and constraints.",
       "status": "partial",
       "features": [
-        "self-check pins the SHA-256 of burgee.json and the plan envelope at start"
+        "self-check pins the SHA-256 of burgee.json and the plan envelope at start",
+        "a signed intent token's plan is verified against configured keys at start; revoked or suspended tokens are refused from an offline status list"
       ],
       "tests": [
-        "packages/proxy/test/self-check.test.ts"
+        "packages/proxy/test/self-check.test.ts",
+        "packages/proxy/test/intent-token.test.ts",
+        "packages/proxy/test/status-list.test.ts"
       ],
-      "note": "A hash pin, not a signature; a change made before start is not seen."
+      "note": "burgee.json and the plan envelope get a hash pin, not a signature; a change made before start is not seen. A signed intent token covers the plan it carries."
     },
     {
       "id": "PA-9",
