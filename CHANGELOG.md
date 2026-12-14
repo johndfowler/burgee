@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to burgee. Dates are UTC.
+All notable changes to burgee. Dates are UTC. Changes not yet released are in [`changes/unreleased/`](changes/README.md), one file per pull request.
 
 ## 0.9.0 (2026-12-14)
 

@@ -9,7 +9,7 @@
 - [ ] `pnpm build && pnpm typecheck && pnpm test && pnpm drill` pass locally.
 - [ ] New or changed behavior has a test that fails without the change.
 - [ ] No tier goes down, or the pull request says so out loud and explains why (CONTRIBUTING.md, "Tighten only").
-- [ ] `CHANGELOG.md` has an entry under `## Unreleased`, and the docs this change affects are updated.
+- [ ] `changes/unreleased/` has a changelog fragment ([changes/README.md](../changes/README.md)), and the docs this change affects are updated.
 - [ ] If a dependency or GitHub Action changed: `node scripts/gen-deps.mjs` was run, and every action is pinned to a full commit SHA.
 - [ ] No secrets, keys, tokens, or `.env` files.
 
