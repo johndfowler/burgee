@@ -23,7 +23,7 @@ const WHY = {
   "@johndfowler/burgee-core": "The shared scoring core (workspace package).",
   "@opentelemetry/api": "OpenTelemetry tracing interface: one span per decision.",
   "@opentelemetry/core": "OpenTelemetry helpers used by the trace file exporter.",
-  "@opentelemetry/sdk-trace-base": "OpenTelemetry tracer and exporters for decision spans.",
+  "@opentelemetry/sdk-trace-base": "OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the scoring span carries the tier and score and nothing else.",
   "@sveltejs/adapter-vercel": "Deploys the SvelteKit example.",
   "@sveltejs/kit": "SvelteKit framework for the SvelteKit example.",
   "@sveltejs/vite-plugin-svelte": "Builds Svelte components in the SvelteKit example.",

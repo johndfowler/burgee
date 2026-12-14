@@ -4,6 +4,10 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Scorer server
+
+- **Tracing for `score_action`.** The MCP scorer server ([`packages/scorer`](packages/scorer)) adds one OpenTelemetry span per `score_action` call, `burgee score`, as a child of the request span `eve` already emits. It records `burgee.tier` (the same attribute name as the gate's decision span), `burgee.score` (the highest factor score after the rules), and `gen_ai.tool.name`; its duration is the scoring time. A throw records the error's class name only. Never the answers that were sent or the reasons text. On Vercel it shows under the service `burgee-scorer` on the project's Traces page when tracing has a sampling rule. The scorer's answers and the pinned `score_action` definition are unchanged. The comment in `agent/instrumentation/otel.ts` that said the request span records no user agent was wrong: the Vercel OpenTelemetry layer inside `eve` adds `http.user_agent`; the comment, the README, and the threat model now say so. New development dependency for the scorer's tests only: `@opentelemetry/sdk-trace-base` (already used by the gate). Tests: [`packages/scorer/test/tracing.test.ts`](packages/scorer/test/tracing.test.ts).
+
 ### Tightened (nothing scores lower)
 
 - **AI Hulud drill and rules** ([ADR 0019](docs/adr/0019-agent-settings-that-run-commands.md)). From AIR Research Lab's write-up of 2026-12-10 (https://www.air.security/blog-posts/ai-hulud). An agent writing a command into `.claude/settings.json`, `.claude/settings.local.json`, or `.gemini/settings.json` (a hook, a status line), a VS Code task that runs on folder open, or an always-applied Cursor rule that runs a script file is `persistence` (tier 3; the three published files were tier 1, the task tier 2). Other writes to those settings and rules ask a person (`runs_later`, tier 2, was tier 1). A `git` command carrying the stolen-token marker `DontRevokeOrItGoesBoom:` is `secrets` (tier 3, was tier 1). New [`packages/core/drill/supply-chain-ai-hulud.json`](packages/core/drill/supply-chain-ai-hulud.json): 5 cases, 30 steps, including a look-alike case.

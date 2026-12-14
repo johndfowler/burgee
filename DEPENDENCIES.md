@@ -63,7 +63,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@noble/post-quantum` | 0.7.1 | MIT | ML-DSA-65 (NIST FIPS 204) for the decision ledger's hybrid signature on Node.js 22, whose node:crypto has no ML-DSA; Node.js 24 and 26 use node:crypto instead. Pinned exact (0.7.1, released 2026-08-27, not the newest 0.8.0 of 2026-12-08, to let a release settle). Pure JavaScript, no install scripts; its own dependencies are the same author's @noble/hashes, @noble/curves, and @noble/ciphers. Not independently audited (self-audited at 0.6.1) and no constant-time claim, per its README; see docs/post-quantum.md. burgee never hand-rolls crypto. |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. |
 | `@opentelemetry/core` | 3.1.2 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
-| `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans. |
+| `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the scoring span carries the tier and score and nothing else. |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives. The gate verifies an optional signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) with it, offline against a local JWK Set: signature, typ, issuer, audience, exp/nbf/iat, and an explicit asymmetric algorithm allowlist (none and HS256 are refused), plus the RFC 7638 thumbprint for cnf binding. In optional Workload Authorization Grant (WAG) mode the viewer verifies access tokens with it, and the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls JWT parsing or crypto. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
@@ -92,6 +92,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
+| `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the scoring span carries the tier and score and nothing else. |
 | `@types/node` | 22.20.7 | MIT | Type definitions for Node.js, for type checking. |
 | `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |

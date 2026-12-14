@@ -1,7 +1,7 @@
 import { defineTool } from "eve/tools";
 import { score } from "../lib/scorer.js";
 import { scoreInput, scoreOutput } from "../lib/schemas.js";
-import { labelMcpSpan } from "../lib/mcp-otel.js";
+import { labelMcpSpan, traceScore } from "../lib/mcp-otel.js";
 
 export default defineTool({
   description:
@@ -14,7 +14,7 @@ export default defineTool({
   label: false,
   execute(input) {
     labelMcpSpan("tools/call", "score_action");
-    return score(input);
+    return traceScore(() => score(input));
   },
   toModelOutput(out) {
     const ids = [...new Set(out.purple_team.flatMap((b) => [...b.red.techniques, ...b.blue.techniques].map((t) => t.id)))];
