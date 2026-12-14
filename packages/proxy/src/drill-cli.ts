@@ -1,5 +1,6 @@
 /* burgee drill: the drill and its framework records from the installed program, no clone of the repository needed.
      burgee drill [--framework <id>] [--case <prefix>] [--verbose]
+     burgee drill --check [burgee.json]   (the framework manifest and the tier 3 check; framework-manifest.ts)
    Reads the corpus that ships inside @johndfowler/burgee-core (its drill/ folder), runs it through the same scorer and
    the same plan-aware dial the gate uses, and prints the same scorecard or record as `pnpm drill` in a clone, byte for
    byte. Offline and deterministic: no model, no network, no clock. It writes only a temporary folder for the intent
@@ -15,6 +16,19 @@ import { drillIntent, type DrillTokenFixtures } from "./drill-intent.js";
 import { drillDial } from "./gate-step.js";
 
 export type DrillIo = { out: (s: string) => void; err: (s: string) => void };
+const USAGE = "Usage: burgee drill [--framework <id>] [--case <prefix>] [--verbose] | burgee drill --check [burgee.json]";
+
+/* burgee drill --check burgee.json: the framework manifest and the tier 3 check (framework-manifest.ts). */
+async function checkMain(configPath: string, io: DrillIo): Promise<number> {
+  const { loadConfig } = await import("./config.js");
+  const { checkManifest, formatManifest } = await import("./framework-manifest.js");
+  let cfg;
+  try { cfg = loadConfig(configPath); }
+  catch (e) { io.err(`burgee drill: ${(e as Error).message}\n`); return 2; }
+  const r = await checkManifest(cfg);
+  io.out(formatManifest(r, configPath));
+  return r.ok ? 0 : 1;
+}
 
 /* The corpus folder shipped with the core package: <core>/drill/, next to <core>/dist/index.js. */
 export function drillDir(): string {
@@ -55,11 +69,17 @@ export function casesFor(map: FrameworkMap | undefined, dir = drillDir()): Drill
 
 export async function drillMain(args: readonly string[], io: DrillIo): Promise<number> {
   const opt = (name: string) => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1] ?? ""; };
-  const known = new Set(["--framework", "--case", "--verbose"]);
+  const known = new Set(["--framework", "--case", "--verbose", "--check"]);
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
-    if (!known.has(a)) { io.err(`burgee drill: unknown option "${a}". Usage: burgee drill [--framework <id>] [--case <prefix>] [--verbose]\n`); return 2; }
+    if (!known.has(a)) { io.err(`burgee drill: unknown option "${a}". ${USAGE}\n`); return 2; }
+    if (a === "--check" && (args[i + 1] === undefined || args[i + 1]!.startsWith("--"))) continue;
     if (a !== "--verbose") i++;
+  }
+  if (args.includes("--check")) {
+    if (args.includes("--framework") || args.includes("--case")) { io.err("burgee drill: --check runs the frameworks burgee.json lists; leave out --framework and --case\n"); return 2; }
+    const next = args[args.indexOf("--check") + 1];
+    return checkMain(next === undefined || next.startsWith("--") ? "burgee.json" : next, io);
   }
   const dir = drillDir();
   if (!existsSync(dir)) { io.err(`burgee drill: the drill corpus is missing (${dir}); reinstall @johndfowler/burgee-core\n`); return 2; }
