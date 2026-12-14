@@ -36,11 +36,11 @@ Once step 4 is done, every later tag's `npm` job publishes with provenance. Neve
 
 `packaging/homebrew/gen-formula.mjs` fills [`burgee.rb.template`](../packaging/homebrew/burgee.rb.template) with the version and the SHA-256 of the two release tarballs. The formula depends on Homebrew's `node` and installs both tarballs in one `npm install --global` into its own prefix, with install scripts off. The release attaches `burgee.rb`, listed in `SHA256SUMS` and covered by the attestation.
 
-Writing the formula into a second repository from the release workflow would need a token that can push there, and this repository keeps no stored token, so that step is by hand.
+Writing the formula into a second repository from the release workflow would need a token that can push there, and this repository keeps no stored token. So the tap pulls instead: its own scheduled workflow ([`packaging/homebrew/tap/update-formula.yml`](../packaging/homebrew/tap/update-formula.yml)) downloads `burgee.rb` from the latest published release, checks it with `gh attestation verify` (signed by this repository's `release.yml` on that tag) and against `SHA256SUMS`, and commits it with the tap's own `GITHUB_TOKEN`. No secret in either repository.
 
-**Once:** create the public repository `johndfowler/homebrew-tap` (MIT license, a README, and a `Formula/` folder). Homebrew maps `brew install johndfowler/tap/burgee` to `github.com/johndfowler/homebrew-tap`, file `Formula/burgee.rb`.
+**Once:** create the public repository `johndfowler/homebrew-tap` (MIT license) and copy in the files listed in [`packaging/homebrew/tap/README.md`](../packaging/homebrew/tap/README.md) (the workflow and the tap's README), then run the workflow once from its Actions tab. Homebrew maps `brew install johndfowler/tap/burgee` to `github.com/johndfowler/homebrew-tap`, file `Formula/burgee.rb`.
 
-**Each release, after it is published** (a draft's files cannot be downloaded by the public, so the formula's URLs only work once it is published):
+**By hand, if the tap's workflow is not set up yet** (each release, after it is published) (a draft's files cannot be downloaded by the public, so the formula's URLs only work once it is published):
 
 ```sh
 gh release download vX.Y.Z --repo johndfowler/burgee --pattern burgee.rb --pattern SHA256SUMS --dir /tmp/burgee-formula
