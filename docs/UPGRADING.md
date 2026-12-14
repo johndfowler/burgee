@@ -1,0 +1,44 @@
+# Upgrading to 1.0
+
+This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.md](../CHANGELOG.md), which lists every change by release. From 1.0.0 burgee follows Semantic Versioning; [API.md](API.md) says what is public and what counts as breaking.
+
+**Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
+
+## From 0.10.0
+
+### Behavior you will see
+
+- **Approval prompts show the full action.** The tier 2 prompt in your editor now includes `Runs:` (the tool call's own command), `Target:` (up to three paths, resolved), and `Rule:` (the rule ID that asks), and says when the agent's title is not the command. A remote approval handler gets the rule ID but never the command or a path. Anything that parsed the prompt text should parse `_meta.burgee` instead; prompt wording is not part of the public API.
+- **Cost pressure notices.** The step that brings a budget to 80% of its cap, and a step that costs well above the recent baseline, each produce one status line, a `burgee cost_pressure` span, a ledger record, and an event-sink notice. They never change a decision.
+
+### Records and integrations
+
+- **Event sink.** Decision events carry `actionClass` and `rule`. Notice events can have `code: "cost_pressure"` with `pressure`, `spent`, and `cap`. A consumer that validates against a closed list of notice codes must accept the new one. OCSF events carry the same values under `unmapped`.
+- **Spans.** Decision spans add `burgee.action_class` and `burgee.rule`; the new `burgee cost_pressure` span is not an error span.
+- **Decision ledger.** A **new** ledger is written as record version 3 (receipts): decision records add `actionClass`, `rule`, `approver`, `paramsHash` (an HMAC of the parameters keyed from the ledger key, never the text), and the 16-hex labels `principal`, `service`, and `roleScope`; new `outcome`, `context`, `cost_pressure`, and (with `checkpointEvery`) `checkpoint` records. **An existing ledger keeps its version** (1 or 2) when 1.0 appends to it, and every version verifies. Start a new ledger file to get version 3. Tools that read ledgers should ignore record types they do not know.
+- **Anchoring.** `burgee --verify-ledger <file> --anchor <anchor-file>` checks and extends a list of heads you keep where the agent cannot write. This replaces copying the head hash by hand.
+
+### New settings (all optional)
+
+| Key | What it does |
+|---|---|
+| `ledger.checkpointEvery` | A signed `checkpoint` record after every N decisions. |
+| `ledger.principal` | Who the receipts are for (recorded only as a hash). Default: the OS user name. |
+
+### New commands
+
+- `burgee drill --framework aarm`: the AARM conformance mapping (self-assessed), R1 to R9.
+
+### `--remote`
+
+Unchanged in 1.0. The `score_action` tool definition is the one 0.9.0 pinned, so `--remote` keeps working with the same fingerprint. If you are on 0.8.0 or earlier, read the 0.9.0 note in the CHANGELOG first: those releases turn remote scoring off for the run once the public scorer serves the newer description, and keep the local tier.
+
+## From earlier 0.x releases
+
+Upgrade through the "Read before you upgrade" notes in the CHANGELOG for each release you skip. The ones most likely to need action:
+
+- **Intent tokens (0.7.0 and later):** each restart needs a fresh token (a new `jti`); with `requireCnf: false` and no ledger, set `plan.intentToken.replayStore` or every token is refused.
+- **Budget hand-back (0.7.0 and later):** on by default at 80% of the cap; `"budget": {"handBackAt": null}` turns it off. The hard stop at the cap is unchanged.
+- **Removed exports (0.8.0):** `splitCommand` (use `parseShell(line).segments`) and `PLAN_CODES`, from `@johndfowler/burgee/core` and `@johndfowler/burgee-core`.
+- **Hybrid ledger signatures:** a ledger started before hybrid signatures stays Ed25519-only (record version 1) and still verifies; pin both keys (`--ledger-key`, `--ledger-pq-key`) on a hybrid ledger.
+- **Tighter rules in 0.9.0 and 0.10.0:** agent settings that run commands, supply-chain installs from URLs and look-alike names, named credential and defense-evasion asks, MCP server lists with a `command`, and agent-browser typing into secret fields are refused (tier 3).
