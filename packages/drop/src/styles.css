@@ -75,3 +75,8 @@ th, td {
   padding: 0.5rem;
   border-bottom: 1px solid #e5e7eb;
 }
+
+.note {
+  font-size: 0.8rem;
+  color: #4b5563;
+}

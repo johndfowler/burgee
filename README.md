@@ -388,7 +388,7 @@ npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz
 npx burgee --version
 ```
 
-For a zero-install offline playground in any browser, build [`packages/drop`](packages/drop) (`pnpm --filter @johndfowler/burgee-drop build`) and deploy its generated static site with Vercel Drop.
+For a zero-install offline playground in any browser, build [`packages/drop`](packages/drop) (`pnpm --filter @johndfowler/burgee-drop build`) and deploy its generated static site with Vercel Drop. The page scores one command, or a sequence of commands (one per line, with `> ` lines as the output of the step above) through the same session memory the gate keeps, so you can watch a secret in search output close the network for the next step. All of it runs in the page; nothing is sent anywhere.
 
 ## Use it with fx
 
