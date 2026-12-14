@@ -1,0 +1,130 @@
+{
+  "_comment": "Test data for scripts/kev-check.mjs. The Vite entry and its GitHub advisory ranges are copied from the CISA KEV catalog 2026.12.11 and GHSA-p4f5-76q4-ffq7 as read on 2026-12-13. Every package named fixture-* and every CVE-2099-* is made up for the tests.",
+  "kev": {
+    "title": "fixture",
+    "catalogVersion": "fixture-2026-12-13",
+    "dateReleased": "2026-12-13T00:00:00.000Z",
+    "count": 3,
+    "vulnerabilities": [
+      {
+        "cveID": "CVE-2026-140097",
+        "vendorProject": "Vite",
+        "product": "Vite",
+        "vulnerabilityName": "Vite Improper Encoding or Escaping of Output Vulnerability",
+        "dateAdded": "2026-12-11",
+        "notes": "https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7 ; https://nvd.nist.gov/vuln/detail/CVE-2026-140097"
+      },
+      {
+        "cveID": "CVE-2099-0001",
+        "vendorProject": "Synthetic",
+        "product": "fixture-alias",
+        "vulnerabilityName": "Made-up entry matched through an OSV alias",
+        "dateAdded": "2026-12-13",
+        "notes": "No advisory link; matched because OSV lists this CVE as an alias."
+      },
+      {
+        "cveID": "CVE-2099-0002",
+        "vendorProject": "Synthetic",
+        "product": "fixture-ghsa",
+        "vulnerabilityName": "Made-up entry matched through a cited GHSA",
+        "dateAdded": "2026-12-13",
+        "notes": "https://github.com/advisories/GHSA-2222-3333-4444 ; matched because OSV returns this GHSA, which has no CVE alias."
+      }
+    ]
+  },
+  "osv": {
+    "fixture-alias@1.0.0": [
+      "GHSA-xxxx-xxxx-xxx2"
+    ],
+    "fixture-ghsa@2.0.0": [
+      "GHSA-2222-3333-4444"
+    ],
+    "tar@8.1.7": [
+      "GHSA-cccc-cccc-cccc"
+    ],
+    "fixture-withdrawn@1.0.0": [
+      "GHSA-wwww-wwww-wwww"
+    ]
+  },
+  "vulns": {
+    "GHSA-xxxx-xxxx-xxx2": {
+      "id": "GHSA-xxxx-xxxx-xxx2",
+      "aliases": [
+        "CVE-2099-0001"
+      ]
+    },
+    "GHSA-2222-3333-4444": {
+      "id": "GHSA-2222-3333-4444",
+      "aliases": []
+    },
+    "GHSA-cccc-cccc-cccc": {
+      "id": "GHSA-cccc-cccc-cccc",
+      "aliases": [
+        "CVE-2099-9999"
+      ]
+    },
+    "GHSA-wwww-wwww-wwww": {
+      "id": "GHSA-wwww-wwww-wwww",
+      "aliases": [
+        "CVE-2099-0001"
+      ],
+      "withdrawn": "2026-12-13T00:00:00Z"
+    }
+  },
+  "advisories": {
+    "GHSA-p4f5-76q4-ffq7": {
+      "ghsa_id": "GHSA-p4f5-76q4-ffq7",
+      "cve_id": "CVE-2026-140097",
+      "vulnerabilities": [
+        {
+          "package": {
+            "ecosystem": "npm",
+            "name": "vite"
+          },
+          "vulnerable_version_range": ">=8.3.0,<=8.3.6",
+          "patched_versions": "8.3.7"
+        },
+        {
+          "package": {
+            "ecosystem": "npm",
+            "name": "vite"
+          },
+          "vulnerable_version_range": ">=8.2.0,<=8.2.4",
+          "patched_versions": "8.2.5"
+        },
+        {
+          "package": {
+            "ecosystem": "npm",
+            "name": "vite"
+          },
+          "vulnerable_version_range": ">=8.0.0,<=8.1.6",
+          "patched_versions": "8.1.7"
+        },
+        {
+          "package": {
+            "ecosystem": "npm",
+            "name": "vite"
+          },
+          "vulnerable_version_range": ">=7.0.0,<=7.3.7",
+          "patched_versions": "7.3.8"
+        },
+        {
+          "package": {
+            "ecosystem": "npm",
+            "name": "vite"
+          },
+          "vulnerable_version_range": ">= 4.0.0,<=6.4.5",
+          "patched_versions": "6.4.6"
+        },
+        {
+          "package": {
+            "ecosystem": "npm",
+            "name": "vite-plus"
+          },
+          "vulnerable_version_range": "<=1.5.0",
+          "patched_versions": "1.5.1"
+        }
+      ]
+    }
+  }
+}

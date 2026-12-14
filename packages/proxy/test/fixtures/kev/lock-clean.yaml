@@ -1,0 +1,52 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+
+packages:
+
+  pnpm@12.21.0:
+    resolution: {}
+
+snapshots:
+
+  pnpm@12.21.0: {}
+
+---
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+
+importers:
+
+  .:
+    devDependencies:
+      vite:
+        specifier: ^8.0.0
+        version: 8.4.2
+
+packages:
+
+  '@fixture/scoped@1.0.0':
+    resolution: {integrity: sha512-fixture}
+
+  fixture-alias@1.0.1:
+    resolution: {integrity: sha512-fixture}
+
+  fixture-ghsa@2.0.1:
+    resolution: {integrity: sha512-fixture}
+
+  tar@8.1.7:
+    resolution: {integrity: sha512-fixture}
+
+  vite@8.4.2:
+    resolution: {integrity: sha512-fixture}
+
+
+snapshots:
+
+  vite@8.4.2: {}
