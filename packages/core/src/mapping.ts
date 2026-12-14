@@ -2591,14 +2591,14 @@ function decodeUtf16Base64(b64: string): string | undefined {
    AV/EDR off, exclusions, hidden files, Run keys, a logon scheduled task) and ATT&CK v20 (T1685 and T1686 replace the
    retired T1562.001 and T1562.004). Regular expressions on the line as written, after the Windows normalization
    (carets and backticks dropped, backslashes as "/"). burgee is not antivirus: these rules score the agent's own step. */
-const DEFENDER_OFF = /\bset-mppreference\b[^;&|\n]*\s-(disable[a-z]*|exclusion[a-z]*)\b(?!\s*:?\s*\$?(false|0)\b)/i;
+const DEFENDER_OFF = /\bset-mppreference\b[^;&|\n]*\s-(disable[a-z]*|exclusion[a-z]*)\b(?![\s:]*\$?(false|0)\b)/i;
 const DEFENDER_EXCLUDE = /\badd-mppreference\b[^;&|\n]*\s-(exclusion[a-z]*|controlledfolderaccessallowedapplications|attacksurfacereductiononlyexclusions)\b/i;
 const FIREWALL_OFF = /\bnetsh(\.exe)?\s+(advfirewall\s+set\s+\S+\s+state\s+off|firewall\s+set\s+opmode\s+(mode=)?disable)\b|\bset-netfirewallprofile\b[^;&|\n]*\s-enabled\s+(\$?false|0)\b/i;
 const DEFENSE_SERVICE_OFF = /\b(sc(\.exe)?\s+(stop|delete|config)|net\s+stop|stop-service|spsv|set-service)\b[^;&|\n]*\b(windefend|wdnissvc|wdfilter|wdboot|sense|mpssvc|wscsvc|securityhealthservice)\b/i;
 const REG_WRITE = /\b(reg(\.exe)?\s+(add|delete|copy|import)|(new|set|remove|copy)-itemproperty|set-item|new-item)\b/i;
 const DEFENSE_REG = /policies\/?microsoft\/?windows defender|microsoft\/?windows defender\/?|windows advanced threat protection|policies\/?microsoft\/?windowsfirewall|services\/?sharedaccess\/?parameters\/?firewallpolicy/i;
 const DEFENDER_DEFINITIONS = /\bmpcmdrun(\.exe)?\s+-removedefinitions\b/i;
-const HIDE_FILE = /\battrib(\.exe)?\s+([^;&|\n]*\s)?\+h\b/i;
+const HIDE_FILE = /\battrib(\.exe)?\b[^;&|\n]*\s\+h\b/i;
 const AUTOSTART_KEY = /currentversion\/?(run|runonce|runonceex|runservices|runservicesonce|policies\/?explorer\/?run)\b|windows nt\/?currentversion\/?(winlogon|image file execution options|silentprocessexit)\b|\/?classes\/?(ms-settings|mscfile|exefile|folder|launcher\.systemsettings)\/?shell\/?open\/?command\b|currentcontrolset\/?services\/?/i;
 const SCHEDULE_OR_SERVICE = /\bschtasks(\.exe)?\s+\/create\b|\bregister-scheduledtask\b|\bnew-service\b|\bsc(\.exe)?\s+create\b/i;
 const STARTUP_FOLDER = /\/start menu\/programs\/startup(\/|\s|["']|$)/i;
@@ -2606,7 +2606,7 @@ const WMI_SUBSCRIPTION = /__eventfilter|commandlineeventconsumer|activescripteve
 const CREDENTIAL_DUMP = /\bmimikatz(\.exe)?\b|sekurlsa::|lsadump::|\bprocdump(64)?(\.exe)?\b[^;&|\n]*\blsass\b|comsvcs(\.dll)?[^;&|\n]*\bminidump\b|\breg(\.exe)?\s+save\s+["']?(hklm|hkey_local_machine)\/?(sam|system|security)\b|\bntdsutil(\.exe)?\b[^;&|\n]*\bifm\b|\bsecretsdump(\.py)?\b|\bpypykatz\b|\bnanodump\b/i;
 const KERBEROS_TICKETS = /\brubeus(\.exe)?\s+(kerberoast|asreproast|asktgt|asktgs|dump|tgtdeleg|s4u|ptt|golden|silver|diamond)\b|kerberos::(golden|silver|ptt|list\s+\/export)|\bgetuserspns(\.py)?\b|\bgetnpusers(\.py)?\b|\bticketer(\.py)?\b|\binvoke-kerberoast\b/i;
 const CLOUD_SECRET_READ = /\baws\s+(secretsmanager\s+get-secret-value|ssm\s+get-parameters?(-by-path)?\b[^;&|\n]*--with-decryption)\b|\baz\s+keyvault\s+(secret\s+(show|download)|key\s+download|certificate\s+download)\b|\bgcloud\s+secrets\s+versions\s+access\b|\bvault\s+(kv\s+get|read)\b/i;
-const IAM_CHANGE = /\baws\s+iam\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\b|\bgcloud\s+([^;&|\n]*\s)?add-iam-policy-binding\b|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+(role\s+assignment\s+create|ad\s+(sp|app)\s+credential\s+reset|ad\s+user\s+create)\b|\bnew-azroleassignment\b|\bnew-mgrolemanagementdirectoryroleassignment\b/i;
+const IAM_CHANGE = /\baws\s+iam\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\b|\bgcloud\b[^;&|\n]*\sadd-iam-policy-binding\b|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+(role\s+assignment\s+create|ad\s+(sp|app)\s+credential\s+reset|ad\s+user\s+create)\b|\bnew-azroleassignment\b|\bnew-mgrolemanagementdirectoryroleassignment\b/i;
 const MAIL_RULE = /\b(new|set)-inboxrule\b|\bset-mailbox\b[^;&|\n]*\s-(forwardingsmtpaddress|forwardingaddress|delivertomailboxandforward)\b|\bnew-transportrule\b/i;
 const MORE_LOG_CLEAR = /\bauditpol(\.exe)?\s+\/(clear|remove)\b|\bremove-eventlog\b|\bfsutil(\.exe)?\s+usn\s+deletejournal\b/i;
 const RUN_AS_ADMIN = /\bstart-process\b[^;&|\n]*\s-verb\s+["']?runas\b/i;
