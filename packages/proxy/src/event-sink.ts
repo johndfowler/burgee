@@ -25,6 +25,9 @@ export const ExportedDecisionSchema = z.strictObject({
   personAnswer: z.enum(["allow_once", "allow_always", "allow_always_downgraded", "reject", "cancelled", "error"]).optional(),
   /* With WAG: a salted hash of the agent the grant names (16 hex characters). Never the raw id or a token. */
   agentHash: AgentHash.optional(),
+  /* 1.0 item 9: the AARM-mapped action class and the stable ID of the rule that decided (closed vocabulary). */
+  actionClass: z.enum(["forbidden", "context_deny", "context_allow", "step_up", "defer"]).optional(),
+  rule: SafeLabel.optional(),
   timestamp: z.string().datetime(),
 });
 

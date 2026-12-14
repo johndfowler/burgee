@@ -15,7 +15,7 @@ const notice: ExportedEvent = { type: "notice", sessionId: "s1", code: "unasked_
 const ALLOWED = new Set(["class_uid", "class_name", "category_uid", "category_name", "activity_id", "activity_name", "type_uid", "type_name", "time", "time_dt",
   "severity_id", "severity", "status_id", "status", "action_id", "action", "disposition_id", "disposition", "is_alert", "metadata", "version", "product", "name",
   "vendor_name", "profiles", "api", "operation", "service", "actor", "app_name", "session", "uid", "src_endpoint", "svc_name", "attacks", "technique", "unmapped",
-  "burgee_type", "tier", "signals", "decision", "reason", "cost", "spent", "cap", "scorer", "plan", "person_answer", "agent_hash", "code", "notice_action"]);
+  "burgee_type", "tier", "signals", "decision", "reason", "cost", "spent", "cap", "scorer", "plan", "person_answer", "agent_hash", "action_class", "rule", "code", "notice_action"]);
 const keysOf = (v: unknown, out: string[] = []): string[] => {
   if (Array.isArray(v)) v.forEach((x) => keysOf(x, out));
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.push(k); keysOf(x, out); }
@@ -87,5 +87,18 @@ describe("burgee.json events.format and events.include", () => {
     expect(parseConfig({ events: { url: "https://x.example/e", format: "ocsf", include: { decisions: ["deny"], minTier: 2, notices: true } } }).events?.format).toBe("ocsf");
     expect(() => parseConfig({ events: { url: "https://x.example/e", format: "cef" } })).toThrow();
     expect(() => parseConfig({ events: { url: "https://x.example/e", include: { decisions: ["maybe"] } } })).toThrow();
+  });
+});
+
+describe("action class and rule (1.0 item 9)", () => {
+  it("the sink schema accepts them, and OCSF carries them in unmapped", async () => {
+    const { ExportedDecisionSchema } = await import("../src/event-sink.js");
+    const e = decision({ actionClass: "forbidden", rule: "signal.secrets" });
+    expect(ExportedDecisionSchema.parse(e)).toMatchObject({ actionClass: "forbidden", rule: "signal.secrets" });
+    expect(() => ExportedDecisionSchema.parse(decision({ actionClass: "maybe" as never }))).toThrow();
+    expect(() => ExportedDecisionSchema.parse(decision({ rule: "signal secrets; rm -rf" }))).toThrow();
+    const o = toOcsf(e, "1.0.0") as unknown as { unmapped: Record<string, unknown> };
+    expect(o.unmapped).toMatchObject({ action_class: "forbidden", rule: "signal.secrets" });
+    for (const k of keysOf(o)) expect(ALLOWED.has(k), k).toBe(true);
   });
 });

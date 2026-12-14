@@ -59,6 +59,9 @@ export type LedgerDecision = {
   handBack?: string;
   /* With a bound intent token: the first 16 hex characters of the token's SHA-256. Never the token. */
   intent?: string;
+  /* 1.0 item 9: AARM-mapped action class (self-assessed) and the stable ID of the rule that decided. */
+  actionClass?: string;
+  rule?: string;
 };
 
 export type LedgerRecord = Record<string, unknown> & { v: number; seq: number; prev: string; alg: LedgerAlg; hash: string; sig: string; pqSig?: string };

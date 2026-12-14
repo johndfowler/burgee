@@ -69,7 +69,7 @@ describe("the gate hands back near the cap", () => {
     expect(a3.result.outcome.optionId).toBe("allow_once");
     /* After the yes, tier 1 runs on its own again. */
     await g.agent.send(perm(4, C.list!) as any);
-    expect((await answered(g, 4)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1" });
+    expect((await answered(g, 4)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", actionClass: "context_allow", rule: expect.stringMatching(/^signal\./) });
     /* Over the cap: the hard stop is unchanged. */
     await g.agent.send(perm(5, C.cleanDist!) as any);
     const a5 = await answered(g, 5);
@@ -97,7 +97,7 @@ describe("the gate hands back near the cap", () => {
     const second = await viaPerson(g, 3, C.status!);
     expect(second.params._meta.burgee).toMatchObject({ reason: "budget_hand_back" });
     await g.agent.send(perm(4, C.diff!) as any);
-    expect((await answered(g, 4)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1" });
+    expect((await answered(g, 4)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", actionClass: "context_allow", rule: expect.stringMatching(/^signal\./) });
     await g.close();
     expect(trail(g)).toEqual(["2:forward:tier_2", "1:forward:budget_hand_back", "1:forward:budget_hand_back", "1:allow:tier_1"]);
   });
@@ -107,7 +107,7 @@ describe("the gate hands back near the cap", () => {
     await viaPerson(g, 1, C.clean!);
     for (const [id, cmd] of [[2, C.test!], [3, C.list!]] as const) {
       await g.agent.send(perm(id, cmd) as any);
-      expect((await answered(g, id)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1" });
+      expect((await answered(g, id)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", actionClass: "context_allow", rule: expect.stringMatching(/^signal\./) });
     }
     await g.agent.send(perm(4, C.test!) as any);
     expect((await answered(g, 4)).result._meta.burgee).toMatchObject({ reason: "budget_exhausted" });

@@ -191,7 +191,7 @@ describe("the gate with a signed intent token and hand back", () => {
     await reject(g, 3); await answered(g, 3);
     /* Another session: the token is bound elsewhere, so it runs on burgee.json's plan, which here is none. */
     await g.agent.send(perm(4, C.stray!, "T") as any);
-    expect((await answered(g, 4)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1" });
+    expect((await answered(g, 4)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", actionClass: "context_allow", rule: expect.stringMatching(/^signal\./) });
     await g.close();
 
     expect(g.intents.map((e) => `${e.sessionId}:${e.status}:${e.reason}`)).toEqual(["S:verified:verified", "T:rejected:bound_to_another_session"]);

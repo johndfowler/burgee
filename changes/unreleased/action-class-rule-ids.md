@@ -1,0 +1,4 @@
+---
+section: Added
+---
+- **Action class and rule ID on every decision** (1.0 item 9). Each decision now carries `actionClass` (`forbidden`, `context_deny`, `context_allow`, `step_up`, or `defer`, reserved for later; burgee's own conformance mapping, self-assessed, to the AARM paper's classes, R1 and R3) and `rule`, the stable ID of the rule that decided (`signal.secrets`, `policy.budget_exhausted`). They appear in the gate's answer (`_meta.burgee`), the span (`burgee.action_class`, `burgee.rule`), each ledger decision record, and the event sink (burgee schema and OCSF `unmapped`). Labels only: they never change a decision. New exports `actionClass`, `decidingRule`, `decidingSignal`, `ACTION_CLASSES`. The `score_action` tool definition is unchanged, so the `--remote` pin still holds. The status line's decision text is unchanged.

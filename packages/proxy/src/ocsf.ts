@@ -47,7 +47,8 @@ export function toOcsf(e: ExportedEvent, productVersion: string): OcsfEvent {
   const o = outcome(e);
   const unmapped: Record<string, unknown> = e.type === "decision"
     ? { burgee_type: "decision", tier: e.tier, signals: e.signals, decision: e.decision, reason: e.reason, cost: e.cost, spent: e.spent, cap: e.cap, scorer: e.scorer,
-        ...(e.plan ? { plan: e.plan } : {}), ...(e.personAnswer ? { person_answer: e.personAnswer } : {}), ...(e.agentHash ? { agent_hash: e.agentHash } : {}) }
+        ...(e.plan ? { plan: e.plan } : {}), ...(e.personAnswer ? { person_answer: e.personAnswer } : {}), ...(e.agentHash ? { agent_hash: e.agentHash } : {}),
+        ...(e.actionClass ? { action_class: e.actionClass } : {}), ...(e.rule ? { rule: e.rule } : {}) }
     : { burgee_type: "notice", code: e.code, tier: e.tier, signals: e.signals, notice_action: e.action };
   for (const k of Object.keys(unmapped)) if (unmapped[k] === undefined) delete unmapped[k];
   return {
