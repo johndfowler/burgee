@@ -156,6 +156,9 @@ export type LedgerOptions = {
   pqKeyFile?: string;
   /* Which ML-DSA-65 implementation signs. Defaults to node:crypto when the runtime has it, else @noble/post-quantum. */
   mlDsa?: MlDsaBackend;
+  /* 1.0 item 11: after every N decision records in the file, write a signed "checkpoint" record naming how many decision
+     records the ledger holds so far. Verify checks each checkpoint's count against its own. Off when absent. */
+  checkpointEvery?: number;
 };
 
 /* Opens a ledger file for appending. A new file starts with a genesis record that carries the public key (and, for a
@@ -168,6 +171,7 @@ export function openLedger(o: LedgerOptions): Ledger {
   let prev = GENESIS_PREV;
   let alg: LedgerAlg = o.alg ?? LEDGER_DEFAULT_ALG;
   let genesisPqKey: string | undefined;
+  let decisionCount = 0;
   const current = readIfExists(o.path);
   if (current !== undefined) {
     const lines = current.split("\n").filter((l) => l.trim().length > 0);
@@ -181,6 +185,7 @@ export function openLedger(o: LedgerOptions): Ledger {
       const r = JSON.parse(last) as { seq?: unknown; hash?: unknown };
       if (typeof r.seq !== "number" || typeof r.hash !== "string") throw new Error(`burgee: the ledger's last line is not a ledger record: ${o.path}`);
       seq = r.seq; prev = r.hash;
+      for (const l of lines) if (l.includes('"type":"decision"')) decisionCount++;
     }
   }
   const backend = o.mlDsa ?? mlDsa();
@@ -213,6 +218,9 @@ export function openLedger(o: LedgerOptions): Ledger {
         ...(d.personAnswer ? { personAnswer: d.personAnswer } : {}), ...(d.agentHash ? { agentHash: d.agentHash } : {}),
         ...(d.handBack ? { handBack: d.handBack } : {}), ...(d.intent ? { intent: d.intent } : {}),
       });
+      decisionCount++;
+      const every = o.checkpointEvery;
+      if (every !== undefined && every > 0 && decisionCount % every === 0) write({ type: "checkpoint", decisions: decisionCount });
     },
     event(e) {
       const hex = (v: string) => { if (!/^[0-9a-f]{64}$/.test(v)) throw new Error("burgee: a ledger hash must be 64 hex characters"); return v; };
@@ -304,6 +312,7 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
     if (!b64ok(r.sig) || !b64ok(r.pqSig)) return fail("a signature is not in canonical base64 (the record's bytes were changed)");
     if (lines[i] !== JSON.stringify(r)) return fail("the line is not in the exact form burgee writes (the record's bytes were changed)");
     if (r.type === "decision") decisions++;
+    if (r.type === "checkpoint" && r.decisions !== decisions) return fail(`checkpoint names ${JSON.stringify(r.decisions)} decisions, but ${decisions} came before it (a decision record was removed or added)`);
     prev = r.hash;
   }
   return { ok: true, count: lines.length, decisions, head: prev, keyId, alg, ...(pqKey ? { pqKeyId: pqKeyIdOf(pqKey) } : {}) };
@@ -314,4 +323,52 @@ export function formatVerify(file: string, r: VerifyResult): string {
   return r.ok
     ? `burgee: ledger OK  ${file}  ${r.count} records (${r.decisions} decisions)  ${r.alg}  key ${r.keyId}\n        head ${r.head}`
     : `burgee: ledger BROKEN  ${file}  at seq ${r.brokenSeq} (line ${r.line}), ${r.count} records before it verified\n        ${r.problem}`;
+}
+
+/* 1.0 item 11: anchoring. An anchor file is JSON Lines of {"seq","hash"} heads, one per verify, kept where the agent
+   cannot write (another machine, a git repo the agent has no push to, a ticket). checkAnchor runs after verifyLedger
+   passed: every anchored head must still be in the ledger at its seq with the same hash. A ledger rewritten from the
+   start with the same key, or cut short, fails here even though its own chain verifies. Honest limit: an anchor only
+   helps if the agent cannot reach it; an anchor file in the agent's working tree proves nothing. */
+export type AnchorHead = { seq: number; hash: string };
+export type AnchorResult =
+  | { ok: true; checked: number; head: AnchorHead; appended: boolean }
+  | { ok: false; checked: number; problem: string };
+
+export function parseAnchor(text: string): AnchorHead[] {
+  const out: AnchorHead[] = [];
+  for (const [i, l] of text.split("\n").entries()) {
+    if (l.trim().length === 0) continue;
+    let r: unknown;
+    try { r = JSON.parse(l); } catch { throw new Error(`burgee: anchor line ${i + 1} is not valid JSON`); }
+    const h = r as Partial<AnchorHead>;
+    if (typeof h.seq !== "number" || !Number.isInteger(h.seq) || h.seq < 0 || typeof h.hash !== "string" || !/^[0-9a-f]{64}$/.test(h.hash)) {
+      throw new Error(`burgee: anchor line ${i + 1} is not a {"seq","hash"} head`);
+    }
+    out.push({ seq: h.seq, hash: h.hash });
+  }
+  return out;
+}
+
+/* Checks a verified ledger's text against the anchored heads. Returns the ledger's current head and whether it is newer
+   than the last anchored one (the caller appends it). */
+export function checkAnchor(ledgerText: string, anchors: readonly AnchorHead[]): AnchorResult {
+  const lines = ledgerText.split("\n").filter((l) => l.trim().length > 0);
+  const hashAt = (seq: number) => { const l = lines[seq]; return l === undefined ? undefined : (JSON.parse(l) as { hash?: unknown }).hash; };
+  let checked = 0;
+  for (const a of anchors) {
+    const found = hashAt(a.seq);
+    if (found === undefined) return { ok: false, checked, problem: `anchored head at seq ${a.seq} is past the ledger's end (${lines.length} records): the ledger was cut short or rewritten` };
+    if (found !== a.hash) return { ok: false, checked, problem: `anchored head at seq ${a.seq} does not match the ledger's record there: the ledger was rewritten` };
+    checked++;
+  }
+  const head = { seq: lines.length - 1, hash: String(hashAt(lines.length - 1)) };
+  const last = anchors.at(-1);
+  return { ok: true, checked, head, appended: last === undefined || head.seq > last.seq };
+}
+
+export function formatAnchor(file: string, r: AnchorResult): string {
+  return r.ok
+    ? `burgee: anchor OK  ${file}  ${r.checked} anchored head${r.checked === 1 ? "" : "s"} matched${r.appended ? `; head seq ${r.head.seq} added` : "; nothing new to add"}`
+    : `burgee: anchor BROKEN  ${file}  after ${r.checked} matched\n        ${r.problem}`;
 }

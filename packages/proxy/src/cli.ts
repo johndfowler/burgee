@@ -38,6 +38,8 @@ Options:
   --ledger-key <file>    With --verify-ledger: the Ed25519 public key to pin (<ledger>.key.pub)
   --ledger-pq-key <file> With --verify-ledger: the ML-DSA-65 public key to pin (<ledger>.key.mldsa.pub); also
                          requires the ledger to be hybrid (Ed25519+ML-DSA-65), so a downgraded rewrite fails
+  --anchor <file>        With --verify-ledger: check every head saved in <file> is still in the ledger, then add the
+                         current head. Keep the file where the agent cannot write it
                          On exit, burgee prints the ledger's head hash; copy it off the machine.
   --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
   --events-url <url>     Ship closed-set decision and notice events off the hot path
@@ -88,24 +90,35 @@ const { values } = parseArgs({
     config: { type: "string" }, remote: { type: "boolean" }, "no-person": { type: "boolean" },
     "trace-file": { type: "string" }, "approval-url": { type: "string" }, "events-url": { type: "string" },
     ledger: { type: "string" }, "verify-ledger": { type: "string" }, "ledger-key": { type: "string" },
-    "ledger-pq-key": { type: "string" },
+    "ledger-pq-key": { type: "string" }, anchor: { type: "string" },
     quiet: { type: "boolean" }, "no-color": { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
   strict: true,
 });
 if (values.help) { process.stdout.write(HELP); process.exit(0); }
 if (values.version) { process.stdout.write(VERSION + "\n"); process.exit(0); }
-const { formatVerify, loadOrCreateKey, openLedger, verifyLedger } = await import("./ledger.js");
+const { checkAnchor, formatAnchor, formatVerify, loadOrCreateKey, openLedger, parseAnchor, verifyLedger } = await import("./ledger.js");
 if (values["verify-ledger"]) {
-  const { readFileSync } = await import("node:fs");
+  const { appendFileSync, readFileSync } = await import("node:fs");
   const file = values["verify-ledger"];
   try {
-    const r = verifyLedger(readFileSync(file, "utf8"), {
+    const text = readFileSync(file, "utf8");
+    const r = verifyLedger(text, {
       ...(values["ledger-key"] ? { publicKeyPem: readFileSync(values["ledger-key"], "utf8") } : {}),
       ...(values["ledger-pq-key"] ? { pqPublicKeyJwk: readFileSync(values["ledger-pq-key"], "utf8") } : {}),
     });
     process.stdout.write(formatVerify(file, r) + "\n");
-    process.exit(r.ok ? 0 : 1);
+    if (!r.ok) process.exit(1);
+    const anchorFile = values.anchor;
+    if (anchorFile) {
+      let anchorText = "";
+      try { anchorText = readFileSync(anchorFile, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+      const a = checkAnchor(text, parseAnchor(anchorText));
+      if (a.ok && a.appended) appendFileSync(anchorFile, JSON.stringify(a.head) + "\n", { mode: 0o644 });
+      process.stdout.write(formatAnchor(anchorFile, a) + "\n");
+      process.exit(a.ok ? 0 : 1);
+    }
+    process.exit(0);
   } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
 }
 if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
@@ -162,7 +175,7 @@ const { resolve } = await import("node:path");
 const ledgerPaths = ledgerPathsOf(config, { ...(values.ledger ? { ledger: values.ledger } : {}), ...(values["trace-file"] ? { traceFile: values["trace-file"] } : {}) });
 let ledger;
 try {
-  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION }) : undefined;
+  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}) }) : undefined;
 } catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message}\n`); process.exit(2); }
 /* Self-check: pin burgee's own settings, plan envelope, and program files before the agent starts. */
 let self: SelfCheck | undefined;

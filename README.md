@@ -442,6 +442,7 @@ Options:
 | `--verify-ledger <file>` | Check a ledger by replaying its chain, print the result, and exit: 0 when intact, 1 at the first broken record. Starts no agent. |
 | `--ledger-key <file>` | With `--verify-ledger`: the Ed25519 public key to pin (`<ledger>.key.pub`). |
 | `--ledger-pq-key <file>` | With `--verify-ledger`: the ML-DSA-65 public key to pin (`<ledger>.key.mldsa.pub`). Also requires a hybrid ledger, so an Ed25519-only rewrite fails. |
+| `--anchor <file>` | With `--verify-ledger`: check that every head saved in `<file>` is still in the ledger at the same place, then add the current head. Exit 1 when one is missing or changed. Keep the file where the agent cannot write it. See [Anchoring](#anchoring-heads-off-the-machine). |
 | (no flag) | The [self-check](#self-check-burgee-watches-its-own-files) is on by default; `"selfCheck": false` in `burgee.json` turns it off. On exit with a ledger, burgee prints the ledger's head hash to copy off the machine. |
 | `--quiet` | No status line and no one-line notes on stderr. Same as `"quiet": true` in `burgee.json` or `BURGEE_QUIET=1`. |
 | `--no-color` | No colors on stderr. Same as `NO_COLOR=1`; wins over `FORCE_COLOR`. |
@@ -542,7 +543,7 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
 | `quiet` | `false` | No status line and no one-line notes on stderr. Same as `--quiet`. The one `burgee: STOPPED:` line of the self-check still prints. |
 | `selfCheck` | `true` | Pin the SHA-256 of burgee's settings and program files at start, check them before each decision, and refuse every action once one changed. See [Self-check](#self-check-burgee-watches-its-own-files). |
-| `ledger` | off | `{"path": "decisions.jsonl", "keyFile": …}` keeps the [decision ledger](#decision-ledger-a-signed-track-record); `false` keeps it off even beside `--trace-file`. |
+| `ledger` | off | `{"path": "decisions.jsonl", "keyFile": …, "checkpointEvery": 100}` keeps the [decision ledger](#decision-ledger-a-signed-track-record); `false` keeps it off even beside `--trace-file`. `checkpointEvery` (off by default) adds a signed `checkpoint` record after every N decisions. |
 | `tripwire.deletesInARow` | `5` | After this many deletes in a row, refuse further deletes in the session. `null` turns it off. |
 | `unasked.haltAtTier` | `3` | An action the agent ran without asking is always reported from tier 2 up. From this tier up, burgee also stops the session. `2` is stricter; `null` only reports. |
 | `scoring.mode` | `"local"` | `"remote"` also asks the scorer server. |
@@ -919,6 +920,21 @@ burgee: ledger BROKEN  decisions.jsonl  at seq 4 (line 5), 4 records before it v
 Verify reports the first broken record: an edited record (its hash no longer matches, or, with a recomputed hash, its signature fails), a deleted, inserted, or moved record (the sequence or the previous-hash link breaks), a bad or missing signature (either one, on a hybrid ledger), an algorithm not on the allowlist or not the ledger's own, or, with `--ledger-key` or `--ledger-pq-key`, a genesis key that is not the pinned one. Tests cover each case ([`packages/proxy/test/ledger.test.ts`](packages/proxy/test/ledger.test.ts), [`packages/proxy/test/ledger-pq.test.ts`](packages/proxy/test/ledger-pq.test.ts)). The sample above is the scripted demo's output, which uses fixed demo keys so its recording does not change. In real use, pin both keys: `--ledger-key decisions.jsonl.key.pub --ledger-pq-key decisions.jsonl.key.mldsa.pub`. Pinning the ML-DSA-65 key also requires the ledger to be hybrid, so a ledger rewritten as Ed25519 only (a downgrade) fails.
 
 **What it proves, and what it does not.** The ledger is tamper-evident only: a broken chain shows that something changed after it was written; nothing stops the change. A valid signature shows that the records were signed with that key, nothing more. Whoever holds the private key (including an agent that can read it) can write a whole new, valid chain, so verify without `--ledger-key` only checks the ledger against itself. Pin both public keys, and copy the head hash somewhere the agent cannot reach (another machine, a ticket, a commit) so a rewritten chain shows up. One burgee process should write a given ledger file at a time. If a write fails, burgee says so once on stderr and keeps gating without the ledger; the missing tail shows against a head hash you kept. See the [threat model](docs/threat-model.md).
+
+#### Anchoring heads off the machine
+
+Since 1.0, one flag does the "copy the head hash off the machine" step. `--anchor <file>` reads the heads saved in `<file>` (JSON Lines, `{"seq":…,"hash":…}`), checks each is still in the ledger at that `seq` with that hash, and adds the current head when the ledger has grown:
+
+```text
+$ burgee --verify-ledger decisions.jsonl --ledger-key decisions.jsonl.key.pub --anchor /mnt/audit/decisions.anchor.jsonl
+burgee: ledger OK  decisions.jsonl  6 records (5 decisions)  Ed25519+ML-DSA-65  key e7e7b0deff3762a5
+        head 5945c4cbd938ef4463793363d72825baf3a79f1a40d9bc141174a3f2d0fed70d
+burgee: anchor OK  /mnt/audit/decisions.anchor.jsonl  1 anchored head matched; head seq 5 added
+```
+
+A ledger rewritten from the start with the same key, or cut short, verifies against itself but fails the anchor (`anchor BROKEN`, exit 1). The anchor only helps where the agent cannot reach it: another machine, a mounted share the agent has no write access to, or a file you commit to a repository the agent cannot push to. An anchor file in the agent's working tree proves nothing.
+
+**Checkpoints.** With `"ledger": {"checkpointEvery": N}`, burgee writes a signed `checkpoint` record after every N decision records, naming how many decision records the ledger holds. Verify checks each checkpoint's count against its own, so a decision record removed and the chain re-signed after it shows at the next checkpoint unless the checkpoints were rewritten too (which needs the key; the anchor catches that). Ledgers without checkpoints verify as before.
 
 ### Self-check: burgee watches its own files
 
