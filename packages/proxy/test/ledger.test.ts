@@ -44,7 +44,7 @@ describe("writing a ledger", () => {
     const { lines, ledger } = sample();
     const recs = lines.map((l) => JSON.parse(l));
     expect(recs.map((r) => r.seq)).toEqual([0, 1, 2, 3]);
-    expect(recs[0]).toMatchObject({ type: "genesis", alg: "Ed25519+ML-DSA-65", v: 2, burgee: "test" });
+    expect(recs[0]).toMatchObject({ type: "genesis", alg: "Ed25519+ML-DSA-65", v: 3, burgee: "test" });
     expect(typeof recs[0].key).toBe("string");
     expect(typeof recs[0].pqKey).toBe("string");
     for (const r of recs) { expect(typeof r.sig).toBe("string"); expect(typeof r.pqSig).toBe("string"); }

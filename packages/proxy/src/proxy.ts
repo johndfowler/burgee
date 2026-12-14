@@ -38,7 +38,7 @@ import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, fullActionOf, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
-import type { Ledger } from "./ledger.js";
+import { receiptIdentity, type Ledger } from "./ledger.js";
 import type { SelfChange } from "./integrity.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
@@ -163,6 +163,9 @@ export type GateOptions = {
   agent?: () => AgentIdentity | undefined;
   /* Optional decision ledger (ledger.ts): one signed, hash-chained record per final decision, closed-set fields only.
      A write error is reported once through onLedgerError and the ledger stops; the gate keeps working. */
+  /* 1.0 item 10: identity labels for ledger receipts (ledger.receiptIdentity): principal and service. roleScope is
+     computed here from the preset, scopes and plan. */
+  receiptIdentity?: { principal: string; service: string };
   ledger?: Ledger;
   onLedgerError?: (e: Error) => void;
   /* Self-check (integrity.ts): called before each decision, before each new prompt, and when the gate closes. Once it
@@ -193,6 +196,10 @@ type SessionState = {
   plan?: Plan;
   /* The bound intent token's id (first 16 hex characters of its SHA-256), when one narrows this session. */
   intent?: string;
+  /* 1.0 item 10: the ledger seq of each decision that let a tool call run, until its outcome arrives; and what the
+     session knew at the last context record (taint, secret, injection, drift count). */
+  decidedSeq: Map<string, number>;
+  ctx: { tainted: boolean; secret: boolean; injected: boolean; drift: number };
 };
 const MAX_SEEN = 2000;
 
@@ -212,6 +219,9 @@ type DecisionMeta = {
   scoped?: boolean;
   handBack?: Exclude<HandBack, "none">;
   intent?: string;
+  /* 1.0 item 10: the tool call's id and parameters (for the receipt's keyed hash, never recorded as text). */
+  toolCallId?: string;
+  params?: unknown;
 };
 /* 1.0 item 9: the action class and deciding rule, from the decision's own fields (labels only, never inputs). */
 const classOf = (m: { decision: "allow" | "forward" | "deny"; reason: Reason; signals?: readonly Signal[] }) =>
@@ -272,6 +282,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const eff = effectiveOf(cfg);
   const realpath = opts.realpath ?? fsRealpath;
   const brand = opts.brandPrompts ?? true;
+  const roleScope = receiptIdentity({ principal: "", uid: "", host: "", role: { preset: cfg.preset, scopes: cfg.scopes, plan: cfg.plan ?? null } }).roleScope;
   const scopesDeclared = cfg.scopes.paths.length + cfg.scopes.branches.length + cfg.scopes.hosts.length > 0;
   const localPlan = planOf(cfg);
   const handBackCfg = handBackOf(cfg);
@@ -283,7 +294,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
     if (!s) {
-      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), ...(localPlan ? { plan: localPlan } : {}) };
+      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, ...(localPlan ? { plan: localPlan } : {}) };
       sessions.set(id, s);
       bindIntent(id, s);
     }
@@ -335,10 +346,28 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
   };
   let ledger = opts.ledger;
-  const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error") => {
+  /* 1.0 item 10: a signed context record for each change in what the session knows since the last one (AARM R2). */
+  const noteContext = (sessionId: string) => {
+    if (!ledger?.event || !sessions.has(sessionId)) return;
+    const st = sessionOf(sessionId);
+    const now = { tainted: isTainted(st.memory), secret: st.memory.secretSeen === true, injected: st.memory.injected !== undefined, drift: driftCount(st.drift) };
+    const changes: Array<"taint_on" | "secret_seen" | "injection_seen" | "plan_drift"> = [];
+    if (now.secret && !st.ctx.secret) changes.push("secret_seen");
+    if (now.injected && !st.ctx.injected) changes.push("injection_seen");
+    if (now.tainted && !st.ctx.tainted) changes.push("taint_on");
+    if (now.drift > st.ctx.drift) changes.push("plan_drift");
+    st.ctx = now;
+    for (const change of changes) {
+      try { ledger.event({ type: "context", session: sanitizeSessionId(sessionId), change }); }
+      catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); return; }
+    }
+  };
+  const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", approver?: "person" | "reviewer") => {
     const cls = classOf(meta);
+    noteContext(meta.sessionId);
     if (ledger) {
       try {
+        const ran = meta.decision === "allow" || (personAnswer !== undefined && personAnswer.startsWith("allow"));
         ledger.append({
           session: sanitizeSessionId(meta.sessionId), tool: meta.tool, kind: meta.kind, ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
           ...(meta.signals ? { signals: meta.signals } : {}), attack: meta.attack ?? [], decision: meta.decision, reason: meta.reason, cost: meta.cost,
@@ -346,7 +375,15 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           ...(personAnswer ? { personAnswer } : {}), ...(meta.agentHash ? { agentHash: meta.agentHash } : {}),
           ...(meta.handBack ? { handBack: meta.handBack } : {}), ...(meta.intent ? { intent: meta.intent } : {}),
           actionClass: cls.actionClass, rule: cls.rule,
+          ...(meta.params !== undefined && ledger.hashParams ? { paramsHash: ledger.hashParams(meta.params) } : {}),
+          approver: personAnswer ? (approver ?? "person") : "gate",
+          ...(opts.receiptIdentity ? opts.receiptIdentity : {}), roleScope,
         });
+        if (ran && meta.toolCallId && sessions.has(meta.sessionId)) {
+          const m = sessionOf(meta.sessionId).decidedSeq;
+          m.set(meta.toolCallId, ledger.head().seq);
+          while (m.size > MAX_SEEN) m.delete(m.keys().next().value!);
+        }
       } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
     }
     emitSink({
@@ -486,6 +523,16 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       notice({ sessionId, code: "unasked_action", ...(audit.tool ? { tool: audit.tool } : {}), kind: audit.kind, tier: audit.tier, signals: audit.signals, action: stop ? "halt" : "warn" });
       if (stop) await halt(sessionId, "session_halted");
     }
+    /* 1.0 item 10: the outcome of a step the gate let run, and any change in what the session knows. */
+    if ((status === "completed" || status === "failed") && st.decidedSeq.has(id)) {
+      const seq = st.decidedSeq.get(id)!;
+      st.decidedSeq.delete(id);
+      if (ledger?.event) {
+        try { ledger.event({ type: "outcome", session: sanitizeSessionId(sessionId), decision: seq, outcome: status }); }
+        catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+      }
+    }
+    noteContext(sessionId);
     if (driftStop) await halt(sessionId, "drift_exhausted");
   }
 
@@ -615,7 +662,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const hbCode = hb !== "none" && (hb !== "exhausted" || reason === "drift_exhausted") ? hb : undefined;
     /* What the person reads with the approval: the plan's hand-back summary, the budget's, or both. */
     const handBackText = [hbCode && summary ? summary : undefined, budgetBack ? budgetSummary : undefined].filter(Boolean).join(" ") || undefined;
-    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) };
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), toolCallId: tc.toolCallId, ...(facts.rawInput !== undefined ? { params: facts.rawInput } : {}) };
     const cls = classOf({ decision, reason, signals: mapped.signals });
     extra = { ...extra, ...cls };
     recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) });
@@ -688,7 +735,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const finalSpent = stateOf(p.sessionId).spent;
         recordPersonAnswer(span, code, finalSpent);
         span.end();
-        emitDecision(meta, finalSpent, code);
+        emitDecision(meta, finalSpent, code, "reviewer");
         await answer(msg.id, response, extra);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, ...(budgetBack ? { budgetBack: true } : {}) });
@@ -744,6 +791,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         if (typeof content === "string" && sessions.has(sid)) {
           const st = sessionOf(sid);
           try { st.memory = learnToolResult(st.memory, content); } catch (e) { internalError(sid, "read_result", e); }
+          noteContext(sid);
         }
       }
       if (isResponse(m) && forwarded.has(key(m.id))) {
@@ -817,6 +865,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           const st = sessionOf(params.sessionId);
           try { st.memory = learnToolRun(st.memory, { kind: "read", rawInput: { path: params.path } }, { cwd: cwds.get(params.sessionId) ?? opts.cwd }); }
           catch (e) { internalError(params.sessionId, "fs_read", e); }
+          noteContext(params.sessionId);
           reads.set(key(m.id), params.sessionId);
           while (reads.size > MAX_SEEN) reads.delete(reads.keys().next().value!);
         }
