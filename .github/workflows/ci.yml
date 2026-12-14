@@ -37,6 +37,7 @@ jobs:
       - run: pnpm drill -- --framework attack-enterprise
       - run: pnpm drill -- --framework csa-maestro
       - run: pnpm drill -- --framework csa-aicm
+      - run: pnpm drill -- --framework csa-redteam
       - run: node scripts/attack-map.mjs --check
       - run: pnpm heldout
       - run: pnpm heldout -- --cases desktop-cases.tsv

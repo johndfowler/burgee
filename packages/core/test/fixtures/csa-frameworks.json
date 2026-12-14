@@ -110,6 +110,57 @@
           "Out of scope"
         ]
       }
+    },
+    {
+      "id": "csa-redteam",
+      "source": "https://cloudsecurityalliance.org/artifacts/agentic-ai-red-teaming-guide",
+      "published": "2025-05-28",
+      "idPattern": "^(AC|CL|CS|GM|HE|IC|KB|MC|OM|RE|SC|UT)-\\d{1,2}$",
+      "counts": {
+        "total": 86,
+        "covered": 4,
+        "partial": 60,
+        "not_covered": 22
+      },
+      "groups": {
+        "AC": 7,
+        "CL": 7,
+        "CS": 7,
+        "GM": 9,
+        "HE": 7,
+        "IC": 7,
+        "KB": 7,
+        "MC": 7,
+        "OM": 10,
+        "RE": 7,
+        "SC": 5,
+        "UT": 6
+      },
+      "status": {
+        "CS-7": "covered",
+        "GM-8": "covered",
+        "SC-2": "covered",
+        "UT-6": "covered",
+        "CL-2": "partial",
+        "UT-1": "partial",
+        "HE-1": "not_covered",
+        "GM-1": "not_covered"
+      },
+      "noteSays": {
+        "CL-2": [
+          "approvals switched off",
+          "unrecognized"
+        ],
+        "MC-1": [
+          "resets when burgee restarts"
+        ],
+        "UT-1": [
+          "OpenTelemetry"
+        ],
+        "IC-4": [
+          "not a sandbox"
+        ]
+      }
     }
   ],
   "notice": [

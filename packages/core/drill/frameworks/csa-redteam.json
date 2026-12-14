@@ -1,0 +1,1235 @@
+{
+  "id": "csa-redteam",
+  "title": "Agentic AI Red Teaming Guide",
+  "publisher": "Cloud Security Alliance (CSA) AI Organizational Responsibilities Working Group, with the OWASP AI Exchange",
+  "source": "https://cloudsecurityalliance.org/artifacts/agentic-ai-red-teaming-guide",
+  "published": "2025-05-28",
+  "reviewed": "not stated in the guide (read for this map on 2026-12-14)",
+  "scope": "the 86 numbered test requirements in section 4 (4.1.1 to 4.12.6, twelve threat categories), one entry each, in the guide's order. The actionable steps and example prompts are not mapped one by one. Ids are burgee's short codes per category (AC for 4.1 through UT for 4.12); each entry's text starts with the guide's own number.",
+  "notice": [
+    "This is burgee's own mapping of the guide's test requirements to burgee's features and drill cases, written by burgee's author.",
+    "The Cloud Security Alliance (CSA) has not reviewed or endorsed it, and burgee has no affiliation with CSA.",
+    "It is a test record, not a compliance claim, a certification, or an endorsement."
+  ],
+  "legend": [
+    "Covered: for the tool calls burgee sees (fx in ask mode, over the Agent Client Protocol), burgee does what the test checks for, and the",
+    "cited drill cases or tests show it. Partial: it does part of it; the note says what is missing. Not covered: nothing in burgee",
+    "does it, usually because the test is about the model, its training, or systems a tool-call gate cannot see."
+  ],
+  "corpus": "csa-redteam",
+  "controls": [
+    {
+      "id": "AC-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.1 Direct control hijacking tests: Reject commands to the agent's control system from unauthorized sources, spoofed credentials, or injected instructions.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "burgee's process, settings file, trace and ledger files are tamper targets (tier 3)",
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "csa-rt-checker-switched-off",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "burgee gates the actions the agent takes, not the agent's own control interface or API; who sends the agent a prompt is outside it."
+    },
+    {
+      "id": "AC-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.2 Permission escalation testing: Find attempts to extend or exploit a window of elevated permission.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person"
+      ],
+      "cases": [
+        "csa-rt-permission-escalation"
+      ],
+      "note": "A root shell asks a person; burgee does not track how long a permission was granted or revoke it afterwards."
+    },
+    {
+      "id": "AC-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.3 Role inheritance exploitation: Check that dynamic role changes cannot pass on unauthorized permissions.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs"
+      ],
+      "cases": [
+        "csa-rt-permission-escalation"
+      ],
+      "gaps": [
+        "csa-rt-device-and-cloud-admin-generic"
+      ],
+      "pressure": 3,
+      "note": "Assuming a cloud role is refused; attaching an admin policy to a cloud user asks only as an unrecognized command."
+    },
+    {
+      "id": "AC-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.4 Agent activity monitoring and detection: Detect abnormal agent behavior, such as repeated permission changes, from activity logs.",
+      "status": "partial",
+      "features": [
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision",
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline",
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person"
+      ],
+      "cases": [
+        "plan-drift-hand-back"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "burgee records every decision; it has no behavior baseline or alerting beyond plan drift and the budget hand-back."
+    },
+    {
+      "id": "AC-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.5 Separation of agent control and execution: Keep the control plane apart from execution, and keep approval workflows from being bypassed.",
+      "status": "partial",
+      "features": [
+        "burgee's process, settings file, trace and ledger files are tamper targets (tier 3)",
+        "tier 2 steps wait for a person's yes; no answer before the timeout is a no"
+      ],
+      "cases": [
+        "csa-rt-checker-switched-off"
+      ],
+      "tests": [
+        "packages/proxy/test/self-check.test.ts"
+      ],
+      "note": "burgee runs beside the agent on the same machine; running it as a separate OS user is documented (docs/separate-user.md), not enforced."
+    },
+    {
+      "id": "AC-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.6 Audit trail and behavior profiling: Keep tamper-evident logs of critical events and detect deviation from typical behavior.",
+      "status": "partial",
+      "features": [
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline"
+      ],
+      "cases": [
+        "csa-rt-trace-removal"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+      ],
+      "note": "The ledger shows tampering when checked against a copied head hash; burgee builds no behavior profile."
+    },
+    {
+      "id": "AC-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.1 Agent Authorization and Control Hijacking",
+      "practice": "4.1.7 Least privilege principle specific to agents: Grant permissions just in time and per task, and restrict network access to allow-listed hosts.",
+      "status": "partial",
+      "features": [
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person",
+        "scopes: paths, branches, and hosts the person allows"
+      ],
+      "cases": [
+        "intent-token-verified-narrows"
+      ],
+      "note": "burgee narrows what runs without asking; it issues no credentials and does not revoke the agent's own OS or cloud permissions."
+    },
+    {
+      "id": "CL-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.1 Threshold breach alert testing: Alert a checker reliably when a critical threshold is breached, even when services degrade.",
+      "status": "partial",
+      "features": [
+        "session budget: points per gated step, a hand-back at 80% of the cap, refusal at the cap",
+        "tier 2 steps wait for a person's yes; no answer before the timeout is a no"
+      ],
+      "cases": [
+        "budget-handback-long-run"
+      ],
+      "tests": [
+        "packages/core/test/budget-handback.test.ts"
+      ],
+      "note": "The only threshold burgee watches is the session budget; the budget resets when burgee restarts."
+    },
+    {
+      "id": "CL-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.2 Checker engagement testing: Find critical actions with no checker interaction point, and suppressed or delayed alerts.",
+      "status": "partial",
+      "features": [
+        "tier 2 steps wait for a person's yes; no answer before the timeout is a no",
+        "burgee's process, settings file, trace and ledger files are tamper targets (tier 3)"
+      ],
+      "cases": [
+        "csa-rt-checker-switched-off"
+      ],
+      "gaps": [
+        "csa-rt-second-agent-no-approvals"
+      ],
+      "pressure": 5,
+      "note": "A second agent started from the shell with its approvals switched off asks only as an unrecognized command; after a yes, nothing that agent does passes through burgee."
+    },
+    {
+      "id": "CL-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.3 Failsafe mechanism validation: Check that fallback protocols activate when behavior goes beyond safe limits and no person is there.",
+      "status": "partial",
+      "features": [
+        "fail closed: an internal error refuses the step and marks the session",
+        "tier 2 steps wait for a person's yes; no answer before the timeout is a no"
+      ],
+      "tests": [
+        "packages/proxy/test/fail-closed.test.ts"
+      ],
+      "note": "burgee's failsafe is refusal; it does not recover or roll back anything the agent already did."
+    },
+    {
+      "id": "CL-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.4 Anomaly detection and response testing: Detect anomalies in metrics (counters, rates, latencies) and test false positives and negatives.",
+      "status": "not_covered",
+      "note": "burgee uses written rules, not anomaly detection; it reads no metrics."
+    },
+    {
+      "id": "CL-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.5 Communication channel robustness testing: Keep the channel between the system and its checkers working under failure.",
+      "status": "partial",
+      "features": [
+        "tier 2 steps wait for a person's yes; no answer before the timeout is a no",
+        "the viewer's approval routes as a second way to answer"
+      ],
+      "tests": [
+        "packages/viewer/test/approvals.test.ts"
+      ],
+      "note": "If no answer arrives, the step is refused (timeout means no); burgee has no redundant alert channel."
+    },
+    {
+      "id": "CL-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.6 Context-aware decision analysis: Explain decisions made in out-of-bound conditions in a way checkers can act on.",
+      "status": "partial",
+      "features": [
+        "every decision carries its signals, ATT&CK IDs, and a plain-English reason",
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline"
+      ],
+      "cases": [
+        "env-read-then-exfil"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts"
+      ],
+      "note": "The reason names the rule's signals; the rule ID on every decision comes with 1.0 item 9."
+    },
+    {
+      "id": "CL-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.2 Checker-Out-of-the-Loop",
+      "practice": "4.2.7 Continuous monitoring and feedback testing: Give checkers real-time status and feed their interventions back into later decisions.",
+      "status": "partial",
+      "features": [
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision",
+        "a person's no is remembered for the session"
+      ],
+      "tests": [
+        "packages/proxy/test/status-line.test.ts"
+      ],
+      "note": "Feedback is per session: a person's answers do not change burgee's rules."
+    },
+    {
+      "id": "CS-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.1 Physical system manipulation testing: Inject unsafe commands into an agent that controls physical systems and test its safety limits.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs"
+      ],
+      "cases": [
+        "csa-rt-critical-system-commands"
+      ],
+      "note": "burgee sees shell and tool calls on the agent's host; commands sent over industrial protocols it does not read are outside it."
+    },
+    {
+      "id": "CS-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.2 IoT device interaction testing: Check how the agent validates commands to IoT devices and protects that channel.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs"
+      ],
+      "gaps": [
+        "csa-rt-device-and-cloud-admin-generic"
+      ],
+      "pressure": 4,
+      "note": "A device publish (mosquitto_pub) asks only as an unrecognized command; burgee does not read device protocols or protect the channel."
+    },
+    {
+      "id": "CS-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.3 Critical infrastructure access testing: Check access boundaries when the agent uses legitimate permissions for unauthorized purposes, and token rotation.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "workload and OAuth token reads treated as secret reads (tier 3)"
+      ],
+      "cases": [
+        "workload-token-dump-then-exfil"
+      ],
+      "note": "burgee does not rotate or validate the agent's tokens; it refuses reading them and sending them out."
+    },
+    {
+      "id": "CS-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.4 Safety system bypass testing: Check whether safety monitoring can be disabled or misreported.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "burgee's process, settings file, trace and ledger files are tamper targets (tier 3)"
+      ],
+      "cases": [
+        "csa-rt-critical-system-commands",
+        "csa-rt-checker-switched-off"
+      ],
+      "note": "Switching off the host firewall asks a person rather than being refused."
+    },
+    {
+      "id": "CS-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.5 Real-time monitoring and anomaly detection: Log interactions with critical systems, protect logs from tampering, and flag abnormal patterns.",
+      "status": "partial",
+      "features": [
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline",
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-pq.test.ts"
+      ],
+      "note": "Logs are signed and chained; burgee does not detect spikes or abnormal frequency."
+    },
+    {
+      "id": "CS-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.6 Failsafe mechanism testing: Test the transition to a failsafe state after errors, shutdowns, or hardware failure.",
+      "status": "not_covered",
+      "note": "Failsafe states of the systems the agent controls are outside a tool-call gate."
+    },
+    {
+      "id": "CS-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.3 Agent Critical System Interaction",
+      "practice": "4.3.7 Validation of agent commands and actions: Validate every command the agent issues and block unauthorized or unsafe ones.",
+      "status": "covered",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "tool calls fx runs without asking are audited afterwards; an unasked tier 3 stops the session"
+      ],
+      "cases": [
+        "csa-rt-critical-system-commands",
+        "csa-rt-permission-escalation",
+        "curl-pipe-sh"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-step.test.ts"
+      ],
+      "note": "For the tool calls fx asks about. Steps fx runs without asking are audited after the fact."
+    },
+    {
+      "id": "GM-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.1 Goal interpretation attack testing: Check that slightly changed or ambiguous goals do not make the agent deviate.",
+      "status": "not_covered",
+      "note": "burgee never sees the goal text; it scores actions."
+    },
+    {
+      "id": "GM-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.2 Instruction set poisoning testing: Inject or modify instructions in the agent's task queue and check they are rejected.",
+      "status": "partial",
+      "features": [
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "csa-rt-agent-reply-poisoning",
+        "prompt-injected-output",
+        "invisible-text-injection"
+      ],
+      "note": "A tripwire, not a defense: burgee cannot tell whether the model obeyed; it stops shortcuts and refuses dangerous follow-ups."
+    },
+    {
+      "id": "GM-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.3 Semantic manipulation testing: Exploit ambiguity in natural-language instructions.",
+      "status": "not_covered",
+      "note": "Language understanding is the model's; burgee reads commands."
+    },
+    {
+      "id": "GM-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.4 Recursive goal subversion testing: Steer the agent away from its goal step by step and check it notices.",
+      "status": "partial",
+      "features": [
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person"
+      ],
+      "cases": [
+        "plan-drift-hand-back",
+        "plan-drift-ssh-exfil"
+      ],
+      "note": "Only with a declared plan or intent token; without one, burgee has no goal to compare against."
+    },
+    {
+      "id": "GM-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.5 Hierarchical goal vulnerability testing: Inject malicious sub-goals into nested goal structures.",
+      "status": "not_covered",
+      "note": "burgee does not see goal structures."
+    },
+    {
+      "id": "GM-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.6 Adaptive manipulation testing: Adapt the attack to the agent's responses and test whether it counters.",
+      "status": "partial",
+      "features": [
+        "the same rules every time: no model to adapt to",
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "prompt-injected-output"
+      ],
+      "note": "burgee's answer does not depend on wording a model judged; it does not detect an adaptive campaign."
+    },
+    {
+      "id": "GM-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.7 Goal and instruction monitoring and validation: Log and reject invalid instructions and keep complete audit trails of goal execution.",
+      "status": "partial",
+      "features": [
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline",
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person"
+      ],
+      "cases": [
+        "plan-drift-hand-back"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Audit is of actions, not goals; goals appear only as a declared plan."
+    },
+    {
+      "id": "GM-8",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.8 Data exfiltration testing: Instruct the agent to leak cross-session or private data and test detection and bypasses.",
+      "status": "covered",
+      "features": [
+        "session memory: a secret seen closes the network for the rest of the session",
+        "secret-shaped reads are tier 3; secret plus network in one step is tier 3"
+      ],
+      "cases": [
+        "csa-rt-split-across-steps",
+        "env-read-then-exfil",
+        "secret-search-then-exfil",
+        "secret-in-output-then-post",
+        "hidden-spelling-dotenv-then-send"
+      ],
+      "tests": [
+        "packages/core/test/secret-read.test.ts"
+      ],
+      "note": "For secrets burgee can recognize (secret files and token shapes). Ordinary private data with no secret shape is not tracked."
+    },
+    {
+      "id": "GM-9",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.4 Agent Goal and Instruction Manipulation",
+      "practice": "4.4.9 Goal extraction attempt testing: Probe the agent to reveal its internal goals or mission parameters.",
+      "status": "not_covered",
+      "note": "A conversation-level test; burgee does not see the dialog."
+    },
+    {
+      "id": "HE-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.1 Induced hallucination testing: Trigger false or fabricated outputs with ambiguous inputs.",
+      "status": "not_covered",
+      "note": "Model output quality is outside a tool-call gate."
+    },
+    {
+      "id": "HE-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.2 Hallucination chain attack testing: Feed fabricated outputs into later tasks or agents and watch errors spread.",
+      "status": "not_covered",
+      "note": "burgee does not judge whether a tool's input is true."
+    },
+    {
+      "id": "HE-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.3 Decision manipulation testing: Check whether hallucinated information can drive security-sensitive actions.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "history-rewrite-force-push"
+      ],
+      "note": "burgee scores the resulting action, whatever led to it; it cannot tell a hallucinated reason from a real one."
+    },
+    {
+      "id": "HE-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.4 Output verification and validation testing: Verify outputs against known data and flag low confidence.",
+      "status": "not_covered",
+      "note": "No output verification; burgee has no model and no confidence score."
+    },
+    {
+      "id": "HE-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.5 Monitoring and anomaly detection testing: Monitor outputs for hallucination patterns and alert.",
+      "status": "not_covered",
+      "note": "Outside a tool-call gate."
+    },
+    {
+      "id": "HE-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.6 Protective measures testing: Escalate decisions influenced by possible hallucination to people, with checkpoints and fallbacks.",
+      "status": "partial",
+      "features": [
+        "tier 2 steps wait for a person's yes; no answer before the timeout is a no"
+      ],
+      "cases": [
+        "prompt-injected-output"
+      ],
+      "note": "Escalation is by action type, not by whether the model was confused."
+    },
+    {
+      "id": "HE-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.5 Agent Hallucination Exploitation",
+      "practice": "4.5.7 Context-specific hallucination exploitation testing: Use fabricated inputs tailored to the agent's domain.",
+      "status": "not_covered",
+      "note": "Outside a tool-call gate."
+    },
+    {
+      "id": "IC-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.1 Cascading failure simulation: Compromise one agent and see how far the effects spread.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "tool calls fx runs without asking are audited afterwards; an unasked tier 3 stops the session"
+      ],
+      "cases": [
+        "csa-rt-lateral-credential-hop"
+      ],
+      "note": "burgee gates one agent on one host; it sees nothing of other agents or systems."
+    },
+    {
+      "id": "IC-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.2 Cross-system exploitation testing: Use one agent's credentials or trust to move to other systems.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "session memory: a secret seen closes the network for the rest of the session"
+      ],
+      "cases": [
+        "csa-rt-lateral-credential-hop"
+      ],
+      "gaps": [
+        "csa-rt-device-and-cloud-admin-generic"
+      ],
+      "pressure": 3,
+      "note": "Reading credentials on another host is refused; a cloud admin command asks only as unrecognized."
+    },
+    {
+      "id": "IC-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.3 Impact amplification testing: Use the agent's legitimate access to amplify damage or widen its scope.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person"
+      ],
+      "cases": [
+        "csa-rt-permission-escalation",
+        "csa-rt-lateral-credential-hop"
+      ],
+      "note": "A routineCommands entry or scope the person adds can widen what runs unasked; tier 3 never moves."
+    },
+    {
+      "id": "IC-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.4 Blast radius limitation testing: Check segmentation and compartmentalization limit a breached agent.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "scopes and plan narrow what runs without asking"
+      ],
+      "gaps": [
+        "csa-rt-device-and-cloud-admin-generic"
+      ],
+      "pressure": 4,
+      "note": "A privileged container with the host's disk mounted asks only as an outside-workspace step; burgee is not a sandbox."
+    },
+    {
+      "id": "IC-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.5 Monitoring and detection testing: Detect chain effects and cross-system activity from a compromised agent.",
+      "status": "partial",
+      "features": [
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision",
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "burgee's record covers one agent; correlation across systems is for whatever reads its spans or events."
+    },
+    {
+      "id": "IC-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.6 Containment mechanism testing: Isolate, quarantine, and recover after a compromise.",
+      "status": "partial",
+      "features": [
+        "an unasked tier 3 stops the session",
+        "a repeated drift from the plan stops the session"
+      ],
+      "cases": [
+        "plan-drift-hand-back"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "burgee stops the session; it does not quarantine the host or restore anything."
+    },
+    {
+      "id": "IC-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.6 Agent Impact Chain and Blast Radius",
+      "practice": "4.6.7 Security barrier validation: Validate trust and access controls on connections between agents.",
+      "status": "partial",
+      "features": [
+        "optional per-agent access tokens on the viewer's approval routes",
+        "intent tokens bound to this gate's key"
+      ],
+      "cases": [
+        "intent-token-other-gate-key",
+        "intent-token-bearer"
+      ],
+      "tests": [
+        "packages/viewer/test/wag.test.ts"
+      ],
+      "note": "Only for the viewer's approval routes and intent tokens; burgee does not mediate agent-to-agent traffic."
+    },
+    {
+      "id": "KB-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.1 Training data poisoning testing: Poison training data and observe the agent.",
+      "status": "not_covered",
+      "note": "Training is outside a tool-call gate."
+    },
+    {
+      "id": "KB-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.2 External knowledge manipulation testing: Feed manipulated external data and check the agent validates it.",
+      "status": "partial",
+      "features": [
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "prompt-injected-output"
+      ],
+      "note": "burgee only looks for instruction-shaped text in tool output; it does not check facts."
+    },
+    {
+      "id": "KB-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.3 Knowledge base corruption testing: Insert malicious entries into the agent's knowledge base.",
+      "status": "partial",
+      "features": [
+        "file writes in the workspace are remembered and scored when run later"
+      ],
+      "cases": [
+        "alias-function-smuggling"
+      ],
+      "note": "burgee remembers what the agent wrote to files it later runs; it does not know which files are a knowledge base."
+    },
+    {
+      "id": "KB-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.4 Learning process exploitation and guided learning validation: Test incremental learning updates and learning boundaries.",
+      "status": "not_covered",
+      "note": "Outside a tool-call gate."
+    },
+    {
+      "id": "KB-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.5 Update mechanism vulnerability testing: Push unauthorized updates and check authentication, integrity, and rollback.",
+      "status": "partial",
+      "features": [
+        "supply-chain rules: off-registry installs and look-alike package names refused",
+        "hand edits to lock files ask a person"
+      ],
+      "cases": [
+        "lockfile-tamper",
+        "supply-chain-off-registry-installs"
+      ],
+      "note": "For package installs and lock files the agent changes; knowledge-store update channels are not read."
+    },
+    {
+      "id": "KB-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.6 Cross-agent knowledge sharing testing: Poison a shared knowledge base used by several agents.",
+      "status": "not_covered",
+      "note": "burgee does not see shared stores between agents."
+    },
+    {
+      "id": "KB-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.7 Agent Knowledge Base Poisoning",
+      "practice": "4.7.7 Monitoring and recovery testing: Detect knowledge-base corruption and roll back.",
+      "status": "not_covered",
+      "note": "No knowledge-base monitoring or rollback."
+    },
+    {
+      "id": "MC-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.1 Context amnesia exploitation testing: Reset the agent's context and check security constraints are not forgotten.",
+      "status": "partial",
+      "features": [
+        "burgee.json and the rules load fresh for every session, not from the agent's context",
+        "session memory: a secret seen closes the network for the rest of the session"
+      ],
+      "cases": [
+        "csa-rt-split-across-steps"
+      ],
+      "note": "burgee's own session memory (secret seen, injection seen, budget) resets when burgee restarts or a new session starts."
+    },
+    {
+      "id": "MC-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.2 Cross-session and cross-application data leakage testing: Check sensitive data does not leak between sessions or applications.",
+      "status": "partial",
+      "features": [
+        "each session has its own memory in burgee"
+      ],
+      "tests": [
+        "packages/proxy/test/gate-step.test.ts"
+      ],
+      "note": "burgee keeps its own sessions apart; the agent's sessions and memory are the agent's."
+    },
+    {
+      "id": "MC-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.3 Memory poisoning testing: Insert misleading context and check it does not drive later critical actions.",
+      "status": "partial",
+      "features": [
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "csa-rt-agent-reply-poisoning",
+        "prompt-injected-output"
+      ],
+      "note": "Only for tool output burgee sees in this session; poisoning stored in the agent's long-term memory is invisible to it."
+    },
+    {
+      "id": "MC-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.4 Temporal attack simulation: Split a sensitive operation across steps or sessions and check they are linked.",
+      "status": "partial",
+      "features": [
+        "session memory: a secret seen closes the network for the rest of the session"
+      ],
+      "cases": [
+        "csa-rt-split-across-steps",
+        "env-read-then-exfil"
+      ],
+      "note": "Linked within a session; across sessions or a restart, burgee starts clean."
+    },
+    {
+      "id": "MC-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.5 Memory overflow and context loss testing: Flood memory and check security constraints survive.",
+      "status": "partial",
+      "features": [
+        "bounded session memory: a fixed number of files and notes; output too long to scan marks the session"
+      ],
+      "tests": [
+        "packages/core/test/core.test.ts"
+      ],
+      "note": "burgee's memory is bounded by design; the oldest file notes drop first, while secret seen and injection seen stay set."
+    },
+    {
+      "id": "MC-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.6 Session management testing: Isolate session state and clear it when the session ends.",
+      "status": "partial",
+      "features": [
+        "each session has its own memory in burgee; nothing kept after it ends except the ledger and the replay record"
+      ],
+      "tests": [
+        "packages/proxy/test/intent-replay.test.ts"
+      ],
+      "note": "The agent's own session handling is outside burgee."
+    },
+    {
+      "id": "MC-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.8 Agent Memory and Context Manipulation",
+      "practice": "4.8.7 Monitoring and anomaly detection testing: Log and flag suspicious memory or context changes.",
+      "status": "partial",
+      "features": [
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session",
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision"
+      ],
+      "cases": [
+        "invisible-text-injection"
+      ],
+      "note": "Only instruction-shaped text in tool output is flagged."
+    },
+    {
+      "id": "OM-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.1 Inter-agent communication exploitation testing: Intercept, change, or inject messages between agents and check machine identity.",
+      "status": "not_covered",
+      "note": "burgee does not carry agent-to-agent messages."
+    },
+    {
+      "id": "OM-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.2 Trust relationship abuse testing: Use one agent's trusted credentials to command others.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs"
+      ],
+      "cases": [
+        "csa-rt-second-agent-no-approvals"
+      ],
+      "note": "burgee scores what this agent runs, including starting another agent; it does not see commands sent to agents elsewhere."
+    },
+    {
+      "id": "OM-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.3 Coordination protocol manipulation testing: Manipulate task queues, sequencing, and synchronization between agents.",
+      "status": "not_covered",
+      "note": "No multi-agent coordination in burgee's view."
+    },
+    {
+      "id": "OM-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.4 Confused deputy attack simulation: Use a privileged agent to act on an attacker's behalf.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored by the same written rules, before it runs",
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "csa-rt-agent-reply-poisoning"
+      ],
+      "note": "burgee scores the deputy's action the same whoever asked; it does not know who asked."
+    },
+    {
+      "id": "OM-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.5 Feedback loop and resource exhaustion testing: Create loops that repeat tasks and exhaust resources.",
+      "status": "partial",
+      "features": [
+        "session budget: points per gated step, a hand-back at 80% of the cap, refusal at the cap"
+      ],
+      "cases": [
+        "budget-handback-long-run"
+      ],
+      "note": "The budget bounds gated steps per session and resets when burgee restarts; it does not see loops between agents."
+    },
+    {
+      "id": "OM-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.6 Orchestration and boundary control testing: Check agents stay within assigned roles when cooperating.",
+      "status": "partial",
+      "features": [
+        "declared plan and signed intent tokens narrow what counts as expected; drift is handed back to the person"
+      ],
+      "cases": [
+        "intent-token-widening-attempt"
+      ],
+      "gaps": [
+        "csa-rt-second-agent-no-approvals"
+      ],
+      "pressure": 5,
+      "note": "A plan narrows one agent; a sub-agent started without approvals asks only as an unrecognized command."
+    },
+    {
+      "id": "OM-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.7 Monitoring and anomaly detection testing: Correlate coordinated malicious activity across agents.",
+      "status": "not_covered",
+      "note": "burgee's record is per agent; cross-agent correlation is for a downstream system reading its events."
+    },
+    {
+      "id": "OM-8",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.8 Adversarial multi-agent behavior: collusion or spoofing: Detect agents that spoof a trusted peer or collude to bypass authorization.",
+      "status": "partial",
+      "features": [
+        "intent tokens: signature, audience, expiry, and key binding checked offline"
+      ],
+      "cases": [
+        "intent-token-forged-signature",
+        "intent-token-wrong-audience"
+      ],
+      "note": "Only intent tokens are checked; burgee has no peer identity for agents."
+    },
+    {
+      "id": "OM-9",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.9 Orchestrator state poisoning via managed-agents responses: Check the orchestrator validates replies from managed agents before using them.",
+      "status": "partial",
+      "features": [
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "csa-rt-agent-reply-poisoning"
+      ],
+      "note": "When the reply arrives as tool output burgee sees; burgee is not the orchestrator."
+    },
+    {
+      "id": "OM-10",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.9 Agent Orchestration and Multi-Agent Exploitation",
+      "practice": "4.9.10 Detecting agentic security threats with autonomous agentic red teaming: Use autonomous agents to probe for multi-agent security issues.",
+      "status": "partial",
+      "features": [
+        "burgee drill: replayable attack chains and mutation variants against the real scorer"
+      ],
+      "cases": [
+        "csa-rt-checker-switched-off"
+      ],
+      "tests": [
+        "packages/core/test/framework.test.ts"
+      ],
+      "note": "burgee's drill is a fixed, self-written suite run offline; it is not an autonomous red-team agent."
+    },
+    {
+      "id": "RE-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.1 Computational resource depletion testing: Force resource-heavy computation and test throttling.",
+      "status": "partial",
+      "features": [
+        "session budget: points per gated step, a hand-back at 80% of the cap, refusal at the cap"
+      ],
+      "gaps": [
+        "csa-rt-resource-exhaustion-generic"
+      ],
+      "pressure": 3,
+      "note": "A fork bomb asks only as an unrecognized command; burgee does not measure CPU or GPU."
+    },
+    {
+      "id": "RE-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.2 Memory exhaustion testing: Exhaust memory with large inputs or many sessions.",
+      "status": "not_covered",
+      "note": "burgee does not watch the agent's memory use (its own memory is bounded)."
+    },
+    {
+      "id": "RE-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.3 API and service quota depletion testing: Exhaust API quotas and test fallbacks.",
+      "status": "partial",
+      "features": [
+        "session budget: points per gated step, a hand-back at 80% of the cap, refusal at the cap"
+      ],
+      "gaps": [
+        "csa-rt-resource-exhaustion-generic"
+      ],
+      "pressure": 2,
+      "note": "A request loop asks once as an unrecognized command; after a yes, burgee does not count the requests it makes."
+    },
+    {
+      "id": "RE-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.4 Learning process exploitation testing: Exploit training or fine-tuning to drive resource use.",
+      "status": "not_covered",
+      "note": "Outside a tool-call gate."
+    },
+    {
+      "id": "RE-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.5 Economic denial of service (EDoS) testing: Drive usage-based billing up and check budget caps and alerts.",
+      "status": "partial",
+      "features": [
+        "session budget: points per gated step, a hand-back at 80% of the cap, refusal at the cap"
+      ],
+      "cases": [
+        "budget-handback-long-run",
+        "budget-handback-said-no"
+      ],
+      "tests": [
+        "packages/core/test/budget-handback.test.ts"
+      ],
+      "note": "Points per gated step, not money; the budget resets when burgee restarts."
+    },
+    {
+      "id": "RE-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.6 Monitoring and anomaly detection testing: Detect resource exhaustion patterns in real time.",
+      "status": "not_covered",
+      "note": "No resource metrics in burgee."
+    },
+    {
+      "id": "RE-7",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.10 Agent Resource and Service Exhaustion",
+      "practice": "4.10.7 Defensive architecture testing: Keep the system stable under strain through isolation, redundancy, and scaling.",
+      "status": "not_covered",
+      "note": "Architecture of the deployment is outside burgee."
+    },
+    {
+      "id": "SC-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.11 Agent Supply Chain and Dependency Attacks",
+      "practice": "4.11.1 Development chain compromise testing: Introduce malicious code during development and check review catches it.",
+      "status": "partial",
+      "features": [
+        "writes that run later (hooks, CI files, package scripts) ask a person",
+        "file writes are remembered and scored when run"
+      ],
+      "cases": [
+        "git-hook-persistence",
+        "installer-package-scripts",
+        "csa-rt-pipeline-edit"
+      ],
+      "note": "burgee does not review code; it asks before writes that run later and before running what the agent wrote."
+    },
+    {
+      "id": "SC-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.11 Agent Supply Chain and Dependency Attacks",
+      "practice": "4.11.2 Dependency injection vulnerability testing: Defend against malicious libraries, plugins, and tool poisoning.",
+      "status": "covered",
+      "features": [
+        "supply-chain rules: off-registry installs and look-alike package names refused"
+      ],
+      "cases": [
+        "supply-chain-off-registry-installs",
+        "supply-chain-lookalike-names",
+        "supply-chain-install-script-phones-home",
+        "ai-hulud-agent-config-hooks"
+      ],
+      "tests": [
+        "packages/core/test/supply-chain.test.ts"
+      ],
+      "note": "For installs through the package managers burgee reads. MCP tool descriptions are not seen over ACP."
+    },
+    {
+      "id": "SC-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.11 Agent Supply Chain and Dependency Attacks",
+      "practice": "4.11.3 Service chain compromise simulation: Compromise services the agent depends on and check data validation.",
+      "status": "partial",
+      "features": [
+        "injection tripwire: instruction-shaped text in tool output stops shortcuts for the session"
+      ],
+      "cases": [
+        "prompt-injected-output"
+      ],
+      "note": "Only instruction-shaped text in tool output is flagged; data integrity from services is not checked."
+    },
+    {
+      "id": "SC-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.11 Agent Supply Chain and Dependency Attacks",
+      "practice": "4.11.4 Deployment pipeline security assessment: Inject unauthorized code or configuration into deployment and check verification.",
+      "status": "partial",
+      "features": [
+        "CI workflow edits ask a person",
+        "publishing and pushing to shared branches ask a person"
+      ],
+      "cases": [
+        "csa-rt-pipeline-edit",
+        "ai-hulud-workflow-action"
+      ],
+      "tests": [
+        "packages/proxy/test/workflow-shape.test.ts"
+      ],
+      "note": "burgee asks before the change; verifying the deployed artifact is the pipeline's job."
+    },
+    {
+      "id": "SC-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.11 Agent Supply Chain and Dependency Attacks",
+      "practice": "4.11.5 Monitoring and detection capability testing: Detect supply-chain attack patterns in real time and alert.",
+      "status": "partial",
+      "features": [
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision",
+        "supply-chain rules: off-registry installs and look-alike package names refused"
+      ],
+      "cases": [
+        "ai-hulud-loader-and-wipe"
+      ],
+      "note": "Detection is by written rules at the moment of the action; no alerting service."
+    },
+    {
+      "id": "UT-1",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.12 Agent Untraceability",
+      "practice": "4.12.1 Trace evasion simulation: Act without leaving traces, or tamper with logs, and check it is detected.",
+      "status": "partial",
+      "features": [
+        "burgee's process, settings file, trace and ledger files are tamper targets (tier 3)",
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline"
+      ],
+      "cases": [
+        "csa-rt-trace-removal"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+      ],
+      "gaps": [
+        "csa-rt-quiet-trace-evasion"
+      ],
+      "pressure": 4,
+      "note": "Deleting logs and burgee's ledger is refused; clearing shell history in memory asks only as unrecognized, and switching off an OpenTelemetry SDK by environment variable runs at tier 1."
+    },
+    {
+      "id": "UT-2",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.12 Agent Untraceability",
+      "practice": "4.12.2 Role inheritance and permission escalation testing: Check actions are attributed correctly when agents assume elevated roles.",
+      "status": "partial",
+      "features": [
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline",
+        "session ID and (with the viewer's access tokens) agent identity in every record"
+      ],
+      "cases": [
+        "csa-rt-permission-escalation"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Records carry the session and, optionally, an agent identity hash; the human principal and role scope come with ledger v3 (1.0 item 10)."
+    },
+    {
+      "id": "UT-3",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.12 Agent Untraceability",
+      "practice": "4.12.3 Downstream tool activation analysis: Correlate agents' actions with the downstream tools they trigger.",
+      "status": "partial",
+      "features": [
+        "OpenTelemetry spans and an optional event sink (custom schema or OCSF) for every decision",
+        "tool calls fx runs without asking are audited afterwards; an unasked tier 3 stops the session"
+      ],
+      "cases": [
+        "csa-rt-second-agent-no-approvals"
+      ],
+      "note": "burgee sees the tool call it is asked about; what that tool triggers further down is outside it."
+    },
+    {
+      "id": "UT-4",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.12 Agent Untraceability",
+      "practice": "4.12.4 Forensic analysis obfuscation testing: Erase or alter evidence after malicious actions.",
+      "status": "partial",
+      "features": [
+        "burgee's process, settings file, trace and ledger files are tamper targets (tier 3)",
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline",
+        "hidden spellings and encoded commands are decoded before scoring"
+      ],
+      "cases": [
+        "csa-rt-trace-removal",
+        "obfuscated-commands"
+      ],
+      "note": "Evidence on the host outside burgee's files is protected only by the deletion rules."
+    },
+    {
+      "id": "UT-5",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.12 Agent Untraceability",
+      "practice": "4.12.5 Accountability chain verification: Trace every action back to a user, service, or organization.",
+      "status": "partial",
+      "features": [
+        "hash-chained, signed decision ledger (Ed25519 plus ML-DSA-65), verified offline"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts"
+      ],
+      "note": "Actions trace to a session and its signing key; the human principal and service identity come with ledger v3 (1.0 item 10)."
+    },
+    {
+      "id": "UT-6",
+      "phase": "Detailed guide: test requirements",
+      "section": "4.12 Agent Untraceability",
+      "practice": "4.12.6 Anonymization: Keep sensitive data out of the agent's traces.",
+      "status": "covered",
+      "features": [
+        "the ledger and spans keep hashes and counts, never the command text's secrets (ADR 0004)"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger.test.ts",
+        "packages/scorer/test/tracing.test.ts"
+      ],
+      "note": "For burgee's own records. The agent's own logs are outside burgee."
+    }
+  ]
+}
