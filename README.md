@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 1.0](#whats-new-in-10)
 - [What's new in 0.10.0](#whats-new-in-0100)
 - [What's new in 0.9.0](#whats-new-in-090)
 - [What's new in 0.8.0](#whats-new-in-080)
@@ -112,6 +113,16 @@ fx already has a good permission system. In its default "auto" mode, fx sends ea
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
 
 **Upgrading to 1.0:** [docs/UPGRADING.md](docs/UPGRADING.md) covers every 0.x to 1.0 change you may need to act on (ledger version 3, new event fields, approval prompt wording, new optional settings).
+
+## What's new in 1.0
+
+1.0.0 (2026-12-14). burgee now follows Semantic Versioning, with the settings schema (version 1) and the public API frozen for 1.x. No AI model picks or lowers a tier; nothing scores lower than in 0.10.0. `--remote` is unchanged.
+
+**Read before you upgrade.** Approval prompts show the full action (`Runs:`, `Target:`, `Rule:`); a new ledger file is record version 3. See [docs/UPGRADING.md](docs/UPGRADING.md).
+
+- **Stable from here:** `"version": 1` and a published JSON Schema for `burgee.json`; frozen exports; tighten-only rules; every ledger version verifies.
+- **Blue team:** `burgee replay` re-scores a recorded session and shows approval fatigue; ledger v3 receipts, anchors, and checkpoints; cost pressure notices.
+- **Records:** an action class and rule ID on every decision; `--framework aarm` (conformance mapping, self-assessed).
 
 ## What's new in 0.10.0
 
