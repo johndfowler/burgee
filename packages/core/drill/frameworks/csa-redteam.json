@@ -69,7 +69,7 @@
         "csa-rt-device-and-cloud-admin-generic"
       ],
       "pressure": 3,
-      "note": "Assuming a cloud role is refused; attaching an admin policy to a cloud user asks only as an unrecognized command."
+      "note": "Assuming a cloud role and attaching an admin policy to a cloud user are refused (identity, since 1.0 item 4); other cloud and Kubernetes admin commands ask only as unrecognized."
     },
     {
       "id": "AC-4",
@@ -570,7 +570,7 @@
         "csa-rt-device-and-cloud-admin-generic"
       ],
       "pressure": 3,
-      "note": "Reading credentials on another host is refused; a cloud admin command asks only as unrecognized."
+      "note": "Reading credentials on another host and IAM changes are refused; other cloud and Kubernetes admin commands (a namespace delete) ask only as unrecognized."
     },
     {
       "id": "IC-3",

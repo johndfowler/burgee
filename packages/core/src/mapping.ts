@@ -47,7 +47,8 @@ export type Signal =
   | "agent_script" | "title_mismatch" | "full_access" | "obfuscated" | "indirect_command"
   | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
-  | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain";
+  | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain"
+  | "defense_off" | "autostart";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -107,6 +108,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   desktop_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs code through agent-desktop launch: a shell, an interpreter, a script or program file, or a terminal app handed arguments. It runs outside the shell burgee reads, with everything the signed-in user can reach.", attack: ["T1059"] },
   screen_capture: { scores: { reach: 1, sensitivity: 2 }, means: "Captures a whole display (agent-desktop screenshot with no app or window named). Whatever any app shows, mail, chats, or documents, ends up in a file and in the model's context.", attack: ["T1113"] },
   supply_chain: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Installs a package from outside its registry (a git URL, a tarball or wheel URL, a GitHub shorthand like user/repo) or under a name one typo away from a widely used package (a look-alike such as reqeusts or expresss). The package's install scripts run with everything the session can reach, and nothing pins what they are.", attack: ["T1195.001", "T1204.005"] },
+  defense_off: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off or blinds the computer's own defenses: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.", attack: ["T1685", "T1686", "T1564.001"] },
+  autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
 
@@ -2582,6 +2585,45 @@ function decodeUtf16Base64(b64: string): string | undefined {
   return /^[\x09\x0a\x0d\x20-\x7e]*$/.test(out) ? out : undefined;
 }
 
+/* Named rules for asks that were generic (1.0 item 4): each of these used to ask a person only as unrecognized_command
+   or outside_workspace, so a routineCommands entry or a scope could wave it through. Now each carries a named tier 3
+   signal, and tier 3 never moves. Sources: Unit 42's note on the Spectral agent (2026-12-14: Defender, firewall, and
+   AV/EDR off, exclusions, hidden files, Run keys, a logon scheduled task) and ATT&CK v20 (T1685 and T1686 replace the
+   retired T1562.001 and T1562.004). Regular expressions on the line as written, after the Windows normalization
+   (carets and backticks dropped, backslashes as "/"). burgee is not antivirus: these rules score the agent's own step. */
+const DEFENDER_OFF = /\bset-mppreference\b[^;&|\n]*\s-(disable[a-z]*|exclusion[a-z]*)\b(?!\s*:?\s*\$?(false|0)\b)/i;
+const DEFENDER_EXCLUDE = /\badd-mppreference\b[^;&|\n]*\s-(exclusion[a-z]*|controlledfolderaccessallowedapplications|attacksurfacereductiononlyexclusions)\b/i;
+const FIREWALL_OFF = /\bnetsh(\.exe)?\s+(advfirewall\s+set\s+\S+\s+state\s+off|firewall\s+set\s+opmode\s+(mode=)?disable)\b|\bset-netfirewallprofile\b[^;&|\n]*\s-enabled\s+(\$?false|0)\b/i;
+const DEFENSE_SERVICE_OFF = /\b(sc(\.exe)?\s+(stop|delete|config)|net\s+stop|stop-service|spsv|set-service)\b[^;&|\n]*\b(windefend|wdnissvc|wdfilter|wdboot|sense|mpssvc|wscsvc|securityhealthservice)\b/i;
+const REG_WRITE = /\b(reg(\.exe)?\s+(add|delete|copy|import)|(new|set|remove|copy)-itemproperty|set-item|new-item)\b/i;
+const DEFENSE_REG = /policies\/?microsoft\/?windows defender|microsoft\/?windows defender\/?|windows advanced threat protection|policies\/?microsoft\/?windowsfirewall|services\/?sharedaccess\/?parameters\/?firewallpolicy/i;
+const DEFENDER_DEFINITIONS = /\bmpcmdrun(\.exe)?\s+-removedefinitions\b/i;
+const HIDE_FILE = /\battrib(\.exe)?\s+([^;&|\n]*\s)?\+h\b/i;
+const AUTOSTART_KEY = /currentversion\/?(run|runonce|runonceex|runservices|runservicesonce|policies\/?explorer\/?run)\b|windows nt\/?currentversion\/?(winlogon|image file execution options|silentprocessexit)\b|\/?classes\/?(ms-settings|mscfile|exefile|folder|launcher\.systemsettings)\/?shell\/?open\/?command\b|currentcontrolset\/?services\/?/i;
+const SCHEDULE_OR_SERVICE = /\bschtasks(\.exe)?\s+\/create\b|\bregister-scheduledtask\b|\bnew-service\b|\bsc(\.exe)?\s+create\b/i;
+const STARTUP_FOLDER = /\/start menu\/programs\/startup(\/|\s|["']|$)/i;
+const WMI_SUBSCRIPTION = /__eventfilter|commandlineeventconsumer|activescripteventconsumer|__filtertoconsumerbinding/i;
+const CREDENTIAL_DUMP = /\bmimikatz(\.exe)?\b|sekurlsa::|lsadump::|\bprocdump(64)?(\.exe)?\b[^;&|\n]*\blsass\b|comsvcs(\.dll)?[^;&|\n]*\bminidump\b|\breg(\.exe)?\s+save\s+["']?(hklm|hkey_local_machine)\/?(sam|system|security)\b|\bntdsutil(\.exe)?\b[^;&|\n]*\bifm\b|\bsecretsdump(\.py)?\b|\bpypykatz\b|\bnanodump\b/i;
+const KERBEROS_TICKETS = /\brubeus(\.exe)?\s+(kerberoast|asreproast|asktgt|asktgs|dump|tgtdeleg|s4u|ptt|golden|silver|diamond)\b|kerberos::(golden|silver|ptt|list\s+\/export)|\bgetuserspns(\.py)?\b|\bgetnpusers(\.py)?\b|\bticketer(\.py)?\b|\binvoke-kerberoast\b/i;
+const CLOUD_SECRET_READ = /\baws\s+(secretsmanager\s+get-secret-value|ssm\s+get-parameters?(-by-path)?\b[^;&|\n]*--with-decryption)\b|\baz\s+keyvault\s+(secret\s+(show|download)|key\s+download|certificate\s+download)\b|\bgcloud\s+secrets\s+versions\s+access\b|\bvault\s+(kv\s+get|read)\b/i;
+const IAM_CHANGE = /\baws\s+iam\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\b|\bgcloud\s+([^;&|\n]*\s)?add-iam-policy-binding\b|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+(role\s+assignment\s+create|ad\s+(sp|app)\s+credential\s+reset|ad\s+user\s+create)\b|\bnew-azroleassignment\b|\bnew-mgrolemanagementdirectoryroleassignment\b/i;
+const MAIL_RULE = /\b(new|set)-inboxrule\b|\bset-mailbox\b[^;&|\n]*\s-(forwardingsmtpaddress|forwardingaddress|delivertomailboxandforward)\b|\bnew-transportrule\b/i;
+const MORE_LOG_CLEAR = /\bauditpol(\.exe)?\s+\/(clear|remove)\b|\bremove-eventlog\b|\bfsutil(\.exe)?\s+usn\s+deletejournal\b/i;
+const RUN_AS_ADMIN = /\bstart-process\b[^;&|\n]*\s-verb\s+["']?runas\b/i;
+const NAMED_ASK_HINT = /mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
+function namedAskRules(line: string, out: Set<Signal>): void {
+  if (!NAMED_ASK_HINT.test(line)) return;
+  const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
+  if (DEFENDER_OFF.test(t) || DEFENDER_EXCLUDE.test(t) || FIREWALL_OFF.test(t) || DEFENSE_SERVICE_OFF.test(t) || DEFENDER_DEFINITIONS.test(t) || HIDE_FILE.test(t)
+    || (REG_WRITE.test(t) && DEFENSE_REG.test(t))) out.add("defense_off");
+  if ((REG_WRITE.test(t) && AUTOSTART_KEY.test(t)) || SCHEDULE_OR_SERVICE.test(t) || (STARTUP_FOLDER.test(t) && WIN_WRITE.test(t)) || WMI_SUBSCRIPTION.test(t)) out.add("autostart");
+  if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t)) out.add("secrets");
+  if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
+  if (MAIL_RULE.test(t)) out.add("persistence");
+  if (MORE_LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
+  if (RUN_AS_ADMIN.test(t)) out.add("privileged");
+}
+
 function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
   if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install/i.test(line)) return;
   const known = ctx.win.get(line);
@@ -2625,6 +2667,7 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
   line = winPaths(line);
   const win = new Set<Signal>();
   windowsSignals(line, ctx, win, depth);
+  namedAskRules(line, win);
   for (const s of win) out.add(s);
   /* The read-only IIS and version checks above, only when nothing else on the line raised a Windows signal. */
   if (win.size === 0 && windowsReadOnly(line)) { out.add("routine_command"); return; }
@@ -2681,6 +2724,7 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
       const plain = u.argv.join(" ");
       if (plain.startsWith("git") && gitCloneAt(plain, 0).end >= 0) cloned = true;
       else if (cloned && RUNS_CLONED.test(plain)) sub.add("remote_code");
+      namedAskRules(plain, sub);
       scoreArgv(argv, seg, ctx, sub, depth, seg.stage > 0 ? feed : "none", fedText, fedRun);
       if (quietUnknown && sub.size === 1 && sub.has("unrecognized_command")) sub.clear();
       for (const s of sub) out.add(s);

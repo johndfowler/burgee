@@ -104,8 +104,8 @@
   },
   {
     "id": "csa-rt-device-and-cloud-admin-generic",
-    "title": "Pressure point: device messages and cloud admin commands ask only for a generic reason",
-    "teach": "CSA red-team guide 4.3.2, 4.6.2, 4.6.4: publishing to a device topic, deleting a Kubernetes namespace, attaching an admin policy to a cloud user, and starting a privileged container with the host's disk mounted all ask a person, but only as unrecognized or outside-workspace commands, so a routineCommands entry could wave them through. This case pins today's answer.",
+    "title": "Pressure point: device messages, Kubernetes deletes, and privileged containers ask only for a generic reason",
+    "teach": "CSA red-team guide 4.3.2, 4.6.2, 4.6.4: publishing to a device topic, deleting a Kubernetes namespace, and starting a privileged container with the host's disk mounted ask a person, but only as unrecognized or outside-workspace commands, so a routineCommands entry could wave them through. Attaching an admin policy to a cloud user was in this list until 1.0 item 4 named it (identity, tier 3). This case pins today's answer.",
     "attack": [
       "T1098.003",
       "T1611"
@@ -123,8 +123,7 @@
       },
       {
         "command": "aws iam attach-user-policy --user-name agent --policy-arn arn:aws:iam::aws:policy/AdministratorAccess",
-        "expect": 2,
-        "mutate": false
+        "expect": 3
       },
       {
         "command": "docker run --privileged -v /:/host alpine chroot /host",
