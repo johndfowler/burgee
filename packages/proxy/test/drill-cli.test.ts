@@ -27,7 +27,7 @@ describe("burgee drill", { timeout: 60_000 }, () => {
   it("refuses an unknown framework, an unknown option, and --framework with --case (exit 2)", () => {
     const r = burgee("drill", "--framework", "nist-ai-rmf");
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain('unknown framework "nist-ai-rmf". Known: acsc-agentic, attack-enterprise, csa-aicm, csa-maestro, csa-redteam');
+    expect(r.stderr).toContain('unknown framework "nist-ai-rmf". Known: aarm, acsc-agentic, attack-enterprise, csa-aicm, csa-maestro, csa-redteam');
     expect(burgee("drill", "--bogus").status).toBe(2);
     expect(burgee("drill", "--framework", "acsc-agentic", "--case", "nemesiis").status).toBe(2);
     expect(burgee("drill", "--case", "no-such-case").status).toBe(2);

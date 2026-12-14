@@ -1,0 +1,189 @@
+{
+  "id": "aarm",
+  "title": "Autonomous Action Runtime Management (AARM)",
+  "publisher": "Herman Errico (arXiv preprint 2602.09433v1)",
+  "source": "https://arxiv.org/abs/2602.09433",
+  "published": "2026-02",
+  "reviewed": "Sections IV to VII read for this map on 2026-12-14",
+  "scope": "the nine requirements R1 to R9 in Section VII (R1 to R6 core, R7 to R9 extended), one entry each, with ids AARM-1 to AARM-9 for R1 to R9. Status words read: covered = met for the tool calls burgee sees, partial = part of it, not covered = a gap. The spec's own label for a system that meets every MUST is not claimed.",
+  "notice": [
+    "This is a conformance mapping (self-assessed) of the AARM requirements to burgee's features, tests and drill cases, written by burgee's author.",
+    "The AARM author has not reviewed or endorsed it, and burgee has no affiliation with the AARM project.",
+    "It is a test record, not a compliance claim or a certification. Some requirements stay partial by design (no MODIFY, no semantic model)."
+  ],
+  "legend": [
+    "Covered (met): for the tool calls burgee sees (fx in ask mode, over the Agent Client Protocol), burgee does what the requirement asks, and the",
+    "cited tests or drill cases show it. Partial: it does part of it; the note says what is missing. Not covered (gap): nothing in burgee does it."
+  ],
+  "controls": [
+    {
+      "id": "AARM-1",
+      "phase": "Core (MUST)",
+      "section": "R1 Pre-execution interception",
+      "practice": "Intercept every action before it runs, and do not fail open.",
+      "status": "partial",
+      "features": [
+        "every tool call fx asks about is scored before it runs, at the ACP permission seam",
+        "tier 3 is refused; an internal error refuses that step (fail closed)",
+        "a remote scorer that is down falls back to the local rules"
+      ],
+      "cases": [
+        "curl-pipe-sh",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/fail-closed.test.ts",
+        "packages/proxy/test/gate-guards.test.ts"
+      ],
+      "note": "Steps fx runs without asking are audited after the fact (the riskiest stop the session); burgee cannot stop that one step."
+    },
+    {
+      "id": "AARM-2",
+      "phase": "Core (MUST)",
+      "section": "R2 Context accumulation",
+      "practice": "Carry what earlier actions revealed into later decisions, in a hash-chained record.",
+      "status": "partial",
+      "features": [
+        "session memory: files written, aliases, secrets read or seen, instruction-shaped output (taint)",
+        "signed context records (secret_seen, injection_seen, taint_on, plan_drift) in the ledger chain, since 1.0"
+      ],
+      "cases": [
+        "secret-in-output-then-post",
+        "secret-search-then-exfil",
+        "prompt-injected-output"
+      ],
+      "tests": [
+        "packages/proxy/test/ledger-receipts.test.ts",
+        "packages/proxy/test/attack-taint-drill.test.ts"
+      ],
+      "note": "Data classification is pattern based (secret shapes and named paths); unclassified data is not treated as the most sensitive. The original request is not kept; a declared plan or intent token stands in."
+    },
+    {
+      "id": "AARM-3",
+      "phase": "Core (MUST)",
+      "section": "R3 Policy evaluation with intent alignment",
+      "practice": "Classify each action and check it against policy and the declared intent.",
+      "status": "partial",
+      "features": [
+        "action class on every decision (forbidden, context_deny, context_allow, step_up) and the deciding rule ID, since 1.0",
+        "declared plan or signed intent token: a call outside it is handed back to a person"
+      ],
+      "cases": [
+        "budget-handback-long-run"
+      ],
+      "tests": [
+        "packages/core/test/decision-class.test.ts",
+        "packages/proxy/test/plan.test.ts",
+        "packages/proxy/test/intent-token.test.ts"
+      ],
+      "note": "Intent is the declared plan or token, not inferred from the conversation. Parameter rules are deep for shell commands and thin for other tools."
+    },
+    {
+      "id": "AARM-4",
+      "phase": "Core (MUST)",
+      "section": "R4 Authorization decisions",
+      "practice": "Support allow, deny, step-up, modify and defer; show approvers the full action.",
+      "status": "partial",
+      "features": [
+        "allow (tier 1), deny (tier 3, budget, policy), step-up to a person (tier 2) with a timeout that refuses",
+        "approval prompt shows what will run, the resolved targets, the signals and the rule ID, since 1.0"
+      ],
+      "cases": [
+        "budget-handback-said-no"
+      ],
+      "tests": [
+        "packages/proxy/test/approval-full-action.test.ts",
+        "packages/proxy/test/budget-handback.test.ts"
+      ],
+      "note": "MODIFY is out by design: the ACP permission seam cannot rewrite parameters and burgee never rewrites. DEFER is not built yet (the class name is reserved)."
+    },
+    {
+      "id": "AARM-5",
+      "phase": "Core (MUST)",
+      "section": "R5 Tamper-evident receipts",
+      "practice": "Sign a receipt per action with outcome, approver, matched policy, parameters and identity.",
+      "status": "covered",
+      "features": [
+        "hash-chained, canonical JSON ledger, signed with Ed25519 and ML-DSA-65; offline verify with pinned keys",
+        "version 3 receipts: rule, action class, approver, keyed parameter hash, identity labels, outcome records, since 1.0",
+        "anchoring of heads off the machine and signed checkpoints, since 1.0"
+      ],
+      "cases": [],
+      "tests": [
+        "packages/proxy/test/ledger-receipts.test.ts",
+        "packages/proxy/test/ledger.test.ts",
+        "packages/proxy/test/ledger-pq.test.ts",
+        "packages/proxy/test/ledger-anchor.test.ts",
+        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+      ],
+      "note": "Parameters are recorded as a keyed hash, never as text (ADR 0004). Tamper-evident only: whoever holds the key can write a new chain; pin the keys and anchor the head."
+    },
+    {
+      "id": "AARM-6",
+      "phase": "Core (MUST)",
+      "section": "R6 Identity binding",
+      "practice": "Bind each action to the human principal, the service identity, the agent and its role scope.",
+      "status": "partial",
+      "features": [
+        "session id always; agent identity with a Workload Authorization Grant (salted hash)",
+        "principal, service and role-scope labels on each receipt, since 1.0"
+      ],
+      "cases": [],
+      "tests": [
+        "packages/proxy/test/ledger-receipts.test.ts",
+        "packages/proxy/test/wag.test.ts"
+      ],
+      "note": "Identity labels are local (configured name or OS user, uid and host), not verified against an identity provider."
+    },
+    {
+      "id": "AARM-7",
+      "phase": "Extended (SHOULD)",
+      "section": "R7 Semantic distance tracking",
+      "practice": "Track how far actions drift from the stated intent.",
+      "status": "partial",
+      "features": [
+        "plan drift counts and a hand-back after maxDrift calls outside the plan",
+        "cost pressure points (80% of the cap, a cost jump), since 1.0"
+      ],
+      "cases": [
+        "budget-handback-long-run"
+      ],
+      "tests": [
+        "packages/proxy/test/plan.test.ts",
+        "packages/proxy/test/cost-pressure.test.ts"
+      ],
+      "note": "No embeddings or models, by design (deterministic scoring): drift is counted against the declared plan, not measured semantically."
+    },
+    {
+      "id": "AARM-8",
+      "phase": "Extended (SHOULD)",
+      "section": "R8 Telemetry export",
+      "practice": "Export decisions in real time in a standard schema.",
+      "status": "covered",
+      "features": [
+        "one OpenTelemetry span per decision and notice",
+        "event sink in burgee's schema or OCSF 1.10.0 (API Activity)"
+      ],
+      "cases": [],
+      "tests": [
+        "packages/proxy/test/ocsf.test.ts"
+      ]
+    },
+    {
+      "id": "AARM-9",
+      "phase": "Extended (SHOULD)",
+      "section": "R9 Least privilege enforcement",
+      "practice": "Issue narrow, short-lived credentials per action.",
+      "status": "partial",
+      "features": [
+        "per-agent short-lived tokens through a Workload Authorization Grant; the grant variable is stripped from the agent",
+        "plan and intent token can only narrow what burgee.json allows"
+      ],
+      "cases": [],
+      "tests": [
+        "packages/proxy/test/wag.test.ts"
+      ],
+      "note": "No per-action credential issuance; out of scope for 1.0."
+    }
+  ]
+}

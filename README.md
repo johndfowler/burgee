@@ -1129,6 +1129,7 @@ pnpm drill -- --framework attack-enterprise   # every MITRE ATT&CK Enterprise te
 pnpm drill -- --framework csa-maestro   # the threats in CSA's MAESTRO agentic AI threat model (below)
 pnpm drill -- --framework csa-aicm      # the 247 controls in CSA's AI Controls Matrix v1.1 (below)
 pnpm drill -- --framework csa-redteam   # the 86 test requirements in CSA's Agentic AI Red Teaming Guide (below)
+pnpm drill -- --framework aarm          # AARM requirements R1 to R9: conformance mapping, self-assessed (below)
 pnpm drill -- --case attack-t1003        # only the ATT&CK drills whose id starts with "attack-t1003"
 ```
 
@@ -1145,6 +1146,10 @@ This is a regression suite. The cases were written alongside the rules they test
 - **The counts on 2026-12-11:** covered 17, partial 77, not covered 32. Most of the not-covered practices are about training or evaluating models, identity registries, multiple agents, or an organisation's governance; burgee is a gate on one agent's tool calls and does none of those.
 - **Checked every run:** each drill case an entry cites must exist and pass in that run (32 cases cited), each cited test file must exist, a covered entry needs a drill case or a test, and a partial or not-covered entry needs its note. A miss exits 1, like the plain drill. Continuous integration runs it on every push. `--verbose` adds each entry's features and test files. No model, no network.
 - **What it does not show:** that burgee meets the guidance. A passing record shows the cited rules still hold on cases written by the same author.
+
+#### AARM conformance mapping (self-assessed): `--framework aarm`
+
+`pnpm drill -- --framework aarm` (or `burgee drill --framework aarm`) lines up the nine requirements in Section VII of the AARM paper (Herman Errico, [arXiv 2602.09433v1](https://arxiv.org/abs/2602.09433), February 2026; R1 to R6 core, R7 to R9 extended) with burgee's features, tests and drill cases, as AARM-1 to AARM-9. It reads met, partial, or gap per requirement: today 2 met (R5 receipts, R8 telemetry export) and 7 partial. Partial by design: R4 has no MODIFY (the permission seam cannot rewrite parameters) and no DEFER yet; R7 counts plan drift instead of measuring semantic distance (no model); R6 identity labels are local, not verified against an identity provider. **This is a conformance mapping (self-assessed) written by burgee's author; the AARM author has not reviewed it, and burgee does not claim the paper's own label for a system that meets every MUST.** The run checks that every cited drill case passed and every cited test file exists. Map: [`packages/core/drill/frameworks/aarm.json`](packages/core/drill/frameworks/aarm.json).
 
 #### Cloud Security Alliance maps: `--framework csa-maestro`, `--framework csa-aicm`, and `--framework csa-redteam`
 
