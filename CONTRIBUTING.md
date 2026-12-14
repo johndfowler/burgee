@@ -44,7 +44,7 @@ Changes come in as pull requests against `main`:
 3. Run the checks locally: `pnpm build && pnpm typecheck && pnpm test && pnpm drill && scripts/golden.sh --check`.
 4. Open a pull request. Say what changed and why, and link the issue if there is one.
 
-Continuous integration runs the full suite on Node.js 22, 24, and 26 (`.github/workflows/ci.yml`), CodeQL analyzes every pull request (`.github/workflows/codeql.yml`), and zizmor checks the workflows and Dependabot settings (`.github/workflows/zizmor.yml`). A pull request lands only when CI is green and the maintainer has reviewed it. Pull requests are squash-merged.
+Continuous integration runs the full suite on Node.js 22, 24, and 26 (`.github/workflows/ci.yml`), checks `pnpm-lock.yaml` against CISA's Known Exploited Vulnerabilities catalog (the `kev` job, `scripts/kev-check.mjs`, which needs the network), CodeQL analyzes every pull request (`.github/workflows/codeql.yml`), and zizmor checks the workflows and Dependabot settings (`.github/workflows/zizmor.yml`). A pull request lands only when CI is green and the maintainer has reviewed it. Pull requests are squash-merged.
 
 ## What a change must meet
 

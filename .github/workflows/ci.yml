@@ -75,3 +75,25 @@ jobs:
           docker run --rm --network none burgee:ci --help > /dev/null
           test "$(docker image inspect -f '{{.Config.User}}' burgee:ci)" = "65532:65532"
           docker image ls burgee:ci
+
+  # Dependency hygiene for this repository, not something the gate does: fails when pnpm-lock.yaml resolves a version
+  # affected by an entry in CISA's Known Exploited Vulnerabilities (KEV) catalog. Cross-checks OSV's version ranges and
+  # the GitHub advisories KEV entries cite. Needs the network (cisa.gov, api.osv.dev, api.github.com) and nothing else:
+  # no install, Node.js built-ins only. The tests run the same script against fixtures, offline.
+  kev:
+    name: KEV lockfile check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node scripts/kev-check.mjs
+        env:
+          # The job's own read-only token, only for GitHub's advisory API rate limit (60 requests an hour without one).
+          GITHUB_TOKEN: ${{ github.token }}
