@@ -14,7 +14,7 @@ describe("pnpm drill -- --framework acsc-agentic", { timeout: 30_000 }, () => {
     expect(r.status).toBe(0);
     expect(r.stdout.split("\n")[0]).toBe("burgee drill --framework acsc-agentic: a gate test record, scored offline (no model, no network)");
     expect(r.stdout).toContain("It is a test record, not a compliance claim, a certification, or an endorsement.");
-    expect(r.stdout).toMatch(/Record: 126 practices: covered 17, partial 77, not covered 32\. Cited drill cases passed (\d+)\/\1; drill cases passed (\d+)\/\2\./);
+    expect(r.stdout).toMatch(/Record: 126 practices: covered 17, partial 78, not covered 31\. Cited drill cases passed (\d+)\/\1; drill cases passed (\d+)\/\2\./);
     expect(r.stdout).not.toContain("PROBLEM");
   });
   it("is byte-identical across runs", () => {

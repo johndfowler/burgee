@@ -36,7 +36,7 @@ describe("the ACSC agentic AI map (acsc-agentic)", () => {
   });
   it("pins the counts, so a change to the map shows up in review", () => {
     const r = runFramework(acsc, report(), { testExists });
-    expect(r.counts).toEqual({ total: 126, covered: 17, partial: 77, not_covered: 32 });
+    expect(r.counts).toEqual({ total: 126, covered: 17, partial: 78, not_covered: 31 });
     expect(r.ok).toBe(true);
   });
   it("names its source and the guidance's dates", () => {
@@ -114,7 +114,7 @@ describe("runFramework and the record", () => {
     const text = formatFrameworkRecord(runFramework(acsc, report(), { testExists }));
     expect(text).toContain("This is burgee's own mapping of that guidance");
     expect(text).toContain("It is a test record, not a compliance claim, a certification, or an endorsement.");
-    expect(text).toContain("Record: 126 practices: covered 17, partial 77, not covered 32.");
+    expect(text).toContain("Record: 126 practices: covered 17, partial 78, not covered 31.");
     for (const c of acsc.controls.filter((x) => x.status === "not_covered")) expect(text).toMatch(new RegExp(`not covered  ${c.id} [^\\n]*\\n {24}Missing: `));
     expect(text).not.toMatch(/\b(compliant|certified|tamper-proof|catch rate|100%)/i);
   });
