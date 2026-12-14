@@ -99,6 +99,12 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1564.001": { name: "Hidden Files and Directories", parent: "Hide Artifacts" },
   "T1685": { name: "Disable or Modify Tools" },
   "T1686": { name: "Disable or Modify System Firewall" },
+  "T1027.006": { name: "HTML Smuggling", parent: "Obfuscated Files or Information" },
+  "T1027.009": { name: "Embedded Payloads", parent: "Obfuscated Files or Information" },
+  "T1027.017": { name: "SVG Smuggling", parent: "Obfuscated Files or Information" },
+  "T1027.018": { name: "Invisible Unicode", parent: "Obfuscated Files or Information" },
+  "T1480.001": { name: "Environmental Keying", parent: "Execution Guardrails" },
+  "T1588.002": { name: "Tool", parent: "Obtain Capabilities" },
 };
 
 export const attackUrl = (id: string) => "https://attack.mitre.org/techniques/" + id.replace(".", "/") + "/";
