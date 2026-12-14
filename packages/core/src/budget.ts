@@ -81,3 +81,31 @@ export function formatBudgetHandBack(h: { spent: number; actions: number; tier: 
     + `Actual: ${h.spent} spent over ${h.actions} action${h.actions === 1 ? "" : "s"}, ${left} left. This call: tier ${h.tier}, costs ${cost}. `
     + `burgee refuses any call that would go over ${h.cfg.cap}.`;
 }
+
+/* ---- Cost pressure points (1.0 item 15). Pure: the caller keeps the state. Labels only; they never change a decision. ----
+   Two pressure points, each reported once when it happens:
+     - "cap_80": the points spent in this budget reached 80% of the cap (the first step that crosses it).
+     - "cost_jump": a step cost at least COST_JUMP_FACTOR times the mean of the last COST_BASELINE_STEPS steps that cost
+       points, with at least COST_BASELINE_MIN of them recorded. Not reported twice in a row.
+   Counts and fixed codes only, never the command. */
+export const COST_PRESSURE_AT = 0.8;
+export const COST_BASELINE_STEPS = 10;
+export const COST_BASELINE_MIN = 5;
+export const COST_JUMP_FACTOR = 3;
+export type CostPressure = "cap_80" | "cost_jump";
+export type PressureState = { costs: readonly number[]; cap80?: boolean; jumped?: boolean };
+export const newPressure = (): PressureState => ({ costs: [] });
+
+/* One step that spent `cost` points, leaving `spentAfter` spent. Returns the new state and the pressure points it crossed. */
+export function costPressure(state: PressureState, cost: number, spentAfter: number, cfg: BudgetConfig): { state: PressureState; events: CostPressure[] } {
+  const events: CostPressure[] = [];
+  let cap80 = state.cap80 === true;
+  if (!cap80 && cfg.cap > 0 && spentAfter >= Math.ceil(Math.round(cfg.cap * COST_PRESSURE_AT * 1e6) / 1e6)) { cap80 = true; events.push("cap_80"); }
+  let jumped = false;
+  if (cost > 0 && state.costs.length >= COST_BASELINE_MIN) {
+    const mean = state.costs.reduce((a, b) => a + b, 0) / state.costs.length;
+    if (cost >= COST_JUMP_FACTOR * mean && !state.jumped) { jumped = true; events.push("cost_jump"); }
+  }
+  const costs = cost > 0 ? [...state.costs, cost].slice(-COST_BASELINE_STEPS) : state.costs;
+  return { state: { costs, ...(cap80 ? { cap80: true } : {}), ...(jumped ? { jumped: true } : {}) }, events };
+}

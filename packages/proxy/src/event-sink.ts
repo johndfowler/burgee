@@ -34,12 +34,16 @@ export const ExportedDecisionSchema = z.strictObject({
 export const ExportedNoticeSchema = z.strictObject({
   type: z.literal("notice"),
   sessionId: SafeLabel,
-  code: z.enum(["unasked_action", "full_access_refused", "session_halted"]),
+  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure"]),
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   signals: z.array(SafeLabel).max(32).optional(),
   action: z.enum(["warn", "halt", "refuse"]).optional(),
+  /* 1.0 item 15: with code cost_pressure. */
+  pressure: z.enum(["cap_80", "cost_jump"]).optional(),
+  spent: z.number().int().min(0).optional(),
+  cap: z.number().int().min(0).optional(),
   timestamp: z.string().datetime(),
 });
 
