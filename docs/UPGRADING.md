@@ -41,6 +41,7 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 
 ### New commands
 
+- `burgee replay <session.jsonl> [--config burgee.json]`: re-score a recorded ACP session through today's rules; what would change, and the approval-fatigue section.
 - `burgee drill --framework aarm`: the AARM conformance mapping (self-assessed), R1 to R9.
 
 ### `--remote`
