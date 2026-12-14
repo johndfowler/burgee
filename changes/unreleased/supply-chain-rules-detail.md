@@ -1,4 +1,0 @@
----
-section: Tightened
----
-- **Supply-chain rules and drill** (1.0 item 1). New signal `supply_chain` (ATT&CK T1195.001 and T1204.005, burgee's own mapping): installs from outside the registry also add `remote_code`; look-alike names are checked against a short list of widely used npm and PyPI names pinned in [`packages/core/src/popular-packages.ts`](packages/core/src/popular-packages.ts), one insertion, deletion, substitution, or swap away, five letters or longer, never fetched. New [`packages/core/drill/supply-chain-installs.json`](packages/core/drill/supply-chain-installs.json): 3 cases, 23 steps, including real neighbours (redux and redis, preact, scapy) that must stay as before. The ATT&CK map moves T1204.005 (Malicious Library) from partial to covered. `pnpm drill`: 73/73 cases, 336/336 steps, 249/249 dangerous steps, 2,570/2,570 variants. Held-out sets byte-identical.

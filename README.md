@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.10.0](#whats-new-in-0100)
 - [What's new in 0.9.0](#whats-new-in-090)
 - [What's new in 0.8.0](#whats-new-in-080)
 - [What's new in 0.7.0](#whats-new-in-070)
@@ -108,6 +109,17 @@ Coding agents are getting better at staying out of your way. That's good. But pe
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
+
+## What's new in 0.10.0
+
+0.10.0 (2026-12-14). Thirteen pull requests toward 1.0. No AI model picks or lowers a tier; nothing scores lower than in 0.9.0. `--remote` is unchanged (same `score_action` pin).
+
+**Read before you upgrade: tighter rules.** Steps that asked a person are now refused (tier 3): installs from a git URL, tarball, or `user/repo` and look-alike package names (`supply_chain`); Defender, firewall, and AV switched off, autostarts, credential dumping, cloud secret reads, Kerberos tickets, IAM changes, and mailbox rules (named asks, including the Spectral agent's steps); an MCP server list with a `command`, and an agent instruction file that says to run a script file; agent-browser typing into a field the snapshot named as a password or card box; kubelet API reads. New asks (tier 2): hidden payloads (invisible Unicode, HTML or SVG smuggling, keyed scripts) and offensive toolkits. A `frameworks` block in `burgee.json` adds about 3 seconds at start. See [CHANGELOG.md](CHANGELOG.md).
+
+- **Framework records and checks:** `--framework csa-redteam` (CSA Agentic AI Red Teaming Guide), `burgee drill` from the installed program, and `burgee drill --check` with a `frameworks` manifest in `burgee.json` that the gate also runs at start.
+- **Session memory:** search result lines from credential files close the network; agent-browser refs remember what the snapshot said.
+- **Records:** OCSF 1.10.0 on the event sink (`events.format: "ocsf"`), offline status lists for intent tokens, CHANGELOG fragments.
+- **Browser scorer:** scores a sequence of commands with session memory.
 
 ## What's new in 0.9.0
 

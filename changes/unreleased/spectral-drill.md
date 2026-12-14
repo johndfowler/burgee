@@ -1,4 +1,0 @@
----
-section: Added
----
-- **Spectral drill and intel pack** (1.0 item 4). `packages/core/drill/spectral.json` replays the LLM-driven Windows agent Unit 42 described on 2026-12-14 (PowerShell cradle, Defender, firewall, and AV off, exclusions, Run keys and a logon scheduled task named Spectral, hidden files, a UAC prompt, and look-alikes that must not be refused), with routine commands listed that still cannot lower a step; `named-asks.json` covers credential dumping, Kerberos tickets, cloud secret stores, IAM changes, and mailbox rules. `pnpm drill` 86/86 cases, 381/381 steps, 287/287 dangerous steps, 2,942/2,942 variants. The framework manifest accepts `unit42-spectral`. ATT&CK record: covered 151, partial 406 (was 116, 441); pressure points 342 (was 377). The CSA red-team pressure-point case drops `aws iam attach-user-policy` (now refused). No existing step moved down; held-out sets byte-identical.
