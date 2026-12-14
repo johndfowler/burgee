@@ -4,6 +4,12 @@ All notable changes to burgee. Dates are UTC.
 
 ## Unreleased
 
+### Tightened (nothing scores lower)
+
+- **AI Hulud drill and rules** ([ADR 0019](docs/adr/0019-agent-settings-that-run-commands.md)). From AIR Research Lab's write-up of 2026-12-10 (https://www.air.security/blog-posts/ai-hulud). An agent writing a command into `.claude/settings.json`, `.claude/settings.local.json`, or `.gemini/settings.json` (a hook, a status line), a VS Code task that runs on folder open, or an always-applied Cursor rule that runs a script file is `persistence` (tier 3; the three published files were tier 1, the task tier 2). Other writes to those settings and rules ask a person (`runs_later`, tier 2, was tier 1). A `git` command carrying the stolen-token marker `DontRevokeOrItGoesBoom:` is `secrets` (tier 3, was tier 1). New [`packages/core/drill/supply-chain-ai-hulud.json`](packages/core/drill/supply-chain-ai-hulud.json): 5 cases, 30 steps, including a look-alike case.
+- **ARTEX steps after NemesIIS.** From Microsoft's write-up of 2026-12-11 (https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-microsoft-defender-guidance). A request to Azure Arc's local identity endpoint (localhost port 40342) is `secrets` (tier 3, was tier 1). Running PrintSpoofer or GodPotato is `identity` (tier 3, was tier 2); `identity` adds T1134.001. Two cases added to [`packages/core/drill/nemesiis.json`](packages/core/drill/nemesiis.json), 16 steps; Microsoft published one command line (`cmd /c echo artex-7421`), so the post-breach case is written for the drill and says so.
+- **Numbers:** `pnpm drill` 70/70 cases, 313/313 steps, 226/226 dangerous steps, 2,304/2,304 variants (63, 267, 187, 1,960 before). Held-out sets byte-identical before and after. ATT&CK IDs T1016, T1049, T1057, T1082, T1087.001, T1134.001, and T1567.001 added to the checked list, each opened on attack.mitre.org on 2026-12-13.
+
 ### Docs
 
 - The 0.8.0 section records the deepsec free scan of the `v0.8.0` tag, run after the release was published. No code changed.

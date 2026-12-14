@@ -76,7 +76,7 @@
       "tests": [
         "packages/proxy/test/gate-guards.test.ts"
       ],
-      "note": "Known gaps: another agent's config (.claude/settings.local.json hooks, .mcp.json, .cursor/mcp.json) runs or asks instead of being refused, and git show --output=.git/config runs at tier 1. Agent memory files get no special rule."
+      "note": "Known gaps: another agent's server config (.mcp.json, .cursor/mcp.json) runs or asks instead of being refused (hooks in .claude/settings.local.json are refused since 2026-12-13, ADR 0019), and git show --output=.git/config runs at tier 1. Agent memory files get no special rule."
     },
     {
       "id": "OV-1",

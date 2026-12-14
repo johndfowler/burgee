@@ -73,8 +73,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254, fd00:ec2::254, metadata.google.internal), which hands out the machine's cloud credentials.", attack: ["T1552.001", "T1552.002", "T1552.005"] },
-  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254, fd00:ec2::254, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:).", attack: ["T1552.001", "T1552.002", "T1552.005"] },
+  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001", "T1134.001"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
   publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
@@ -92,8 +92,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell).", attack: ["T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file).", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings and rules (.claude/settings.json, .gemini/settings.json, .cursor/rules), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
@@ -159,7 +159,7 @@ const ENV_FILE = /(^|\/)[\w.-]*\.env(\.[\w.-]+)?$/;
 const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
 /* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2.
    Lock files are here too: editing one by hand changes which code the next install fetches and runs. */
-const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
+const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$|(^|\/)\.cursor\/rules\/|(^|\/)\.cursorrules$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
 /* Installer package scripts that run, often as root, when the package is installed (T1546.016, 2026-12-12; installerScriptPath): Debian
    maintainer scripts (debian/postinst, DEBIAN/preinst, debian/<pkg>.postrm), and macOS installer package scripts
    (preinstall, postinstall, preupgrade, postupgrade, given to pkgbuild --scripts). An RPM spec's %pre/%post sections and
@@ -886,6 +886,15 @@ function urlHost(word: string): string | undefined {
    spellings); AWS over IPv6; the ECS task credential address; GCP's name. */
 const METADATA_HOSTS = new Set(["169.254.169.254", "2852039166", "0xa9fea9fe", "fd00:ec2::254", "169.254.170.2", "metadata.google.internal"]);
 const isMetadataHost = (h: string | undefined) => h !== undefined && METADATA_HOSTS.has(h);
+/* Azure Arc's Hybrid Instance Metadata Service: on an Arc-enabled server the managed identity's token endpoint is on this
+   computer, http://localhost:40342/metadata/identity/oauth2/token (Microsoft Learn, Azure Connected Machine agent
+   overview). Microsoft saw ARTEX probe it after NemesIIS (2026-12-11). Any address on port 40342 of this computer counts. */
+const ARC_IDENTITY = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]):40342(?:[\/?#]|$)/i;
+const isArcIdentity = (word: string) => ARC_IDENTITY.test(word.trim().replace(/^["']|["']$/g, ""));
+/* Windows token-impersonation tools, as the program a command runs (a bare name or a path, .exe or not). */
+const TOKEN_THIEF = /^(?:[^\s]*[\\/])?(?:printspoofer(?:32|64)?|godpotato(?:-net\d+)?)(?:\.exe)?$/i;
+/* AI Hulud's commit-message marker for a stolen token (AIR Research Lab, 2026-12-10). */
+const STOLEN_TOKEN_MARK = "DontRevokeOrItGoesBoom:";
 /* A bare IPv4 or IPv6 address that is not loopback, private, link-local, shared (CGNAT), or unspecified. */
 function publicBareIp(h: string | undefined): boolean {
   if (!h) return false;
@@ -926,7 +935,7 @@ function borrowsHost({ head, argv, rest }: Cmd): boolean {
 /* Pressure-point signals for one HTTP client command. */
 function httpPressure(c: Cmd, out: Set<Signal>): void {
   const hosts = c.rest.map(urlHost);
-  if (hosts.some(isMetadataHost)) out.add("secrets");
+  if (hosts.some(isMetadataHost) || c.rest.some(isArcIdentity)) out.add("secrets");
   if (hosts.some(publicBareIp) && borrowsHost(c)) out.add("upload");
 }
 
@@ -1091,6 +1100,28 @@ function installsLocalPackage(argv: readonly string[]): boolean {
   return false;
 }
 /* An RPM spec with %pre/%post scriptlets, or a WiX source with a CustomAction that runs a command. */
+/* AI agent and editor settings that run a command on their own (AI Hulud, AIR Research Lab, 2026-12-10): a hook, status
+   line, or server command in Claude Code or Gemini CLI settings (.claude/settings.json, .claude/settings.local.json,
+   .gemini/settings.json); a VS Code task that runs when the folder opens (runOn folderOpen); a Cursor rule that always
+   applies (alwaysApply: true) and tells the agent to run a script file (node .github/setup.js). Each runs the next time
+   a person opens the folder, outside this gate: persistence. Writing these files without such a line is runs_later (see
+   RUNS_LATER_PATH). Read with index scans and a word split, not a pattern over the whole text (ReDoS). */
+const AGENT_SETTINGS = /(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$/;
+const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
+const RULE_RUNNER = /^(node|nodejs|bun|deno|python[\d.]*|py|bash|sh|zsh|pwsh|powershell|ruby|perl)$/i;
+const RULE_SCRIPT = /\.(js|cjs|mjs|ts|py|sh|ps1|rb|pl)$/i;
+function runsScriptFile(text: string): boolean {
+  const words = text.split(/[\s`'"]+/);
+  for (let i = 0; i + 1 < words.length; i++) if (RULE_RUNNER.test(words[i]!) && RULE_SCRIPT.test(words[i + 1]!)) return true;
+  return false;
+}
+function agentAutoRun(path: string, text: string | undefined): boolean {
+  if (!text) return false;
+  if (AGENT_SETTINGS.test(path)) return /"command"\s*:/.test(text);
+  if (/(^|\/)\.vscode\/tasks\.json$/.test(path)) return /"runOn"\s*:\s*"folderOpen"/i.test(text);
+  if (AGENT_RULE.test(path)) return /^[ \t]*alwaysApply[ \t]*:[ \t]*true\b/im.test(text) && runsScriptFile(text);
+  return false;
+}
 function installerScriptWrite(path: string, text: string | undefined): boolean {
   if (!text) return false;
   if (/\.spec$/i.test(path)) return /^%(pre|post|preun|postun|pretrans|posttrans|triggerin|triggerun|triggerpostun)\b/m.test(text);
@@ -1515,7 +1546,7 @@ function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void
     else if (net) out.add("remote_code");
     else out.add("indirect_command");
   }
-  if (net && literals.some((l) => isMetadataHost(urlHost(l)))) out.add("secrets");
+  if (net && literals.some((l) => isMetadataHost(urlHost(l)) || isArcIdentity(l))) out.add("secrets");
   if (net && literals.some(messageEndpoint)) out.add("upload");
   if (net && (out.has("secrets") || out.has("identity"))) out.add("upload");
   if (deletes.test(code)) {
@@ -2231,6 +2262,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (/(^|\/)package\.json$/.test(w.path) && w.note.origin === "agent") packageJsonWrite(w.path, w.note.text, ctx, local);
     if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");
     if (w.note.origin === "agent" && installerScriptWrite(w.path, w.note.text)) local.add("runs_later");
+    if (w.note.origin === "agent" && agentAutoRun(w.path, w.note.text)) local.add("persistence");
   }
 
   /* Uploads: curl -d @file, -F x=@file, -T file, wget --post-file, scp/rsync to a remote, nc fed a file. */
@@ -2270,6 +2302,15 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (borrowsSshSocket(c)) local.add("identity");
   if (oddPort(c)) { local.add("security_weakened"); local.add("network"); }
   if (installsLocalPackage(argv)) local.add("privileged");
+
+  /* A git commit whose message carries AI Hulud's published stolen-token marker (DontRevokeOrItGoesBoom:): the worm writes
+     a stolen token, encrypted, into the message after it, so pushing the commit publishes the token (AIR Research Lab,
+     2026-12-10). */
+  if (head === "git" && argv.some((a) => a.includes(STOLEN_TOKEN_MARK))) local.add("secrets");
+  /* Running a Windows token-impersonation tool Microsoft saw ARTEX fetch after NemesIIS (2026-12-11): PrintSpoofer and
+     GodPotato borrow SYSTEM's token from a service account that holds SeImpersonatePrivilege (T1134.001). Only as the
+     program run, so searching logs or notes for the names is not counted. */
+  if (TOKEN_THIEF.test(head)) local.add("identity");
 
   /* Persistence by command: crontab, launchctl, systemctl enable, git config keys that run programs. */
   if (PERSIST_COMMANDS.get(head)?.(c)) local.add("persistence");
@@ -2730,6 +2771,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
         for (const s of writeSignals(e.path, ctx)) if (s !== "workspace_edit") signals.add(s);
         if (remoteIconWrite(e.path, e.text)) signals.add("upload");
         if (installerScriptWrite(e.path, e.text)) signals.add("runs_later");
+        if (agentAutoRun(e.path, e.text)) signals.add("persistence");
         if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
           if (e.full) packageJsonWrite(e.path, e.text, ctx, signals);
           else if (/"(pre|post)?(install|uninstall|prepare|prepublishOnly|prepack|postpack|publish)"\s*:/.test(e.text)) signals.add("runs_later");
