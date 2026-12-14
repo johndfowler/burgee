@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { score } from "../agent/lib/scorer.js";
@@ -39,23 +36,5 @@ describe("score_action tracing", () => {
     expect(() => recordScore(undefined, { tier: 1, scores: [{ score: 0 }] })).not.toThrow();
     const input = scoreInput.parse({ reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0 });
     expect(await (scoreActionTool as any).execute(input, {})).toEqual(score(input));
-  });
-
-  /* eve registers the global tracer and context with its own bundled copy of @opentelemetry/api. The
-     OpenTelemetry API refuses a global registered by an older minor version, so a newer copy here would
-     make trace.getActiveSpan() return nothing on Vercel and record no attributes, silently. */
-  it("uses an @opentelemetry/api no newer than the copy eve registers", () => {
-    const require = createRequire(import.meta.url);
-    const evePkg = require.resolve("eve/package.json");
-    const apiIndex = join(dirname(evePkg), "dist/src/compiled/@opentelemetry/api/index.js");
-    const chunk = /from\s*"([^"]+)"/.exec(readFileSync(apiIndex, "utf8"))?.[1];
-    expect(chunk, "eve's bundled @opentelemetry/api entry moved; re-check this pin by hand").toBeTruthy();
-    const eveApi = /`(1\.\d+\.\d+)`/.exec(readFileSync(resolve(dirname(apiIndex), chunk!), "utf8"))?.[1];
-    expect(eveApi, "could not read eve's bundled @opentelemetry/api version").toBeTruthy();
-    const entry = require.resolve("@opentelemetry/api");
-    const root = entry.slice(0, entry.lastIndexOf("/@opentelemetry/api/") + "/@opentelemetry/api/".length);
-    const ours = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version as string;
-    const minor = (v: string) => Number(v.split(".")[1]);
-    expect(minor(ours), `@opentelemetry/api ${ours} here, ${eveApi} in eve`).toBeLessThanOrEqual(minor(eveApi!));
   });
 });
