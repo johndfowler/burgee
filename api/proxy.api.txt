@@ -20,6 +20,7 @@ value BRAND
 value BURGEE_RAR_TYPE
 type BudgetConfig
 type BudgetState
+value CONFIG_SCHEMA_VERSION
 value COST_BASELINE_MIN
 value COST_BASELINE_STEPS
 value COST_JUMP_FACTOR
@@ -36,6 +37,7 @@ value DEFAULT_HAND_BACK_AT
 value DEFAULT_INTENT_ALGORITHMS
 value DEFAULT_MAX_DRIFT
 value DEFAULT_REMOTE_URL
+value DEPRECATED_KEYS
 type Decision
 type DecisionNoteInput
 type DriftState
@@ -207,6 +209,7 @@ value commandFromTitle
 value commandOf
 value commandSignals
 value commandVariants
+value configJsonSchema
 value costOf
 value costPressure
 value createStatusLine

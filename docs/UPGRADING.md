@@ -25,6 +25,20 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 | `ledger.checkpointEvery` | A signed `checkpoint` record after every N decisions. |
 | `ledger.principal` | Who the receipts are for (recorded only as a hash). Default: the OS user name. |
 
+### Settings schema version 1
+
+`burgee.json` is now **settings schema version 1**, frozen for 1.x. Nothing to change: a 0.x file without `"version"` reads as version 1, and every key it can hold still works. Optional:
+
+- Add `"version": 1` and `"$schema": "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json"` for editor completion and checks ([`burgee.schema.json`](../burgee.schema.json)).
+- An unknown key was already an error in 0.x; the message now names the full key path and the closest known key (`"budget.capp" (did you mean "budget.cap"?)`).
+- A `"version"` other than 1 is refused (fail closed).
+
+**Deprecated keys.** None in 1.0.0. When a key is deprecated in a later 1.x release it keeps working, burgee warns when it reads it, and it is listed here until 2.0 removes it:
+
+| Key | Deprecated in | Use instead |
+|---|---|---|
+| (none) | | |
+
 ### New commands
 
 - `burgee drill --framework aarm`: the AARM conformance mapping (self-assessed), R1 to R9.

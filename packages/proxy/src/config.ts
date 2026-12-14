@@ -59,8 +59,18 @@ export type PlanEnvelope = z.infer<typeof PlanEnvelopeSchema>;
 
 export const PRESETS = ["strict", "standard", "relaxed"] as const;
 
+/* 1.0 item 31: burgee.json schema version 1 is frozen for 1.x. Keys can be added in a minor release; removing or renaming
+   one waits for 2.0, after at least one minor release with a deprecation warning (DEPRECATED_KEYS, empty today). */
+export const CONFIG_SCHEMA_VERSION = 1 as const;
+/* Keys that still work but will go in 2.0: dotted path -> what to use instead. Empty in 1.0.0; the first deprecation adds
+   its warning with it (docs/UPGRADING.md keeps the table). */
+export const DEPRECATED_KEYS: Readonly<Record<string, string>> = {};
+
 export const ConfigSchema = z.strictObject({
+  /* 1.0 item 31: an editor hint (the published JSON Schema); burgee does not read it. */
   $schema: z.string().optional(),
+  /* 1.0 item 31: the settings schema version. Left out means 1. Any other value is refused: this burgee reads version 1. */
+  version: z.literal(CONFIG_SCHEMA_VERSION).optional(),
   budget: z.strictObject({
     cap: points.default(DEFAULT_BUDGET.cap),
     points: z.strictObject({ "1": points.default(DEFAULT_BUDGET.points[1]), "2": points.default(DEFAULT_BUDGET.points[2]) }).default({ "1": DEFAULT_BUDGET.points[1], "2": DEFAULT_BUDGET.points[2] }),
@@ -215,7 +225,66 @@ export const ConfigSchema = z.strictObject({
 export type GateConfig = z.infer<typeof ConfigSchema>;
 
 export function parseConfig(input: unknown): GateConfig {
-  return ConfigSchema.parse(input ?? {});
+  const v = input !== null && typeof input === "object" ? (input as { version?: unknown }).version : undefined;
+  if (v !== undefined && v !== CONFIG_SCHEMA_VERSION) throw new Error(`burgee: burgee.json "version" is ${JSON.stringify(v)}; this burgee reads settings version ${CONFIG_SCHEMA_VERSION}`);
+  const r = ConfigSchema.safeParse(input ?? {});
+  if (r.success) return r.data;
+  /* An unknown key gets a plain message with the closest known key, so a typo is easy to fix (fail closed either way). */
+  for (const issue of r.error.issues) {
+    if (issue.code !== "unrecognized_keys") continue;
+    const known = knownKeysAt(issue.path);
+    const parts = issue.keys.map((k) => { const s = closest(k, known); return `"${[...issue.path, k].join(".")}"${s ? ` (did you mean "${[...issue.path, s].join(".")}"?)` : ""}`; });
+    throw new Error(`burgee: unknown key${issue.keys.length === 1 ? "" : "s"} in burgee.json: ${parts.join(", ")}`);
+  }
+  throw r.error;
+}
+
+/* The published JSON Schema of burgee.json (draft 2020-12), generated from ConfigSchema. Committed as burgee.schema.json. */
+export function configJsonSchema(): Record<string, unknown> {
+  const s = z.toJSONSchema(ConfigSchema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  return { ...s, $id: "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json", title: "burgee.json (settings schema version 1)" };
+}
+
+let schemaCache: Record<string, unknown> | undefined;
+function knownKeysAt(path: readonly PropertyKey[]): string[] {
+  schemaCache ??= z.toJSONSchema(ConfigSchema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  let nodes: Record<string, unknown>[] = [schemaCache];
+  for (const p of path) {
+    const next: Record<string, unknown>[] = [];
+    const expand = (n: Record<string, unknown>): void => {
+      for (const k of ["anyOf", "oneOf", "allOf"]) for (const x of (n[k] as Record<string, unknown>[] | undefined) ?? []) expand(x);
+      const props = n.properties as Record<string, Record<string, unknown>> | undefined;
+      if (props && typeof p === "string" && props[p]) next.push(props[p]!);
+      const items = n.items as Record<string, unknown> | undefined;
+      if (items && typeof p === "number") next.push(items);
+      const add = n.additionalProperties;
+      if (add && typeof add === "object" && typeof p === "string" && !props?.[p]) next.push(add as Record<string, unknown>);
+    };
+    nodes.forEach(expand);
+    nodes = next;
+  }
+  const keys = new Set<string>();
+  const collect = (n: Record<string, unknown>): void => {
+    for (const k of ["anyOf", "oneOf", "allOf"]) for (const x of (n[k] as Record<string, unknown>[] | undefined) ?? []) collect(x);
+    for (const k of Object.keys((n.properties as object | undefined) ?? {})) keys.add(k);
+  };
+  nodes.forEach(collect);
+  return [...keys];
+}
+
+/* The known key closest to a typo, by edit distance (at most a third of its length, and at least 1), or undefined. */
+function closest(word: string, known: readonly string[]): string | undefined {
+  const dist = (a: string, b: string): number => {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1]!.toLowerCase() === b[j - 1]!.toLowerCase() ? 0 : 1));
+    return d[a.length]![b.length]!;
+  };
+  if (word.length > 64) return undefined;
+  let best: string | undefined, bestD = Infinity;
+  for (const k of [...known].sort()) { const x = dist(word, k); if (x < bestD) { best = k; bestD = x; } }
+  return best !== undefined && bestD <= Math.max(1, Math.floor(word.length / 3)) ? best : undefined;
 }
 
 /* Reads a config file. A missing file means defaults; a bad file is an error (fail closed, never fail open).
