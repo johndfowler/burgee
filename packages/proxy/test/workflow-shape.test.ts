@@ -232,3 +232,38 @@ describe("workflow shape: every workflow", () => {
     expect(lines.some((l) => l.includes("T: "))).toBe(false);
   });
 });
+
+describe("workflow shape: daily KEV check", () => {
+  const daily = readFileSync(resolve(dir, "kev-daily.yml"), "utf8");
+  const ciKev = jobsOf(readFileSync(resolve(dir, "ci.yml"), "utf8")).find((j) => j.name === "kev");
+  const jobs = jobsOf(daily);
+  const on = (() => {
+    const rest = daily.slice(daily.search(/^on:/m) + 3);
+    return rest.slice(0, rest.search(/^\S/m));
+  })();
+
+  it("runs once a day and on demand, and on nothing else", () => {
+    const crons = [...on.matchAll(/cron:\s*"([^"]+)"/g)].map((m) => m[1]!);
+    expect(crons).toHaveLength(1);
+    // minute hour * * *: one fixed time each day.
+    expect(crons[0]).toMatch(/^\d{1,2} \d{1,2} \* \* \*$/);
+    expect(on).toMatch(/^ {2}workflow_dispatch:\s*$/m);
+    expect(on).not.toMatch(/^ {2}(push|pull_request|release|workflow_call):/m);
+  });
+
+  it("has one read-only job that runs the same steps as the kev job in ci.yml", () => {
+    expect(daily).toMatch(/^permissions:\s*\{\}\s*$/m);
+    expect(jobs.map((j) => j.name)).toEqual(["kev"]);
+    expect(ciKev, "ci.yml has a kev job").toBeDefined();
+    const steps = (t: string) => t.slice(t.search(/^ {4}steps:/m));
+    expect(steps(jobs[0]!.text)).toBe(steps(ciKev!.text));
+    expect(jobs[0]!.text).toMatch(/^ {4}permissions:\n {6}contents: read\n/m);
+    expect(writeScopes(jobs[0]!)).toEqual([]);
+    expect(jobs[0]!.text).toMatch(/run: node scripts\/kev-check\.mjs/);
+  });
+
+  it("installs nothing and uses no secrets", () => {
+    expect(daily).not.toMatch(/\$\{\{\s*secrets\./);
+    expect(daily).not.toMatch(/pnpm install|npm (?:ci|install)|pip install|cache: pnpm/);
+  });
+});

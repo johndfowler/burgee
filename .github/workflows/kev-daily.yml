@@ -1,0 +1,36 @@
+# Daily KEV lockfile check: runs scripts/kev-check.mjs once a day on main, so a CISA KEV entry added between pushes is
+# checked against pnpm-lock.yaml within a day instead of waiting for the next push. Same steps as the kev job in
+# ci.yml (the workflow-shape test keeps them identical); the full CI matrix does not run on this schedule. A match or
+# an unreachable source fails the run, and GitHub notifies the repository owner of a failed scheduled run.
+name: KEV daily
+
+on:
+  schedule:
+    # 11:07 UTC every day (off the top of the hour, when GitHub's scheduler is busiest).
+    - cron: "7 11 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  kev:
+    name: KEV lockfile check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node scripts/kev-check.mjs
+        env:
+          # The job's own read-only token, only for GitHub's advisory API rate limit (60 requests an hour without one).
+          GITHUB_TOKEN: ${{ github.token }}
