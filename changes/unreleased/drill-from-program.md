@@ -1,0 +1,4 @@
+---
+section: Added
+---
+- **`burgee drill` from the installed program** (1.0 item 21). `burgee drill [--framework <id>] [--case <prefix>] [--verbose]` runs the attack-chain drill or a framework record (acsc-agentic, attack-enterprise, csa-aicm, csa-maestro, csa-redteam) without a clone of the repository. It reads the corpus and maps that already ship in `@johndfowler/burgee-core`, uses the gate's own plan-aware dial and intent-token check, and prints the same output as `pnpm drill`, byte for byte (tested). Offline: no model, no network; only a temporary folder for intent-token replay records, removed before it prints. Exit 0, 1 on a miss, 2 on a usage error. `burgee --drill` is accepted as the same command. The installed program does not check that test files a map cites exist (the repository's CI does).

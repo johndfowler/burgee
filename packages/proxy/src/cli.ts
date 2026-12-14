@@ -2,6 +2,7 @@
 /* burgee CLI. Your editor launches burgee instead of the agent; burgee launches the agent.
      burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
      burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
+     burgee drill [--framework <id>] [--case <prefix>] [--verbose]
    stdout carries protocol messages only. burgee's one-line notes go to stderr.
    --help and --version answer before anything else loads. The rest loads after them; the remote scorer (AI SDK) and
    the trace file (OpenTelemetry SDK) load only when asked for, and all of it before the self-check pins the files. */
@@ -18,6 +19,9 @@ and stops it past a limit you set.
 Usage:
   burgee [options] -- <agent command> [args...]
   burgee -- fx acp --ask
+  burgee drill [--framework <id>] [--case <prefix>] [--verbose]
+                         Run the bundled attack-chain drill, or a framework record (acsc-agentic,
+                         attack-enterprise, csa-aicm, csa-maestro, csa-redteam), offline. Exit 1 on a miss.
 
 Options:
   --config <file>        Settings file (default: ./burgee.json when it exists)
@@ -63,6 +67,15 @@ Decision notes and status line (stderr only; stdout carries the protocol):
 `;
 
 const argv = process.argv.slice(2);
+/* burgee drill: the drill and framework records from the installed program (drill-cli.ts). Loads nothing else. */
+if (argv[0] === "drill" || argv[0] === "--drill") {
+  const { drillMain } = await import("./drill-cli.js");
+  let text = "";
+  const code = await drillMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s) });
+  /* Exit only after a long record piped to another program (| less, | tail) is written out in full. */
+  await new Promise<void>((done) => process.stdout.write(text, () => done()));
+  process.exit(code);
+}
 const split = argv.indexOf("--");
 const own = split === -1 ? argv : argv.slice(0, split);
 const agentCmd = split === -1 ? [] : argv.slice(split + 1);
