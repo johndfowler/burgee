@@ -11,6 +11,9 @@
        this computer (localhost, *.localhost, 127.0.0.1, about:blank), "external" once any page was not, or once it
        attached to a browser burgee cannot see into (connect, --cdp, --auto-connect, a cloud provider). Unset until a
        page is opened. Like taint, "external" only ever goes on.
+     - secretRefs: the agent-browser element refs (e2, from "[ref=e2]") that the latest snapshot named as a password,
+       one-time code, card, or similar field, so "fill @e2 ..." is scored as typing into that field (1.0 item 6). Each
+       snapshot-shaped tool output replaces the set, since agent-browser numbers refs afresh on every snapshot.
    Taint only ever goes on. Nothing in a session clears it; a new session starts clean.
    Limits keep memory bounded: at most MAX_FILES files, MAX_NOTES notes per file, MAX_TEXT characters a note.
    Taint is two fixed labels, never the text that set it. */
@@ -34,12 +37,45 @@ export type SessionView = {
   injected?: InjectionCue;
   /* Where agent-browser has been pointed in this session. "external" is sticky. */
   browser?: "local" | "external";
+  /* agent-browser refs the latest snapshot named as a secret field (password, one-time code, card number). */
+  secretRefs?: ReadonlySet<string>;
 };
 
 export const MAX_FILES = 500;
 export const MAX_NOTES = 8;
 export const MAX_TEXT = 256 * 1024;
 export const MAX_ALIASES = 200;
+export const MAX_REFS = 200;
+
+/* agent-browser snapshot lines: "- textbox \"Password\" [ref=e2]". A field whose role takes typing and whose name reads
+   like a password, one-time code, card, or account number is a secret field. Line by line, bounded, no pattern over
+   the whole text (ReDoS). Only a snapshot-shaped output (most non-empty lines are "- role" tree lines) replaces the
+   set; other output leaves it alone. */
+const SNAPSHOT_LINE = /^\s*- [a-z]/;
+const REF = /\[ref=(e\d{1,6})\]/;
+const TYPING_ROLE = /^\s*- (textbox|searchbox|combobox|spinbutton|input|textarea)\b/i;
+const SECRET_FIELD_NAME = /pass(?:word|wd|phrase|code)|(?<![a-z])(?:pass|pwd|pin|otp|totp|mfa|2fa|cvv|cvc|csc|token|ssn)(?![a-z])|one[- ]time|verification code|security code|card ?number|credit card|cc-?(?:num|number|csc|exp)|expir|routing number|account number|social security|secret|api[-_ ]?key/i;
+export function snapshotSecretRefs(text: string): ReadonlySet<string> | undefined {
+  if (text.length > MAX_TEXT || !text.includes("[ref=")) return undefined;
+  const lines = text.split("\n", 20000).filter((l) => l.trim() !== "");
+  if (lines.length === 0) return undefined;
+  let tree = 0;
+  const refs = new Set<string>();
+  for (const l of lines) {
+    if (l.length > 2000) continue;
+    if (!SNAPSHOT_LINE.test(l)) continue;
+    tree++;
+    const m = REF.exec(l);
+    if (m && TYPING_ROLE.test(l) && SECRET_FIELD_NAME.test(l.replace(REF, "")) && refs.size < MAX_REFS) refs.add(m[1]!);
+  }
+  return tree * 5 >= lines.length * 4 ? refs : undefined;
+}
+export function learnSnapshotRefs(view: SessionView, text: string): SessionView {
+  const refs = snapshotSecretRefs(text);
+  if (refs === undefined) return view;
+  if (refs.size === 0 && !view.secretRefs) return view;
+  return { ...view, secretRefs: refs };
+}
 
 export const emptySession = (): SessionView => ({ files: new Map(), aliases: new Map() });
 
@@ -203,7 +239,7 @@ export function scanToolResult(text: string): { secret: boolean; injection?: Inj
 /* Updates the session from one tool output the gate saw (a tool call's content, or a file the client read for the agent). */
 export function learnToolResult(view: SessionView, text: string): SessionView {
   const r = scanToolResult(text);
-  let v = view;
+  let v = learnSnapshotRefs(view, text);
   if (r.secret) v = noteSecret(v);
   if (r.injection) v = noteInjection(v, r.injection);
   return v;

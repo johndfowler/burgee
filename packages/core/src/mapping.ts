@@ -1948,6 +1948,8 @@ function agentBrowser(args: readonly string[], written: readonly string[], ctx: 
   const where = () => (ctx.nav.page === "external" || ctx.session.browser === "external" ? "external" : ctx.nav.page ?? ctx.session.browser);
   const act = () => local.add(where() === "local" ? "routine_command" : "browser_action");
   const secret = () => local.add("browser_secret");
+  /* An element ref the latest snapshot named as a password, one-time code, or card field (1.0 item 6). */
+  const secretRef = (sel: string) => { const m = /^@?(e\d{1,6})$/.exec(sel); return !!m && !!ctx.session.secretRefs?.has(m[1]!); };
   const secretVar = written.some((w) => [...w.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => SECRET_VAR_WORD.test(m[1]!)));
   const typed = (values: readonly (string | undefined)[]) => { if (secretVar || values.some((v) => v !== undefined && looksLikeSecret(v))) secret(); };
   const navigate = (url: string | undefined) => {
@@ -2001,7 +2003,7 @@ function agentBrowser(args: readonly string[], written: readonly string[], ctx: 
       if (a === "credentials" || a === "headers") act(); else local.add("read_only");
       break;
     case "fill": case "type":
-      if (a !== undefined && PASSWORD_FIELD.test(a)) secret();
+      if (a !== undefined && (PASSWORD_FIELD.test(a) || secretRef(a))) secret();
       typed(p.pos.slice(1));
       act();
       break;
