@@ -201,3 +201,19 @@ describe("the rewritten checks keep their meaning", () => {
     expect(mapToolCall({ kind: "execute", rawInput: { command: "g" } }, { session: v }).signals).toContain("remote_code");
   });
 });
+
+describe("ReDoS: the named-ask rules (attrib +h, gcloud add-iam-policy-binding, Set-MpPreference)", () => {
+  it("many spaces after attrib, gcloud, and a Defender switch finish in a tight bound", () => {
+    expect(timed(() => exec("attrib " + " ".repeat(N) + "x"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("gcloud " + " ".repeat(N) + "x"))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec("set-mppreference -disablerealtimemonitoring" + " ".repeat(N) + ":"))).toBeLessThan(BOUND_MS);
+  });
+  it("each rule keeps its meaning", () => {
+    expect(exec("attrib +h a.txt").signals).toContain("defense_off");
+    expect(exec("attrib  /s +h x").signals).toContain("defense_off");
+    expect(exec("attribx +h a.txt").signals).not.toContain("defense_off");
+    expect(exec("gcloud projects add-iam-policy-binding p --member=user:a --role=roles/owner").signals).toContain("identity");
+    expect(exec("Set-MpPreference -DisableRealtimeMonitoring $true").signals).toContain("defense_off");
+    expect(exec("Set-MpPreference -DisableRealtimeMonitoring:$false").signals).not.toContain("defense_off");
+  });
+});

