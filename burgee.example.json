@@ -1,4 +1,6 @@
 {
+  "$schema": "./burgee.schema.json",
+  "version": 1,
   "preset": "standard",
   "scopes": {
     "paths": ["./tmp/**", "./build/**"],
