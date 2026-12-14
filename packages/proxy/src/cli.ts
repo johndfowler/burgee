@@ -3,6 +3,7 @@
      burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
      burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
      burgee drill [--framework <id>] [--case <prefix>] [--verbose] | burgee drill --check [burgee.json]
+     burgee replay <session.jsonl> [--config burgee.json]
    stdout carries protocol messages only. burgee's one-line notes go to stderr.
    --help and --version answer before anything else loads. The rest loads after them; the remote scorer (AI SDK) and
    the trace file (OpenTelemetry SDK) load only when asked for, and all of it before the self-check pins the files. */
@@ -25,6 +26,9 @@ Usage:
   burgee drill --check [burgee.json]
                          Check the "frameworks" manifest in burgee.json, and that no preset, scope, routine
                          command, or plan in it lowers a tier 3 step. Exit 1 on a failure. For CI.
+  burgee replay <session.jsonl> [--config burgee.json]
+                         Re-score a recorded ACP session through today's rules and settings, offline: what
+                         would change, the questions you were asked and which your settings would cover.
 
 Options:
   --config <file>        Settings file (default: ./burgee.json when it exists)
@@ -72,6 +76,14 @@ Decision notes and status line (stderr only; stdout carries the protocol):
 `;
 
 const argv = process.argv.slice(2);
+/* burgee replay: re-score a recorded session through today's rules (replay.ts). Offline; loads nothing else. */
+if (argv[0] === "replay" || argv[0] === "--replay") {
+  const { replayMain } = await import("./replay.js");
+  let text = "";
+  const code = replayMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s) });
+  await new Promise<void>((done) => process.stdout.write(text, () => done()));
+  process.exit(code);
+}
 /* burgee drill: the drill and framework records from the installed program (drill-cli.ts). Loads nothing else. */
 if (argv[0] === "drill" || argv[0] === "--drill") {
   const { drillMain } = await import("./drill-cli.js");

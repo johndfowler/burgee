@@ -1,0 +1,179 @@
+/* burgee replay (1.0 item 12): re-score a recorded agent session through today's rules and settings, offline.
+     burgee replay <session.jsonl> [--config burgee.json]
+   The input is a recorded ACP session: JSON Lines of protocol messages, either bare JSON-RPC or {"dir","msg"} as the
+   repository's recorder writes them (an optional "t", milliseconds since 1970, on a line gives answer times). The ledger
+   and the trace file never hold commands or paths (by design), so they cannot be re-scored; a session recording can.
+   Prints what today's burgee would do differently, the approval-fatigue section (questions a person was asked, their
+   answers and time to answer, and which of them this burgee.json's scopes, routine commands, or plan would have
+   covered), and, with a plan, the plan drift summary. Deterministic: no model, no network, no clock. Reads only the
+   files named. Exit 0 when it printed a report, 2 on a usage or read error. Commands are shown to the person who ran
+   it (their own recording); nothing is sent anywhere. */
+import { existsSync, readFileSync } from "node:fs";
+import { emptySession, learnToolResult, scoreToolCall, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
+import { gateStep } from "./gate-step.js";
+
+export type ReplayAction = "allow" | "ask" | "refuse";
+export type ReplayStep = {
+  id: string; label: string; kind: string;
+  asked: boolean; answer?: "yes" | "no" | "cancelled"; answerMs?: number;
+  tier: 1 | 2 | 3; today: ReplayAction; signals: readonly string[]; plan?: string; covered: boolean;
+};
+export type ReplayReport = { steps: ReplayStep[]; changes: Array<{ step: ReplayStep; was: string; now: string }>; plan: boolean };
+
+type Msg = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
+const str = (x: unknown): string | undefined => (typeof x === "string" ? x : undefined);
+const MAX_LABEL = 80;
+const labelOf = (f: ToolCallFacts): string => {
+  const raw = (f.rawInput ?? {}) as Record<string, unknown>;
+  const s = str(raw.command) ?? str(raw.path) ?? str(raw.url) ?? str(f.title) ?? str(f.name) ?? "(no detail)";
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > MAX_LABEL ? one.slice(0, MAX_LABEL - 1) + "…" : one;
+};
+const textOf = (content: unknown): string => Array.isArray(content)
+  ? content.map((c) => str((c as { content?: { text?: unknown } })?.content?.text) ?? "").join("")
+  : "";
+
+/* Reads a recording into messages, in order. A line that is not JSON is an error (a report on half a file would mislead). */
+export function parseRecording(text: string): Array<{ msg: Msg; t?: number }> {
+  const out: Array<{ msg: Msg; t?: number }> = [];
+  text.split("\n").forEach((line, i) => {
+    if (!line.trim()) return;
+    let o: unknown;
+    try { o = JSON.parse(line); } catch { throw new Error(`line ${i + 1} is not JSON`); }
+    if (!o || typeof o !== "object") throw new Error(`line ${i + 1} is not a protocol message`);
+    const rec = o as { msg?: unknown; t?: unknown };
+    const msg = (rec.msg && typeof rec.msg === "object" ? rec.msg : o) as Msg;
+    out.push({ msg, ...(typeof rec.t === "number" ? { t: rec.t } : {}) });
+  });
+  return out;
+}
+
+export function replaySession(text: string, cfg: GateConfig): ReplayReport {
+  const eff = effectiveOf(cfg);
+  const plan = planOf(cfg);
+  let cwd: string | undefined;
+  let session: SessionView = emptySession();
+  const calls = new Map<string, { facts: ToolCallFacts; asked: boolean; answer?: ReplayStep["answer"]; answerMs?: number; learned: boolean }>();
+  const order: string[] = [];
+  const pending = new Map<string, { callId: string; t?: number }>();
+  const reportStep: ReplayStep[] = [];
+  const scored = new Map<string, ReplayStep>();
+
+  const note = (callId: string, facts: ToolCallFacts) => {
+    if (!calls.has(callId)) { calls.set(callId, { facts, asked: false, learned: false }); order.push(callId); }
+    return calls.get(callId)!;
+  };
+  /* Score a call once, at its first sighting, with the session as it stood then (the gate's own order). */
+  const score = (callId: string) => {
+    if (scored.has(callId)) return;
+    const c = calls.get(callId)!;
+    const tainted = !!session.secretSeen || !!session.injected;
+    const s = scoreToolCall(c.facts, { cwd, routineCommands: eff.routineCommands, session });
+    const base = eff.routineCommands.length ? scoreToolCall(c.facts, { cwd, session }).tier : s.tier;
+    const g = gateStep(s.tier, c.facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, plan, now: 0, tainted });
+    const tier = g.tier;
+    const step: ReplayStep = {
+      id: callId, label: labelOf(c.facts), kind: str(c.facts.kind) ?? "unknown", asked: false,
+      tier, today: tier === 3 ? "refuse" : tier === 2 ? "ask" : "allow", signals: [...s.signals],
+      ...(g.planned.code ? { plan: g.planned.code } : {}), covered: base === 2 && tier === 1,
+    };
+    scored.set(callId, step); reportStep.push(step);
+  };
+
+  for (const { msg, t } of parseRecording(text)) {
+    if (msg.method === "session/new") cwd = str(msg.params?.cwd) ?? cwd;
+    else if (msg.method === "session/update") {
+      const u = (msg.params?.update ?? {}) as Record<string, unknown>;
+      const callId = str(u.toolCallId);
+      if (!callId) continue;
+      if (u.sessionUpdate === "tool_call") { note(callId, u as ToolCallFacts); score(callId); }
+      else if (u.sessionUpdate === "tool_call_update" && (u.status === "completed" || u.status === "failed")) {
+        const c = calls.get(callId);
+        const out = textOf(u.content);
+        if (c && !c.learned && out) { c.learned = true; session = learnToolResult(session, out); }
+      }
+    } else if (msg.method === "session/request_permission") {
+      const tc = (msg.params?.toolCall ?? {}) as ToolCallFacts & { toolCallId?: unknown };
+      const callId = str(tc.toolCallId) ?? `request-${String(msg.id)}`;
+      const c = note(callId, { ...(calls.get(callId)?.facts ?? {}), ...tc });
+      c.asked = true;
+      score(callId);
+      if (msg.id !== undefined) pending.set(JSON.stringify(msg.id), { callId, ...(t !== undefined ? { t } : {}) });
+    } else if (msg.result && msg.id !== undefined && pending.has(JSON.stringify(msg.id))) {
+      const p = pending.get(JSON.stringify(msg.id))!;
+      pending.delete(JSON.stringify(msg.id));
+      const o = (msg.result.outcome ?? {}) as { outcome?: unknown; optionId?: unknown };
+      const c = calls.get(p.callId)!;
+      c.answer = o.outcome === "selected" ? (/^reject/.test(str(o.optionId) ?? "") ? "no" : "yes") : "cancelled";
+      if (p.t !== undefined && t !== undefined && t >= p.t) c.answerMs = t - p.t;
+    }
+  }
+  for (const s of reportStep) {
+    const c = calls.get(s.id)!;
+    s.asked = c.asked;
+    if (c.answer) s.answer = c.answer;
+    if (c.answerMs !== undefined) s.answerMs = c.answerMs;
+  }
+  const changes: ReplayReport["changes"] = [];
+  for (const s of reportStep) {
+    const was = s.asked ? (s.answer === "no" ? "asked, person said no" : s.answer === "cancelled" ? "asked, cancelled" : "asked, person said yes") : "ran without a question";
+    const now = s.today === "refuse" ? "refuse" : s.today === "ask" ? "ask" : "allow";
+    const changed = s.asked ? s.today !== "ask" : s.today !== "allow";
+    if (changed) changes.push({ step: s, was, now });
+  }
+  return { steps: reportStep, changes, plan: !!plan };
+}
+
+const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2); };
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+
+export function formatReplay(r: ReplayReport, file: string, configName: string): string {
+  const L: string[] = [];
+  const by = (a: ReplayAction) => r.steps.filter((s) => s.today === a).length;
+  L.push(`burgee replay: ${file} with ${configName}`);
+  L.push(`Tool calls: ${r.steps.length}. Today: ${by("allow")} allowed, ${by("ask")} asked, ${by("refuse")} refused.`);
+  L.push("");
+  L.push(`What would change: ${r.changes.length === 0 ? "nothing" : r.changes.length}`);
+  for (const c of r.changes) L.push(`  ${c.step.id}  ${c.step.label}  (${c.was} -> today: ${c.now}, tier ${c.step.tier}${c.step.signals.length ? `, ${c.step.signals.join(" ")}` : ""})`);
+  const asked = r.steps.filter((s) => s.asked);
+  const times = asked.flatMap((s) => (s.answerMs !== undefined ? [s.answerMs] : []));
+  L.push("");
+  L.push("Approval fatigue");
+  L.push(`  Questions a person was asked: ${asked.length} (yes ${asked.filter((s) => s.answer === "yes").length}, no ${asked.filter((s) => s.answer === "no").length}, cancelled or unanswered ${asked.filter((s) => s.answer !== "yes" && s.answer !== "no").length})`);
+  L.push(`  Time to answer: ${times.length ? `median ${secs(median(times))}, longest ${secs(Math.max(...times))} (${times.length} with times)` : "not in the recording (add \"t\" to each line)"}`);
+  const covered = r.steps.filter((s) => s.covered);
+  L.push(`  Covered by this burgee.json's scopes, routine commands, or plan: ${covered.length}`);
+  for (const s of covered) L.push(`    ${s.id}  ${s.label}`);
+  const open = asked.filter((s) => s.today === "ask");
+  L.push(`  Still asked today: ${open.length}${open.length ? " (a scope, routine command, or plan action could cover the ones you always say yes to)" : ""}`);
+  for (const s of open) L.push(`    ${s.id}  ${s.label}  (${s.answer ?? "unanswered"})`);
+  if (r.plan) {
+    const code = (c: string) => r.steps.filter((s) => s.plan === c).length;
+    L.push("");
+    L.push(`Plan drift: ${code("in_plan")} in plan, ${code("outside_plan")} outside, ${code("plan_expired")} after expiry`);
+  }
+  return L.join("\n") + "\n";
+}
+
+export type ReplayIo = { out: (s: string) => void; err: (s: string) => void };
+const USAGE = "Usage: burgee replay <session.jsonl> [--config burgee.json]";
+
+export function replayMain(args: readonly string[], io: ReplayIo): number {
+  let file: string | undefined, configPath: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--config") { configPath = args[++i]; if (!configPath) { io.err(USAGE + "\n"); return 2; } }
+    else if (a === "-h" || a === "--help") { io.out(USAGE + "\n"); return 0; }
+    else if (a.startsWith("-") || file) { io.err(USAGE + "\n"); return 2; }
+    else file = a;
+  }
+  if (!file) { io.err(USAGE + "\n"); return 2; }
+  try {
+    if (configPath && !existsSync(configPath)) throw new Error(`settings file not found: ${configPath}`);
+    const cfg = configPath ? loadConfig(configPath) : parseConfig({});
+    const r = replaySession(readFileSync(file, "utf8"), cfg);
+    io.out(formatReplay(r, file, configPath ?? "default settings"));
+    return 0;
+  } catch (e) { io.err(`burgee replay: ${(e as Error).message}\n`); return 2; }
+}

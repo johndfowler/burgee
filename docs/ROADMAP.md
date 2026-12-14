@@ -41,9 +41,9 @@ The blue-team side reads what already happened.
 
 | Item | Status | What it is |
 | --- | --- | --- |
-| `burgee replay` | Planned | Reads a recorded session (the trace burgee already writes) and replays it through the current rules, so you can see what today's burgee would have done differently. |
-| Approval-fatigue report | Planned | One section of `burgee replay`, not its own command: how many tier 2 questions a person got, how fast they said yes, and which ones a declared scope could have covered. It reports; it never changes a tier. |
-| Plan drift summary | Built (2026-12-11) | Planned versus actual for a session with a declared plan: actions used, calls in plan, `outside_plan`, `plan_expired`. Today it is printed when the session ends, recorded as a `burgee plan_drift` span (counts only), and shown in the drill scorecard; it joins `burgee replay` when that is built. |
+| `burgee replay` | Built (1.0) | Reads a recorded ACP session (JSON Lines of protocol messages) and replays it through the current rules and a `burgee.json`, so you can see what today's burgee would have done differently. Not the trace or the ledger: neither holds commands or paths, by design. |
+| Approval-fatigue report | Built (1.0) | One section of `burgee replay`, not its own command: how many tier 2 questions a person got, how fast they said yes, and which ones a declared scope could have covered. It reports; it never changes a tier. |
+| Plan drift summary | Built (2026-12-11) | Planned versus actual for a session with a declared plan: actions used, calls in plan, `outside_plan`, `plan_expired`. Today it is printed when the session ends, recorded as a `burgee plan_drift` span (counts only), and shown in the drill scorecard; `burgee replay` prints it too, for a recorded session under the plan in `burgee.json`. |
 | `burgee check` | Built (2026-12-14) | `burgee drill --check burgee.json`: every tier 3 step in the corpus (and its mutation variants) under `strict`, `standard`, and `relaxed` with the user's own scopes, routine commands, and plan; fails if any comes out lower. Folded into the framework manifest: the same command checks each record and intel pack the `frameworks` block lists (tighten-only options `failOnUnmapped`, `require`), and the gate runs the same check at start. GitHub Actions example in `docs/examples/`. (1.0 items 22 and 37) |
 
 ## Core rules, folded into existing pieces
