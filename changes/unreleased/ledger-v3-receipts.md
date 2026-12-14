@@ -1,0 +1,4 @@
+---
+section: Added
+---
+- **Ledger v3: AARM-shaped receipts** (1.0 item 10). New hybrid ledgers are record version 3. Each decision record adds `actionClass` and `rule` (item 9 named them for the ledger but did not write them; now written), `approver` (`gate`, `person`, or `reviewer`), `paramsHash` (HMAC-SHA-256 of the parameters, keyed from the ledger key; never the text), and 16-hex labels `principal` (`ledger.principal`, default the OS user), `service` (uid and host), and `roleScope` (preset, scopes, plan). New signed records: `outcome` (`completed`/`failed` for a step the gate let run) and `context` (`secret_seen`, `injection_seen`, `taint_on`, `plan_drift`). Version 1 and 2 ledgers still verify and keep their version when appended to; a record relabeled to another version fails. New exports `receiptIdentity`, `LEDGER_VERSIONS_OF`; `LEDGER_VERSION` is now 3. Maps to AARM R2, R5, R6 (self-assessed).

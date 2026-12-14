@@ -42,13 +42,13 @@ const edResign = (r: Record<string, unknown>, keyFile: string) => {
 };
 
 describe("hybrid signatures: the default for a new ledger", () => {
-  it("round trip: every record carries both signatures, version 2, and verifies", () => {
+  it("round trip: every record carries both signatures, version 3 (receipts), and verifies", () => {
     const { text, keyFile } = hybrid();
     const recs = lines(text).map((l) => JSON.parse(l));
-    expect(LEDGER_VERSION).toBe(2);
+    expect(LEDGER_VERSION).toBe(3);
     expect(LEDGER_VERSION_OF).toEqual({ Ed25519: 1, "Ed25519+ML-DSA-65": 2 });
     for (const r of recs) {
-      expect(r).toMatchObject({ v: 2, alg: HYBRID_ALG });
+      expect(r).toMatchObject({ v: 3, alg: HYBRID_ALG });
       expect(Buffer.from(r.sig, "base64")).toHaveLength(64);
       expect(Buffer.from(r.pqSig, "base64")).toHaveLength(3309);
     }

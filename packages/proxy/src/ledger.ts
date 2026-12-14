@@ -20,7 +20,7 @@
    what happened, and the pinned and found SHA-256). Roles and hashes only, never a path.
 
    The scoring core stays pure; this file does the I/O and the cryptography. */
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
+import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { ML_DSA_ALG, ML_DSA_PUBLIC_KEY_BYTES, mlDsa, mlDsaPrivateJwk, mlDsaPublicJwk, parseMlDsaJwk, type MlDsaBackend } from "./mldsa.js";
 
@@ -32,8 +32,11 @@ export type LedgerAlg = (typeof LEDGER_ALGORITHMS)[number];
 /* The record shape each algorithm goes with. Version 1: Ed25519 only ("sig"). Version 2: hybrid, adds "pqSig" to every
    record and "pqKey" to the genesis record. A ledger never mixes them: every record has its genesis record's v and alg. */
 export const LEDGER_VERSION_OF: Readonly<Record<LedgerAlg, number>> = { Ed25519: 1, [HYBRID_ALG]: 2 };
-/* The version a new ledger is written with (hybrid). */
-export const LEDGER_VERSION = 2;
+/* 1.0 item 10: version 3 is a hybrid ledger with AARM-shaped receipts (parameter hash, approver, identity levels,
+   outcome and context records). Same signatures as version 2. Which versions each algorithm may carry: */
+export const LEDGER_VERSIONS_OF: Readonly<Record<LedgerAlg, readonly number[]>> = { Ed25519: [1], [HYBRID_ALG]: [2, 3] };
+/* The version a new ledger is written with (hybrid, receipts). An existing ledger keeps its genesis record's version. */
+export const LEDGER_VERSION = 3;
 export const LEDGER_DEFAULT_ALG: LedgerAlg = HYBRID_ALG;
 export const GENESIS_PREV = "0".repeat(64);
 
@@ -62,7 +65,23 @@ export type LedgerDecision = {
   /* 1.0 item 9: AARM-mapped action class (self-assessed) and the stable ID of the rule that decided. */
   actionClass?: string;
   rule?: string;
+  /* 1.0 item 10 (receipts). paramsHash: keyed SHA-256 (HMAC) of the tool call's parameters (never the text; see
+     Ledger.hashParams). approver: who decided ("gate", "person" in the editor, or "reviewer" through an approval handler).
+     principal, service, roleScope: 16-hex identity labels (see receiptIdentity). */
+  paramsHash?: string;
+  approver?: "gate" | "person" | "reviewer";
+  principal?: string;
+  service?: string;
+  roleScope?: string;
 };
+
+/* 1.0 item 10: identity labels for receipts, each the first 16 hex characters of a SHA-256, never the name itself.
+   principal: the configured label (ledger.principal) or the OS user name. service: the OS uid and host name.
+   roleScope: the preset, scopes and plan in force (canonical JSON). */
+export function receiptIdentity(o: { principal: string; uid: number | string; host: string; role: unknown }): { principal: string; service: string; roleScope: string } {
+  const h = (s: string) => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
+  return { principal: h(`principal:${o.principal}`), service: h(`service:${String(o.uid)}@${o.host}`), roleScope: h(`role:${canonicalJson(o.role ?? null)}`) };
+}
 
 export type LedgerRecord = Record<string, unknown> & { v: number; seq: number; prev: string; alg: LedgerAlg; hash: string; sig: string; pqSig?: string };
 
@@ -140,9 +159,19 @@ export type LedgerSelfEvent =
      jti's SHA-256 only, never the token, its claims, or its plan. */
   | { type: "intent_token"; status: "verified" | "rejected"; reason: string; session: string; tokenHash?: string; jtiHash?: string }
   /* 1.0 item 15: a cost pressure point (80% of the cap reached, or a cost jump past the recent baseline). Counts only. */
-  | { type: "cost_pressure"; pressure: "cap_80" | "cost_jump"; session: string; spent: number; cap: number };
+  | { type: "cost_pressure"; pressure: "cap_80" | "cost_jump"; session: string; spent: number; cap: number }
+  /* 1.0 item 10: what happened to a step the gate let run (fx's tool-call update), naming the decision record's seq. */
+  | { type: "outcome"; session: string; decision: number; outcome: "completed" | "failed" }
+  /* 1.0 item 10: a change in what the session knows (AARM R2), signed into the chain before the next decision. */
+  | { type: "context"; session: string; change: "taint_on" | "secret_seen" | "injection_seen" | "plan_drift" };
 
-export type Ledger = { append(d: LedgerDecision): void; event?(e: LedgerSelfEvent): void; head(): { seq: number; hash: string } };
+export type Ledger = {
+  append(d: LedgerDecision): void; event?(e: LedgerSelfEvent): void; head(): { seq: number; hash: string };
+  /* 1.0 item 10: HMAC-SHA-256 of canonical JSON of a tool call's parameters, keyed from this ledger's private key, so the
+     hash cannot be reversed by guessing short commands without the key. The key holder can recompute it to show which
+     parameters a record was about. */
+  hashParams?(params: unknown): string;
+};
 
 export type LedgerOptions = {
   path: string;
@@ -161,6 +190,9 @@ export type LedgerOptions = {
   /* 1.0 item 11: after every N decision records in the file, write a signed "checkpoint" record naming how many decision
      records the ledger holds so far. Verify checks each checkpoint's count against its own. Off when absent. */
   checkpointEvery?: number;
+  /* The record version for a NEW hybrid ledger: 3 (receipts, the default) or 2 (as written before 1.0). An existing
+     ledger keeps its genesis record's version whatever this says. */
+  recordVersion?: 2 | 3;
 };
 
 /* Opens a ledger file for appending. A new file starts with a genesis record that carries the public key (and, for a
@@ -174,6 +206,7 @@ export function openLedger(o: LedgerOptions): Ledger {
   let alg: LedgerAlg = o.alg ?? LEDGER_DEFAULT_ALG;
   let genesisPqKey: string | undefined;
   let decisionCount = 0;
+  let version: number | undefined;
   const current = readIfExists(o.path);
   if (current !== undefined) {
     const lines = current.split("\n").filter((l) => l.trim().length > 0);
@@ -183,6 +216,7 @@ export function openLedger(o: LedgerOptions): Ledger {
       if (!(LEDGER_ALGORITHMS as readonly unknown[]).includes(g.alg)) throw new Error(`burgee: the ledger's first record names no known algorithm: ${o.path}`);
       if (o.alg !== undefined && o.alg !== g.alg) throw new Error(`burgee: the ledger is ${String(g.alg)}; it cannot continue as ${o.alg}: ${o.path}`);
       alg = g.alg as LedgerAlg;
+      version = (g as { v?: unknown }).v as number;
       if (typeof g.pqKey === "string") genesisPqKey = g.pqKey;
       const r = JSON.parse(last) as { seq?: unknown; hash?: unknown };
       if (typeof r.seq !== "number" || typeof r.hash !== "string") throw new Error(`burgee: the ledger's last line is not a ledger record: ${o.path}`);
@@ -195,8 +229,10 @@ export function openLedger(o: LedgerOptions): Ledger {
   if (pq && genesisPqKey !== undefined && genesisPqKey !== Buffer.from(pq.publicKey).toString("base64")) {
     throw new Error(`burgee: the ML-DSA-65 key is not the one this ledger's genesis record names: ${o.path}`);
   }
+  const ver = version ?? (alg === HYBRID_ALG ? (o.recordVersion ?? LEDGER_VERSION) : LEDGER_VERSION_OF[alg]);
+  const paramsKey = createHash("sha256").update("burgee params v1\0").update(privateKey.export({ type: "pkcs8", format: "der" })).digest();
   const write = (body: Record<string, unknown>) => {
-    const rec: Record<string, unknown> = { v: LEDGER_VERSION_OF[alg], seq: seq + 1, prev, ts: new Date(now()).toISOString(), alg, ...body };
+    const rec: Record<string, unknown> = { v: ver, seq: seq + 1, prev, ts: new Date(now()).toISOString(), alg, ...body };
     rec.hash = recordHash(rec);
     const msg = Buffer.from(rec.hash as string, "hex");
     rec.sig = sign(null, msg, privateKey).toString("base64");
@@ -219,6 +255,10 @@ export function openLedger(o: LedgerOptions): Ledger {
         spent: d.spent, cap: d.cap, scorer: d.scorer, ...(d.plan ? { plan: d.plan } : {}), ...(d.scoped ? { scoped: true } : {}),
         ...(d.personAnswer ? { personAnswer: d.personAnswer } : {}), ...(d.agentHash ? { agentHash: d.agentHash } : {}),
         ...(d.handBack ? { handBack: d.handBack } : {}), ...(d.intent ? { intent: d.intent } : {}),
+        ...(d.actionClass ? { actionClass: d.actionClass } : {}), ...(d.rule ? { rule: d.rule } : {}),
+        ...(d.paramsHash && /^[0-9a-f]{64}$/.test(d.paramsHash) ? { paramsHash: d.paramsHash } : {}), ...(d.approver ? { approver: d.approver } : {}),
+        ...(d.principal && /^[0-9a-f]{16}$/.test(d.principal) ? { principal: d.principal } : {}), ...(d.service && /^[0-9a-f]{16}$/.test(d.service) ? { service: d.service } : {}),
+        ...(d.roleScope && /^[0-9a-f]{16}$/.test(d.roleScope) ? { roleScope: d.roleScope } : {}),
       });
       decisionCount++;
       const every = o.checkpointEvery;
@@ -229,6 +269,13 @@ export function openLedger(o: LedgerOptions): Ledger {
       if (e.type === "intent_token") {
         if (!/^[a-z_]{1,40}$/.test(e.reason)) throw new Error("burgee: an intent token reason must be a fixed code");
         write({ type: e.type, status: e.status, reason: e.reason, session: e.session, ...(e.tokenHash ? { tokenHash: hex(e.tokenHash) } : {}), ...(e.jtiHash ? { jtiHash: hex(e.jtiHash) } : {}) });
+      } else if (e.type === "outcome") {
+        if (e.outcome !== "completed" && e.outcome !== "failed") throw new Error("burgee: an outcome must be a fixed code");
+        if (!Number.isInteger(e.decision) || e.decision < 0 || e.decision > seq) throw new Error("burgee: an outcome must name an earlier record");
+        write({ type: e.type, session: e.session, decision: e.decision, outcome: e.outcome });
+      } else if (e.type === "context") {
+        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
+        write({ type: e.type, session: e.session, change: e.change });
       } else if (e.type === "cost_pressure") {
         if (e.pressure !== "cap_80" && e.pressure !== "cost_jump") throw new Error("burgee: a cost pressure point must be a fixed code");
         write({ type: e.type, pressure: e.pressure, session: e.session, spent: e.spent, cap: e.cap });
@@ -236,6 +283,7 @@ export function openLedger(o: LedgerOptions): Ledger {
       else write({ type: e.type, role: e.role, problem: e.problem, pinned: hex(e.pinned), ...(e.found ? { found: hex(e.found) } : {}) });
     },
     head: () => ({ seq, hash: prev }),
+    hashParams: (params) => createHmac("sha256", paramsKey).update(canonicalJson(params ?? null), "utf8").digest("hex"),
   };
 }
 
@@ -269,14 +317,16 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
   let keyId = "";
   let prev = GENESIS_PREV;
   let decisions = 0;
+  let version: unknown;
   for (let i = 0; i < lines.length; i++) {
     const fail = (problem: string): VerifyResult => ({ ok: false, count: i, brokenSeq: i, line: i + 1, problem });
     let r: Record<string, unknown>;
     try { r = JSON.parse(lines[i]!) as Record<string, unknown>; } catch { return fail("not valid JSON"); }
-    if (!(Object.values(LEDGER_VERSION_OF) as unknown[]).includes(r.v)) return fail(`unknown ledger version ${JSON.stringify(r.v)}`);
+    if (!(Object.values(LEDGER_VERSIONS_OF).flat() as unknown[]).includes(r.v)) return fail(`unknown ledger version ${JSON.stringify(r.v)}`);
     if (!(LEDGER_ALGORITHMS as readonly unknown[]).includes(r.alg)) return fail(`algorithm ${JSON.stringify(r.alg)} is not allowed (allowed: ${LEDGER_ALGORITHMS.join(", ")})`);
-    if (r.v !== LEDGER_VERSION_OF[r.alg as LedgerAlg]) return fail(`ledger version ${JSON.stringify(r.v)} does not go with algorithm ${String(r.alg)}`);
+    if (!LEDGER_VERSIONS_OF[r.alg as LedgerAlg].includes(r.v as number)) return fail(`ledger version ${JSON.stringify(r.v)} does not go with algorithm ${String(r.alg)}`);
     if (i > 0 && r.alg !== alg) return fail(`algorithm ${String(r.alg)} is not this ledger's (${alg}); a ledger never changes algorithm`);
+    if (i > 0 && r.v !== version) return fail(`ledger version ${JSON.stringify(r.v)} is not this ledger's (${version}); a ledger never changes version`);
     if (r.seq !== i) return fail(`expected seq ${i}, found ${JSON.stringify(r.seq)} (a record was deleted, inserted, or moved)`);
     if (r.prev !== prev) return fail("previous-hash link does not match the record before it (a record was deleted, inserted, or moved)");
     if (typeof r.hash !== "string" || r.hash !== recordHash(r)) return fail("hash does not match the record's contents (the record was edited)");
@@ -287,6 +337,7 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
       if (pinned && !pinned.equals(key)) return fail("the genesis public key is not the pinned key (the whole ledger may have been rewritten)");
       keyId = keyIdOf(key);
       alg = r.alg as LedgerAlg;
+      version = r.v;
       if (alg === HYBRID_ALG) {
         if (typeof r.pqKey !== "string") return fail("the hybrid genesis record has no ML-DSA-65 public key");
         pqKey = new Uint8Array(Buffer.from(r.pqKey, "base64"));

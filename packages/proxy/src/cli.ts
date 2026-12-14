@@ -97,7 +97,7 @@ const { values } = parseArgs({
 });
 if (values.help) { process.stdout.write(HELP); process.exit(0); }
 if (values.version) { process.stdout.write(VERSION + "\n"); process.exit(0); }
-const { checkAnchor, formatAnchor, formatVerify, loadOrCreateKey, openLedger, parseAnchor, verifyLedger } = await import("./ledger.js");
+const { checkAnchor, formatAnchor, formatVerify, loadOrCreateKey, openLedger, parseAnchor, receiptIdentity, verifyLedger } = await import("./ledger.js");
 if (values["verify-ledger"]) {
   const { appendFileSync, readFileSync } = await import("node:fs");
   const file = values["verify-ledger"];
@@ -270,6 +270,7 @@ const gateDone = runGate(client, agent, {
   protectedPaths,
   ...(wag ? { agent: () => wag.agent() } : {}),
   ...(self ? { selfCheck: () => self.check(), onSelfChanged: (c: Parameters<typeof formatSelfChange>[0]) => (status ? status.note(formatSelfChange(c)) : process.stderr.write(formatSelfChange(c) + "\n")) } : {}),
+  ...(ledger ? { receiptIdentity: await (async () => { const os = await import("node:os"); let user = "unknown"; try { user = os.userInfo().username; } catch { /* no user name: a fixed label */ } const r = receiptIdentity({ principal: (config.ledger && config.ledger.principal) || user, uid: process.getuid?.() ?? "na", host: os.hostname(), role: null }); return { principal: r.principal, service: r.service }; })() } : {}),
   ...(ledger ? { ledger, onLedgerError: (e: Error) => process.stderr.write(`burgee: the decision ledger stopped: ${e.message}\n`) } : {}),
   onNotice: status ? (n) =>
     status.note(n.code === "cost_pressure"
