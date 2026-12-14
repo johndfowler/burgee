@@ -71,7 +71,7 @@ const WHY_ACTION = {
   "actions/attest-build-provenance": "Release workflow only: keyless SLSA build provenance for the release tarballs, SBOMs, and Homebrew formula, and for the container image pushed to GHCR (GitHub OIDC and Sigstore; no stored key).",
   "actions/download-artifact": "Release workflow only: the jobs that sign, push, or publish (publish, container, npm) take the built files and image from the read-only build job instead of checking out and installing.",
   "actions/checkout": "Checks out the repository (credentials not kept).",
-  "actions/setup-node": "Installs Node.js for the CI matrix, the image check, the KEV lockfile check, the release build, and (for its bundled npm CLI only) the npm publish job.",
+  "actions/setup-node": "Installs Node.js for the CI matrix, the image check, the KEV lockfile check (in CI and daily), the release build, and (for its bundled npm CLI only) the npm publish job.",
   "actions/setup-python": "Installs Python for the FastAPI example's tests and for zizmor.",
   "actions/upload-artifact": "Keeps the Scorecard SARIF file for five days, and hands the release build's files and image to the jobs that publish them (kept one day).",
   "github/codeql-action/analyze": "CodeQL static analysis: runs the queries and uploads results to code scanning.",
