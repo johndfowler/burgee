@@ -272,7 +272,9 @@ const gateDone = runGate(client, agent, {
   ...(self ? { selfCheck: () => self.check(), onSelfChanged: (c: Parameters<typeof formatSelfChange>[0]) => (status ? status.note(formatSelfChange(c)) : process.stderr.write(formatSelfChange(c) + "\n")) } : {}),
   ...(ledger ? { ledger, onLedgerError: (e: Error) => process.stderr.write(`burgee: the decision ledger stopped: ${e.message}\n`) } : {}),
   onNotice: status ? (n) =>
-    status.note(`burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
+    status.note(n.code === "cost_pressure"
+      ? `burgee: cost pressure: ${n.pressure === "cap_80" ? "80% of the budget is spent" : "this step cost well above the recent steps"} (${n.spent} of ${n.cap} points)`
+      : `burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
   onDecision: status ? (e) => {
     status.note(formatDecision(e, color, { theme }));
     status.decision(e.decision);

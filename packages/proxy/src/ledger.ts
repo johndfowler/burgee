@@ -138,7 +138,9 @@ export type LedgerSelfEvent =
   | { type: "self_changed"; role: "config" | "program"; problem: "changed" | "missing" | "unreadable"; pinned: string; found?: string }
   /* A signed intent token bound to a session (verified) or refused for it, with a fixed reason code. The token's and its
      jti's SHA-256 only, never the token, its claims, or its plan. */
-  | { type: "intent_token"; status: "verified" | "rejected"; reason: string; session: string; tokenHash?: string; jtiHash?: string };
+  | { type: "intent_token"; status: "verified" | "rejected"; reason: string; session: string; tokenHash?: string; jtiHash?: string }
+  /* 1.0 item 15: a cost pressure point (80% of the cap reached, or a cost jump past the recent baseline). Counts only. */
+  | { type: "cost_pressure"; pressure: "cap_80" | "cost_jump"; session: string; spent: number; cap: number };
 
 export type Ledger = { append(d: LedgerDecision): void; event?(e: LedgerSelfEvent): void; head(): { seq: number; hash: string } };
 
@@ -227,6 +229,9 @@ export function openLedger(o: LedgerOptions): Ledger {
       if (e.type === "intent_token") {
         if (!/^[a-z_]{1,40}$/.test(e.reason)) throw new Error("burgee: an intent token reason must be a fixed code");
         write({ type: e.type, status: e.status, reason: e.reason, session: e.session, ...(e.tokenHash ? { tokenHash: hex(e.tokenHash) } : {}), ...(e.jtiHash ? { jtiHash: hex(e.jtiHash) } : {}) });
+      } else if (e.type === "cost_pressure") {
+        if (e.pressure !== "cap_80" && e.pressure !== "cost_jump") throw new Error("burgee: a cost pressure point must be a fixed code");
+        write({ type: e.type, pressure: e.pressure, session: e.session, spent: e.spent, cap: e.cap });
       } else if (e.type === "self_pinned") write({ type: e.type, self: hex(e.self), config: e.config, program: e.program });
       else write({ type: e.type, role: e.role, problem: e.problem, pinned: hex(e.pinned), ...(e.found ? { found: hex(e.found) } : {}) });
     },

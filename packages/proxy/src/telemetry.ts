@@ -95,7 +95,12 @@ export function recordNotice(n: GateNotice): void {
   if (n.tier !== undefined) span.setAttribute("burgee.tier", n.tier);
   if (n.signals) span.setAttribute("burgee.signals", [...n.signals]);
   if (n.action) span.setAttribute("burgee.action", n.action);
-  if (n.code !== "unasked_action" || n.action === "halt" || (n.tier ?? 0) >= 3) {
+  if (n.pressure) {
+    span.setAttribute("burgee.cost_pressure", n.pressure);
+    if (n.spent !== undefined) span.setAttribute("burgee.budget.spent", n.spent);
+    if (n.cap !== undefined) span.setAttribute("burgee.budget.cap", n.cap);
+  }
+  if (n.code !== "unasked_action" && n.code !== "cost_pressure" || n.action === "halt" || (n.tier ?? 0) >= 3) {
     span.setAttribute("error.type", n.code);
     span.setStatus({ code: SpanStatusCode.ERROR });
   }

@@ -28,7 +28,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -79,13 +79,17 @@ export type GateEvent = {
 /* Something the gate noticed outside a permission request. Fixed codes only. */
 export type GateNotice = {
   sessionId: string;
-  code: "unasked_action" | "full_access_refused" | "session_halted";
+  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure";
   tool?: string;
   kind?: string;
   tier?: 1 | 2 | 3;
   signals?: Signal[];
   /* For unasked_action: "warn" (reported) or "halt" (the session was stopped). */
   action?: "warn" | "halt" | "refuse";
+  /* For cost_pressure (1.0 item 15): which pressure point, and the budget's points after the step. Counts only. */
+  pressure?: CostPressure;
+  spent?: number;
+  cap?: number;
 };
 
 /* Where an internal error was caught. Fixed codes only. */
@@ -312,6 +316,20 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   };
   const stateOf = (s: string) => budgets.get(budgetKey(s)) ?? newBudget();
   const setBudget = (s: string, b: BudgetState) => { budgets.set(budgetKey(s), b); };
+  /* Cost pressure points (1.0 item 15), kept per budget key like the budget. A step reports when it reserves points. */
+  const pressures = new Map<string, PressureState>();
+  const notePressure = (s: string, tool: string, cost: number, spentAfter: number) => {
+    const k = budgetKey(s);
+    const r = costPressure(pressures.get(k) ?? newPressure(), cost, spentAfter, budget);
+    pressures.set(k, r.state);
+    for (const p of r.events) {
+      if (ledger?.event) {
+        try { ledger.event({ type: "cost_pressure", pressure: p, session: sanitizeSessionId(s), spent: spentAfter, cap: budget.cap }); }
+        catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+      }
+      notice({ sessionId: s, code: "cost_pressure", tool, pressure: p, spent: spentAfter, cap: budget.cap });
+    }
+  };
   const emitSink = (evt: ExportedEvent) => {
     if (!opts.eventSink) return;
     Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
@@ -380,6 +398,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(n.tier !== undefined ? { tier: n.tier } : {}),
       ...(n.signals ? { signals: [...n.signals] } : {}),
       ...(n.action ? { action: n.action } : {}),
+      ...(n.pressure ? { pressure: n.pressure, spent: n.spent, cap: n.cap } : {}),
       timestamp: new Date().toISOString(),
     });
     opts.onNotice?.(n);
@@ -607,10 +626,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       setBudget(p.sessionId, spend(state, tier, budget));
       span.end();
       emitDecision(meta, spent);
+      notePressure(p.sessionId, tool, cost, spent);
       await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason, ...(dialed.scoped ? { scoped: true } : {}) } } }, extra);
     } else if (decision === "forward") {
       /* Reserve the points now; give them back if the person says no. */
       setBudget(p.sessionId, spend(state, tier, budget));
+      notePressure(p.sessionId, tool, cost, spent);
       if (opts.approvalHandler) {
         let outcome: ApprovalOutcome;
         try {
@@ -831,6 +852,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   }
   sessions.clear();
   budgets.clear();
+  pressures.clear();
   budgetKeys.clear();
   forwarded.clear();
   reads.clear();
