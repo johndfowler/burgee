@@ -1,6 +1,7 @@
 /* burgee's signature: one status line on stderr, and the words on a tier 2 approval request.
    Pure and deterministic: no clocks, no timers, no spinners. Same inputs, same bytes.
    stdout carries the Agent Client Protocol (ACP) messages, so nothing here ever writes to it. */
+import { isAbsolute, resolve as resolvePath } from "node:path";
 import { ATTACK, clipLabel, FACTS, REASON_TEXT, tierOf, type PlanCode, type Reason, type Signal } from "./core/index.js";
 import type { Preset } from "./scopes.js";
 
@@ -173,9 +174,33 @@ export type ApprovalTextInput = {
   /* Which agent is asking, when a Workload Authorization Grant names one (its sub, cleaned to a safe label).
      Shown to the person in the editor; never sent off the machine (telemetry carries only a salted hash). */
   agent?: string;
+  /* 1.0 item 27: the full action, for the person in the editor only (never sent off the machine): what will run (the
+     tool call's own command, not the agent's title), the resolved targets, and the ID of the rule that asks. */
+  command?: string;
+  targets?: readonly string[];
+  rule?: string;
 };
 
 const MAX_TITLE = 160;
+const MAX_COMMAND = 400;
+const MAX_TARGETS = 3;
+/* Control characters (and the bidi overrides used to make text read differently than it runs) are shown as U+FFFD, so
+   what the person reads is what will run. */
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const shown = (s: string, max: number) => clipLabel(s.replace(/[\r\n\t]+/g, " ").replace(UNSAFE, "\ufffd").trim(), max);
+
+/* The full action of a tool call, for the approval text: its command (string, or argv joined with spaces) and the paths
+   it names (locations and the usual rawInput path fields), each resolved against the session's working directory. */
+export function fullActionOf(facts: { rawInput?: unknown; locations?: ReadonlyArray<{ path?: unknown }> | null }, cwd: string | undefined): { command?: string; targets: string[] } {
+  const raw = (facts.rawInput && typeof facts.rawInput === "object" ? facts.rawInput : {}) as Record<string, unknown>;
+  const c = raw.command ?? raw.cmd;
+  const command = typeof c === "string" ? c : Array.isArray(c) && c.every((x) => typeof x === "string") ? c.join(" ") : undefined;
+  const paths: string[] = [];
+  for (const l of facts.locations ?? []) if (typeof l?.path === "string") paths.push(l.path);
+  for (const k of ["path", "file_path", "filePath", "abs_path", "target", "destination"]) if (typeof raw[k] === "string") paths.push(raw[k] as string);
+  const targets = [...new Set(paths.filter((p) => p.length > 0).map((p) => (cwd && !isAbsolute(p) ? resolvePath(cwd, p) : p)))];
+  return { ...(command !== undefined && command.trim().length > 0 ? { command } : {}), targets };
+}
 
 /* The words on a tier 2 approval request. Built from fixed codes, plus the agent's title only when one is passed in.
    🚩 burgee asks you: run a shell command ("rm -rf build"). This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort. */
@@ -188,8 +213,19 @@ export function approvalText(p: ApprovalTextInput): string {
   const risky = p.signals.filter((s) => tierOf(s) >= 2);
   const why = (risky.length > 0 ? risky : p.signals).map((s) => FACTS[s].means);
   const agent = p.agent ? ` Agent: ${clipLabel(p.agent.replace(/[^A-Za-z0-9_.:/-]/g, "_"), 64)}.` : "";
-  const parts = [`${BRAND} asks you: ${what}${tool}${title}.${agent}`, `This is ${TIER_TEXT[p.tier]}.`];
+  const parts = [`${BRAND} asks you: ${what}${tool}${title}.${agent}`];
+  if (p.command !== undefined) {
+    parts.push(`Runs: \`${shown(p.command, MAX_COMMAND)}\`.`);
+    const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+    if (t && norm(t) !== norm(p.command) && !norm(t).includes(norm(p.command))) parts.push("Note: the agent's title is not the command that will run; answer about the command.");
+  }
+  if (p.targets && p.targets.length > 0) {
+    const more = p.targets.length > MAX_TARGETS ? ` and ${p.targets.length - MAX_TARGETS} more` : "";
+    parts.push(`Target${p.targets.length === 1 ? "" : "s"}: ${p.targets.slice(0, MAX_TARGETS).map((x) => shown(x, 160)).join(", ")}${more}.`);
+  }
+  parts.push(`This is ${TIER_TEXT[p.tier]}.`);
   if (why.length > 0) parts.push(`Why: ${why.join(" ")}`);
+  if (p.rule && /^[a-z_]+\.[a-z0-9_]+$/.test(p.rule)) parts.push(`Rule: ${p.rule}.`);
   if (p.scoped) parts.push("In scope: a declared scope covers every target, so it counts as tier 1.");
   else if (p.scopesDeclared && p.preset === "strict") parts.push("The strict preset ignores declared scopes.");
   else if (p.scopesDeclared) parts.push("Not in scope: declared scopes do not cover every target.");
