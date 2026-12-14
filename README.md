@@ -110,6 +110,8 @@ fx already has a good permission system. In its default "auto" mode, fx sends ea
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
 
+**Upgrading to 1.0:** [docs/UPGRADING.md](docs/UPGRADING.md) covers every 0.x to 1.0 change you may need to act on (ledger version 3, new event fields, approval prompt wording, new optional settings).
+
 ## What's new in 0.10.0
 
 0.10.0 (2026-12-14). Thirteen pull requests toward 1.0. No AI model picks or lowers a tier; nothing scores lower than in 0.9.0. `--remote` is unchanged (same `score_action` pin).
