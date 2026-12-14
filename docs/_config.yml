@@ -1,0 +1,16 @@
+# Docs site (1.0 item 30): GitHub Pages builds this folder with its built-in Jekyll when Pages is set to
+# "Deploy from a branch", branch main, folder /docs. Nothing here is published until Pages is switched on.
+# Free, no workflow, no added dependency. docs/README.md is the home page; .md links become pages.
+title: burgee
+description: A deterministic blast-radius gate for coding agents. Documentation for burgee 1.x.
+theme: jekyll-theme-primer
+plugins:
+  - jekyll-relative-links
+  - jekyll-readme-index
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+relative_links:
+  enabled: true
+  collections: false
+exclude:
+  - examples/*.yml

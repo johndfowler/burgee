@@ -43,3 +43,5 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0017](adr/0017-hybrid-post-quantum-ledger-signatures.md) | Hybrid post-quantum signatures (Ed25519 and ML-DSA-65, FIPS 204) on the decision ledger; both must verify; old Ed25519-only ledgers still verify. |
 | [0019](adr/0019-agent-settings-that-run-commands.md) | AI agent settings that run a command on their own (AI Hulud) are `persistence`, other agent settings and rule writes ask (`runs_later`); the ARTEX token steps (Azure Arc identity endpoint, PrintSpoofer, GodPotato) are refused. Tighten-only. |
 | [0018](adr/0018-signed-intent-tokens-and-hand-back.md) | Signed intent tokens (draft-chen-oauth-agent-intent-token-05) verified offline, bound to the ledger key and one session, narrow only; and hand back on drift (`return_to_user`), with repeated drift stopping the session. Amended 2026-12-12: a local record of used tokens, so a token works for one run. |
+
+Search these docs: [GitHub code search in docs/](https://github.com/search?q=repo%3Ajohndfowler%2Fburgee+path%3Adocs&type=code).

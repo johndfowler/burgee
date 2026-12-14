@@ -49,3 +49,10 @@ cp /tmp/burgee-formula/burgee.rb <your clone of homebrew-tap>/Formula/burgee.rb
 # commit "burgee X.Y.Z", push, then check it:
 brew install johndfowler/tap/burgee && burgee --version
 ```
+
+## Docs site
+
+[`docs/_config.yml`](_config.yml) lets GitHub Pages publish this folder as a static site with its built-in Jekyll: free, no workflow, no added dependency. `docs/README.md` is the home page, and links between `.md` files become links between pages. Links that leave `docs/` (to the repository's README or CHANGELOG) stay GitHub links. The site on `main` describes the latest 1.x release; each release tag keeps the docs it shipped with. GitHub Pages has no built-in search; the site points to GitHub's code search for that.
+
+**Once, to publish** (the maintainer, in this repository's settings): Settings, Pages, Source "Deploy from a branch", branch `main`, folder `/docs`. For a custom domain such as `docs.burgee.dev`: add a `CNAME` record at the DNS host pointing at `johndfowler.github.io`, then enter the domain under Settings, Pages, Custom domain, and turn on Enforce HTTPS once the certificate is issued. Nothing is public until Pages is switched on.
+
