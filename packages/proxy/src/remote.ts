@@ -16,8 +16,9 @@ import { startRemoteSpan, VERSION } from "./telemetry.js";
 
 export type RemoteScorer = { score(answers: Answers): Promise<1 | 2 | 3 | undefined>; close(): Promise<void> };
 
-/* fingerprintTools digest of score_action on https://mcp.johndfowler.com/mcp, taken 2026-12-08 (server 1.0.1). */
-export const PINNED_SCORE_ACTION = "QAwz8GLmxGoYkGvhTB8gnwk6ngLAKHwG5HY1yySv4Sw";
+/* fingerprintTools digest of score_action on https://mcp.johndfowler.com/mcp, taken 2026-12-14 from packages/scorer (the
+   description says tier 3 is "refused when fx asks"). Before that, from 2026-12-08: QAwz8GLmxGoYkGvhTB8gnwk6ngLAKHwG5HY1yySv4Sw. */
+export const PINNED_SCORE_ACTION = "LG2EBh4rDIj-wKGaMRcmTeQ1JH_TN-Pe8GkDhEll-Bs";
 
 export function remoteScorer(url: string, timeoutMs: number, connect?: typeof createMCPClient, pin: string | null = PINNED_SCORE_ACTION, onDrift?: () => void): RemoteScorer {
   let client: Promise<MCPClient> | undefined;
