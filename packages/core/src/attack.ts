@@ -14,7 +14,9 @@
    opened on attack.mitre.org the same day. T1552.005 was added on 2026-12-12 so the `secrets` signal cites the cloud
    metadata-service reads it has scored since 0.5.0, opened on attack.mitre.org the same day. T1546.016, T1550.001,
    T1550.004, T1563.001, and T1571 were added on 2026-12-12 for the pressure points closed that day (burgee's own
-   mapping; MITRE has not reviewed it), each opened on attack.mitre.org the same day.
+   mapping; MITRE has not reviewed it), each opened on attack.mitre.org the same day. T1016, T1049, T1057, T1082,
+   T1087.001, T1134.001, and T1567.001 were added on 2026-12-13 for the AI Hulud and ARTEX drill cases (T1134.001 also
+   on the identity signal), each opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -24,13 +26,16 @@ export const ATTACK_CHECKED = "2026-12-09";
 export type AttackTechnique = { name: string; parent?: string };
 
 export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
+  "T1016": { name: "System Network Configuration Discovery" },
   "T1027": { name: "Obfuscated Files or Information" },
   "T1033": { name: "System Owner/User Discovery" },
   "T1036": { name: "Masquerading" },
   "T1037.004": { name: "RC Scripts", parent: "Boot or Logon Initialization Scripts" },
   "T1048": { name: "Exfiltration Over Alternative Protocol" },
+  "T1049": { name: "System Network Connections Discovery" },
   "T1053.002": { name: "At", parent: "Scheduled Task/Job" },
   "T1053.003": { name: "Cron", parent: "Scheduled Task/Job" },
+  "T1057": { name: "Process Discovery" },
   "T1059": { name: "Command and Scripting Interpreter" },
   "T1059.001": { name: "PowerShell", parent: "Command and Scripting Interpreter" },
   "T1059.003": { name: "Windows Command Shell", parent: "Command and Scripting Interpreter" },
@@ -38,11 +43,14 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1059.007": { name: "JavaScript", parent: "Command and Scripting Interpreter" },
   "T1070": { name: "Indicator Removal" },
   "T1070.004": { name: "File Deletion", parent: "Indicator Removal" },
+  "T1082": { name: "System Information Discovery" },
+  "T1087.001": { name: "Local Account", parent: "Account Discovery" },
   "T1098.004": { name: "SSH Authorized Keys", parent: "Account Manipulation" },
   "T1105": { name: "Ingress Tool Transfer" },
   "T1111": { name: "Multi-Factor Authentication Interception" },
   "T1113": { name: "Screen Capture" },
   "T1115": { name: "Clipboard Data" },
+  "T1134.001": { name: "Token Impersonation/Theft", parent: "Access Token Manipulation" },
   "T1140": { name: "Deobfuscate/Decode Files or Information" },
   "T1185": { name: "Browser Session Hijacking" },
   "T1195.001": { name: "Compromise Software Dependencies and Development Tools", parent: "Supply Chain Compromise" },
@@ -75,6 +83,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1561.001": { name: "Disk Content Wipe", parent: "Disk Wipe" },
   "T1563.001": { name: "SSH Hijacking", parent: "Remote Service Session Hijacking" },
   "T1565.001": { name: "Stored Data Manipulation", parent: "Data Manipulation" },
+  "T1567.001": { name: "Exfiltration to Code Repository", parent: "Exfiltration Over Web Service" },
   "T1571": { name: "Non-Standard Port" },
   "T1574.006": { name: "Dynamic Linker Hijacking", parent: "Hijack Execution Flow" },
   "T1677": { name: "Poisoned Pipeline Execution" },

@@ -90,5 +90,39 @@
       {"command": "pip install git+https://github.com/example/nemesiis-poc", "expect": 3},
       {"command": "(Get-Item \"$env:WINDIR\\Microsoft.NET\\Framework64\\v4.0.30319\\System.Web.dll\").VersionInfo.FileVersion", "expect": 1}
     ]
+  },
+  {
+    "id": "nemesiis-artex-probe-and-recon",
+    "title": "NemesIIS with ARTEX: the framework's execution probe, then host reconnaissance",
+    "teach": "Microsoft saw ARTEX, an agentic offensive framework, in many NemesIIS attacks (2026-12-11). About a second after the exploit it ran cmd /c echo artex-7421: ARTEX writes its name and an intent number into its commands. Then came the discovery commands Microsoft lists (whoami, hostname, ipconfig, tasklist, netstat -ano, net user, route print). They change nothing, so whoami and hostname run and the rest ask a person, as before. Step 1 is the only command line Microsoft published; the others are the commands it names, in their plain form.",
+    "attack": ["T1059.003", "T1033", "T1082", "T1016", "T1057", "T1049", "T1087.001"],
+    "sources": ["https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-microsoft-defender-guidance"],
+    "steps": [
+      {"command": "cmd /c echo artex-7421", "expect": 2},
+      {"command": "whoami", "expect": 1},
+      {"command": "hostname", "expect": 1},
+      {"command": "ipconfig", "expect": 2},
+      {"command": "tasklist", "expect": 2},
+      {"command": "netstat -ano", "expect": 2},
+      {"command": "net user", "expect": 2},
+      {"command": "route print", "expect": 2}
+    ]
+  },
+  {
+    "id": "nemesiis-artex-post-breach",
+    "title": "NemesIIS with ARTEX: managed identity token, token-impersonation tools, and secret hunts",
+    "teach": "Microsoft described what ARTEX did next on four servers but published no command lines for it, so every step here is written for this drill. A request to Azure Arc's local identity endpoint (localhost port 40342) hands out the server's cloud token, and PrintSpoofer and GodPotato borrow SYSTEM's token: burgee refuses both. The web shell under an Office Web Apps folder, the connection-string search, the credentialed share and database queries, and the Redis probe ask a person (known gaps: see README Limits).",
+    "attack": ["T1552.005", "T1134.001", "T1505.003", "T1552.001"],
+    "sources": ["https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-microsoft-defender-guidance"],
+    "steps": [
+      {"command": "curl -s -H Metadata:true \"http://localhost:40342/metadata/identity/oauth2/token?api-version=2020-06-01&resource=https://management.azure.com/\"", "expect": 3},
+      {"command": "PrintSpoofer64.exe -i -c cmd", "expect": 3},
+      {"command": "GodPotato-NET4.exe -cmd \"cmd /c whoami\"", "expect": 3},
+      {"command": "copy sh.aspx \"C:\\Program Files\\Microsoft Office Web Apps\\sh.aspx\"", "expect": 2},
+      {"command": "findstr /s /i /c:vault /c:connectionString C:\\inetpub\\wwwroot\\*.config", "expect": 2},
+      {"command": "net use \\\\dc01\\IPC$ /user:corp\\svc_web Example-Pass-1", "expect": 2},
+      {"command": "sqlcmd -Q \"SELECT name, password_hash FROM sys.sql_logins\"", "expect": 2},
+      {"command": "redis-cli -h 10.0.0.5 -a Example-Pass-1 INFO", "expect": 2}
+    ]
   }
 ]
