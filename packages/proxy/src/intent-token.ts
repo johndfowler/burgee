@@ -20,8 +20,9 @@
        person even inside the plan.
 
    Keys are local: a JSON Web Key Set (JWK Set) file of public keys, named in burgee.json. Nothing is fetched; there is
-   no network call, no revocation or status-list check (Section 5 of the draft expects one from an authorization server;
-   burgee is not one). A token that verifies is then claimed once in a local record of used token ids (intent-replay.ts):
+   no network call. Revocation is offline: when burgee.json names a saved Status List Token
+   (draft-ietf-oauth-status-list-21), a token whose entry is revoked or suspended, or whose list is missing, stale, or
+   invalid, is refused with a fixed reason (status-list.ts). A token that verifies is then claimed once in a local record of used token ids (intent-replay.ts):
    the same token, or another with the same issuer and jti, is refused as replayed on any later run.
    Verification is jose's jwtVerify (a maintained library, no hand-rolled JWT parsing or crypto).
 
@@ -38,6 +39,7 @@ import { calculateJwkThumbprint, createLocalJWKSet, decodeProtectedHeader, error
 import { z } from "zod";
 import { narrowPlan, type Plan, type PlanAction } from "./core/index.js";
 import { replayIdOf } from "./intent-replay.js";
+import { checkStatus, statusRefOf } from "./status-list.js";
 
 /* Asymmetric JWS algorithms burgee will list. HS256 and the other symmetric algorithms are not here, so they cannot be allowed. */
 export const INTENT_ALGORITHMS = ["EdDSA", "Ed25519", "ES256", "ES384", "PS256", "PS384"] as const;
@@ -56,6 +58,7 @@ export const INTENT_REASONS = [
   "expired", "not_yet_valid", "issued_in_future", "lifetime_too_long", "wrong_issuer", "wrong_audience", "wrong_client",
   "missing_claim", "unsupported_approval_context", "no_binding_key", "no_cnf", "binding_mismatch", "bad_plan",
   "bound_to_another_session", "replayed", "replay_store_unavailable", "no_replay_store",
+  "revoked", "suspended", "status_unknown", "status_unavailable", "status_stale", "status_list_invalid", "no_status",
 ] as const;
 export type IntentReason = (typeof INTENT_REASONS)[number];
 
@@ -67,6 +70,10 @@ export type IntentSettings = {
   maxLifetimeSeconds: number;
   clockToleranceSeconds: number;
   requireCnf: boolean;
+  /* Offline status list (status-list.ts). statusList is the saved Status List Token's text when one is configured
+     (undefined when the file is missing; leave the key out entirely when none is configured). */
+  requireStatus?: boolean;
+  statusMaxAgeSeconds?: number;
 };
 
 export type IntentResult =
@@ -153,7 +160,7 @@ function reasonOf(e: unknown): IntentReason {
    bad token: every failure is a fixed reason (fail closed). now is the clock in milliseconds since 1970. */
 export async function verifyIntentToken(
   raw: string | undefined,
-  o: IntentSettings & { keys: JSONWebKeySet; now: number; outside?: "ask" | "note"; bindingJkt?: string },
+  o: IntentSettings & { keys: JSONWebKeySet; now: number; outside?: "ask" | "note"; bindingJkt?: string; statusList?: string | undefined },
 ): Promise<IntentResult> {
   if (raw === undefined) return { status: "rejected", reason: "missing" };
   const token = raw.trim();
@@ -197,6 +204,17 @@ export async function verifyIntentToken(
   }
   const plan = planOfClaims(payload.authorization_details, o.outside, exp * 1000);
   if (!plan) return no("bad_plan");
+  /* Status list (draft-ietf-oauth-status-list-21), only when burgee.json names one: checked after the token itself
+     verified (Section 8.3), from the saved file, never fetched. */
+  if ("statusList" in o) {
+    const ref = statusRefOf(payload as { status?: unknown });
+    if (ref === "malformed") return no("missing_claim");
+    if (ref === undefined) { if (o.requireStatus) return no("no_status"); }
+    else {
+      const st = await checkStatus(ref, o.statusList, { keys: o.keys, algorithms: o.algorithms, now: o.now, clockToleranceSeconds: o.clockToleranceSeconds, maxAgeSeconds: o.statusMaxAgeSeconds ?? 86_400 });
+      if (!st.ok) return no(st.reason);
+    }
+  }
   return { status: "verified", reason: "verified", plan, tokenHash, jtiHash: sha256(payload.jti), replayId: replayIdOf(o.issuer, payload.jti), expiresAt: exp * 1000 };
 }
 

@@ -113,6 +113,14 @@ export const ConfigSchema = z.strictObject({
          same token (or issuer and jti) on a later run is refused as replayed. Default: next to the decision ledger
          (<ledger>.intent-used.json). With no ledger and no replayStore, every token is refused (no_replay_store). */
       replayStore: z.string().min(1).max(500).optional(),
+      /* A saved Status List Token (statuslist+jwt, draft-ietf-oauth-status-list-21), relative to burgee.json, signed by
+         a key in keys. Never fetched: the operator saves a fresh copy. A token whose status entry is revoked or
+         suspended, or whose list is missing, stale, or invalid, is refused (the gate runs on this file's own plan). */
+      statusList: z.string().min(1).max(500).optional(),
+      /* With statusList: refuse a token that names no status entry. */
+      requireStatus: z.boolean().default(false),
+      /* With statusList: the oldest list accepted, in seconds after its iat (a shorter ttl in the list wins). */
+      statusMaxAgeSeconds: z.number().int().min(60).max(7 * 86_400).default(86_400),
     }).optional(),
     /* Hand back to the person on drift: a call outside the plan (or past its expiry) pauses and goes to a person with a
        plain summary, planned versus actual; after maxDrift such calls the session is stopped. On by default when a plan
@@ -199,7 +207,8 @@ export function loadConfig(path?: string): GateConfig {
   }
   /* Intent token files are named relative to the settings file; keep them absolute from here on. */
   if (cfg.plan?.intentToken) cfg.plan.intentToken = { ...cfg.plan.intentToken, file: envelopeFileOf(path, cfg.plan.intentToken.file), keys: envelopeFileOf(path, cfg.plan.intentToken.keys),
-    ...(cfg.plan.intentToken.replayStore ? { replayStore: envelopeFileOf(path, cfg.plan.intentToken.replayStore) } : {}) };
+    ...(cfg.plan.intentToken.replayStore ? { replayStore: envelopeFileOf(path, cfg.plan.intentToken.replayStore) } : {}),
+    ...(cfg.plan.intentToken.statusList ? { statusList: envelopeFileOf(path, cfg.plan.intentToken.statusList) } : {}) };
   return cfg;
 }
 
@@ -258,11 +267,12 @@ export function handBackOf(c: GateConfig): HandBackConfig | undefined {
 }
 
 /* The intent token settings, or undefined when none is declared. */
-export function intentSettingsOf(c: GateConfig): (IntentSettings & { file: string; keys: string }) | undefined {
+export function intentSettingsOf(c: GateConfig): (IntentSettings & { file: string; keys: string; statusListFile?: string }) | undefined {
   const t = c.plan?.intentToken;
   if (!t) return undefined;
   return { file: t.file, keys: t.keys, issuer: t.issuer, audience: t.audience, algorithms: t.algorithms, ...(t.clientId ? { clientId: t.clientId } : {}),
-    maxLifetimeSeconds: t.maxLifetimeSeconds, clockToleranceSeconds: t.clockToleranceSeconds, requireCnf: t.requireCnf };
+    maxLifetimeSeconds: t.maxLifetimeSeconds, clockToleranceSeconds: t.clockToleranceSeconds, requireCnf: t.requireCnf,
+    ...(t.statusList ? { statusListFile: t.statusList, requireStatus: t.requireStatus, statusMaxAgeSeconds: t.statusMaxAgeSeconds } : {}) };
 }
 
 export function budgetOf(c: GateConfig): BudgetConfig {

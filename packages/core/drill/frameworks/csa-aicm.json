@@ -511,7 +511,7 @@
       "section": "CEK: Cryptography, Encryption & Key Management",
       "practice": "Key Revocation.",
       "status": "not_covered",
-      "note": "Not done for intent tokens either: burgee checks no revocation or status list, so a token the issuer revoked still works for its first run, until it expires."
+      "note": "For intent tokens, revocation is read from an operator-saved status list when one is configured (since 2026-12-14); without one, a token the issuer revoked still works for its first run, until it expires."
     },
     {
       "id": "CEK-14",
@@ -1377,7 +1377,7 @@
         "packages/proxy/test/intent-token.test.ts",
         "packages/proxy/test/intent-replay.test.ts"
       ],
-      "note": "No revocation or status list check. The replay record is one local file, so another machine, or a record deleted between runs, does not see earlier uses."
+      "note": "Token revocation status lists are read only from an operator-saved file, at start, never fetched. The replay record is one local file, so another machine, or a record deleted between runs, does not see earlier uses."
     },
     {
       "id": "IAM-16",

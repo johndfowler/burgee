@@ -162,7 +162,10 @@ if (intentCfg) {
   let raw: string | undefined;
   try { raw = readFileSync(intentCfg.file, "utf8"); } catch { raw = undefined; }
   const bindingJkt = ledgerPaths ? await jktOf(loadOrCreateKey(ledgerPaths.keyFile).publicKey) : undefined;
-  intent = await verifyIntentToken(raw, { ...intentCfg, keys, now: Date.now(), outside: config.plan?.outside, ...(bindingJkt ? { bindingJkt } : {}) });
+  /* An offline status list, when burgee.json names one: read once here (a missing file refuses the token). */
+  let statusList: { statusList: string | undefined } | Record<string, never> = {};
+  if (intentCfg.statusListFile) { try { statusList = { statusList: readFileSync(intentCfg.statusListFile, "utf8") }; } catch { statusList = { statusList: undefined }; } }
+  intent = await verifyIntentToken(raw, { ...intentCfg, keys, now: Date.now(), outside: config.plan?.outside, ...(bindingJkt ? { bindingJkt } : {}), ...statusList });
   /* One token, one run: a verified token is claimed in the local record of used token ids (hashes only). A token seen
      before is refused as replayed; a store burgee cannot use refuses it too (fail closed to burgee.json's plan). */
   intent = claimIntentToken(intent, { file: replayStore, now: Date.now(), clockToleranceSeconds: intentCfg.clockToleranceSeconds,
@@ -171,7 +174,7 @@ if (intentCfg) {
     ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = traceMod && values["trace-file"] ? traceMod.traceToFile(values["trace-file"]) : undefined;
 const remote = remoteMod
   ? remoteMod.remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? remoteMod.PINNED_SCORE_ACTION : config.scoring.pin,
