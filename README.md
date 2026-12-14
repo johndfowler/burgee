@@ -360,7 +360,7 @@ burgee comes from one place. Anything else using the name is not this project.
 
 ### Check a download
 
-From 0.5.0 on, each version tag gets release files built by [`.github/workflows/release.yml`](.github/workflows/release.yml): a tarball per package, a CycloneDX SBOM per package, `SHA256SUMS`, and a keyless build provenance attestation (GitHub OIDC and Sigstore; no signing key or secret is stored anywhere). Check one with:
+From 0.5.0 on, each version tag gets release files built by [`.github/workflows/release.yml`](.github/workflows/release.yml): a tarball per package, a CycloneDX and an SPDX SBOM per package (SPDX from the first release after 2026-12-14), `SHA256SUMS`, and a keyless build provenance attestation (GitHub OIDC and Sigstore; no signing key or secret is stored anywhere). Check one with:
 
 ```sh
 sha256sum -c SHA256SUMS

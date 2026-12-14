@@ -1,7 +1,7 @@
 # Release files with provenance, on a version tag (vX.Y.Z) only. Nothing here runs on a pull request or a push to main.
 #
 # Builds the two publishable packages, packs each one into a tarball (pnpm pack, which writes the real version of the
-# workspace dependency into the packed package.json), writes a CycloneDX SBOM per package (pnpm sbom), the Homebrew
+# workspace dependency into the packed package.json), writes a CycloneDX and an SPDX SBOM per package (pnpm sbom), the Homebrew
 # formula for those tarballs, and a SHA256SUMS file, and builds the container image. Then three install channels:
 #
 # - GitHub Release: a SLSA build provenance attestation for the tarballs, SBOMs, and formula, all attached to the
@@ -70,17 +70,19 @@ jobs:
       - run: pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee test
       - run: pnpm drill
 
-      - name: Pack, SBOM, and checksums
+      # The same step runs in CI on every pull request (the release-files job in ci.yml; a workflow-shape test keeps the
+      # two identical), so a broken pack or SBOM shows up before a tag.
+      - name: Pack, SBOMs, and checksums
         run: |
           set -euo pipefail
           mkdir -p release
           pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination "$PWD/release"
           pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee sbom --sbom-format cyclonedx --prod --split --out "$PWD/release/%s-%v.cdx.json"
+          pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee sbom --sbom-format spdx --prod --split --out "$PWD/release/%s-%v.spdx.json"
           version="$(node -p "require('./packages/proxy/package.json').version")"
           node packaging/homebrew/gen-formula.mjs --version "$version" --dir release --out release/burgee.rb
-          cd release
-          sha256sum -- *.tgz *.cdx.json burgee.rb > SHA256SUMS
-          cat SHA256SUMS
+          (cd release && sha256sum -- *.tgz *.cdx.json *.spdx.json burgee.rb > SHA256SUMS && cat SHA256SUMS)
+          node scripts/check-sboms.mjs release
 
       # The image holds the same build: a pnpm deploy of @johndfowler/burgee from the lockfile (production dependencies
       # only). docker build runs with no network; both base images are pinned by digest in the Dockerfile.
@@ -146,6 +148,7 @@ jobs:
           subject-path: |
             ${{ runner.temp }}/release/*.tgz
             ${{ runner.temp }}/release/*.cdx.json
+            ${{ runner.temp }}/release/*.spdx.json
             ${{ runner.temp }}/release/burgee.rb
 
       - name: Attach to the GitHub Release
@@ -157,9 +160,9 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" ./*.tgz ./*.cdx.json burgee.rb SHA256SUMS --clobber
+            gh release upload "$TAG" ./*.tgz ./*.cdx.json ./*.spdx.json burgee.rb SHA256SUMS --clobber
           else
-            gh release create "$TAG" ./*.tgz ./*.cdx.json burgee.rb SHA256SUMS --draft --verify-tag --title "$TAG" \
+            gh release create "$TAG" ./*.tgz ./*.cdx.json ./*.spdx.json burgee.rb SHA256SUMS --draft --verify-tag --title "$TAG" \
               --notes "Release notes: see CHANGELOG.md. How to check these files: docs/VERIFY.md."
           fi
 

@@ -105,6 +105,36 @@ jobs:
           if [ "${npm_version%%.*}" -lt 11 ]; then echo "::error::npm $npm_version is older than 11"; exit 1; fi
           npm audit signatures
 
+  # The release build's pack and SBOM step, on every pull request, so a broken tarball or SBOM shows up before a tag.
+  # Nothing is signed, attached, or published: read-only token, and the files are thrown away with the runner.
+  release-files:
+    name: release files (dry run, nothing published)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee build
+      - name: Pack, SBOMs, and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination "$PWD/release"
+          pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee sbom --sbom-format cyclonedx --prod --split --out "$PWD/release/%s-%v.cdx.json"
+          pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee sbom --sbom-format spdx --prod --split --out "$PWD/release/%s-%v.spdx.json"
+          version="$(node -p "require('./packages/proxy/package.json').version")"
+          node packaging/homebrew/gen-formula.mjs --version "$version" --dir release --out release/burgee.rb
+          (cd release && sha256sum -- *.tgz *.cdx.json *.spdx.json burgee.rb > SHA256SUMS && cat SHA256SUMS)
+          node scripts/check-sboms.mjs release
+
   # Dependency hygiene for this repository, not something the gate does: fails when pnpm-lock.yaml resolves a version
   # affected by an entry in CISA's Known Exploited Vulnerabilities (KEV) catalog. Cross-checks OSV's version ranges and
   # the GitHub advisories KEV entries cite. Needs the network (cisa.gov, api.osv.dev, api.github.com) and nothing else:

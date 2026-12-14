@@ -113,7 +113,7 @@ describe("workflow shape: release privileges", () => {
     const build = jobs.find((j) => j.name === "build")!;
     const publish = jobs.find((j) => j.name === "publish")!;
     expect(build.text).toMatch(/gen-formula\.mjs --version "\$version" --dir release --out release\/burgee\.rb/);
-    expect(build.text).toMatch(/sha256sum -- \*\.tgz \*\.cdx\.json burgee\.rb > SHA256SUMS/);
+    expect(build.text).toMatch(/sha256sum -- \*\.tgz \*\.cdx\.json \*\.spdx\.json burgee\.rb > SHA256SUMS/);
     expect(publish.text).toMatch(/release\/burgee\.rb/);
     expect(publish.text).toMatch(/gh release (?:upload|create) "\$TAG" [^\n]*burgee\.rb/);
   });
@@ -338,5 +338,48 @@ describe("workflow shape: npm registry signatures and provenance", () => {
     expect(job!.text).toMatch(/run: pnpm audit signatures$/m);
     expect(job!.text).toMatch(/^ {10}npm audit signatures$/m);
     expect(job!.text).toMatch(/-lt 11 \]/);
+  });
+});
+
+describe("workflow shape: release SBOMs", () => {
+  const release = jobsOf(readFileSync(resolve(dir, "release.yml"), "utf8"));
+  const build = release.find((j) => j.name === "build")!;
+  const publish = release.find((j) => j.name === "publish")!;
+  const dry = jobsOf(readFileSync(resolve(dir, "ci.yml"), "utf8")).find((j) => j.name === "release-files");
+  /** One step, from its "- name:" line up to the next step (or comment, or blank line) or the end of the job. */
+  const step = (text: string, name: string) => {
+    const at = text.indexOf(`      - name: ${name}\n`);
+    if (at < 0) return "";
+    const first = text.indexOf("\n", at) + 1;
+    const rest = text.slice(first);
+    // The step ends at the next step, a comment or blank line at step level or above, or the end of the job.
+    const next = rest.search(/^(?: {6}- | {0,6}#|\s*$)/m);
+    return (text.slice(at, first) + (next < 0 ? rest : rest.slice(0, next))).trimEnd();
+  };
+  const PACK = "Pack, SBOMs, and checksums";
+
+  it("writes a CycloneDX and an SPDX SBOM per package, checks them, and lists them in SHA256SUMS", () => {
+    const s = step(build.text, PACK);
+    expect(s).toMatch(/sbom --sbom-format cyclonedx --prod --split --out "\$PWD\/release\/%s-%v\.cdx\.json"/);
+    expect(s).toMatch(/sbom --sbom-format spdx --prod --split --out "\$PWD\/release\/%s-%v\.spdx\.json"/);
+    expect(s).toMatch(/sha256sum -- \*\.tgz \*\.cdx\.json \*\.spdx\.json burgee\.rb > SHA256SUMS/);
+    expect(s).toMatch(/^ {10}node scripts\/check-sboms\.mjs release$/m);
+  });
+
+  it("attests and attaches both SBOM formats", () => {
+    expect(publish.text).toMatch(/release\/\*\.cdx\.json\n/);
+    expect(publish.text).toMatch(/release\/\*\.spdx\.json\n/);
+    for (const m of publish.text.matchAll(/gh release (?:upload|create) "\$TAG" ([^\n]*)/g)) {
+      expect(m[1]).toContain("./*.cdx.json ./*.spdx.json");
+    }
+  });
+
+  it("runs the same pack and SBOM step on every pull request, read-only, with nothing published", () => {
+    expect(dry, "ci.yml has a release-files job").toBeDefined();
+    expect(step(dry!.text, PACK)).toBe(step(build.text, PACK));
+    expect(step(build.text, PACK)).not.toBe("");
+    expect(dry!.text).toMatch(/^ {4}permissions:\n {6}contents: read\n/m);
+    expect(writeScopes(dry!)).toEqual([]);
+    expect(dry!.text).not.toMatch(/attest|gh release|upload-artifact|npm publish|skopeo|docker push|\$\{\{\s*secrets\./);
   });
 });
