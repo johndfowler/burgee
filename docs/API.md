@@ -5,7 +5,7 @@ burgee follows [Semantic Versioning](https://semver.org/) from 1.0.0. This page 
 ## The public API
 
 - **Packages and entry points:** `@johndfowler/burgee-core` (`.`), `@johndfowler/burgee` (`.`, `./core`, `./dial`). Every exported name, type or value, is listed in a committed snapshot: [`api/core.api.txt`](../api/core.api.txt), [`api/proxy.api.txt`](../api/proxy.api.txt), [`api/proxy-dial.api.txt`](../api/proxy-dial.api.txt). On 2026-12-14: 170, 355 and 20 names (121, 249 and 13 of them values).
-- **The `burgee` command:** its flags and subcommands (`--help` lists them), and its exit codes (0 ok, 1 a refusal, a broken ledger or anchor, or a drill miss, 2 a usage or start-up error).
+- **The `burgee` command:** its flags and subcommands (`--help` lists them), and its exit codes as `--help` and the README document them (for example `--verify-ledger`: 0 intact, 1 broken, 2 could not read).
 - **`burgee.json`:** every key and its meaning ([README, Settings](../README.md#settings-burgeejson)).
 - **Records burgee writes:** ledger record fields and types, event-sink fields (burgee schema and the OCSF mapping in [ocsf.md](ocsf.md)), and span attribute names.
 
