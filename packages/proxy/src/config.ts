@@ -178,6 +178,8 @@ export const ConfigSchema = z.strictObject({
   ledger: z.union([z.literal(false), z.strictObject({
     path: z.string().min(1).max(4096),
     keyFile: z.string().min(1).max(4096).optional(),
+    /* 1.0 item 11: a signed checkpoint record after every N decisions (verify checks its count). */
+    checkpointEvery: z.number().int().min(1).max(1_000_000).optional(),
   })]).optional(),
   /* The framework manifest (framework-manifest.ts): framework records and intel packs this project holds itself to, by
      id, each with options that can only add requirements. `burgee drill --check burgee.json` checks them, and the gate
