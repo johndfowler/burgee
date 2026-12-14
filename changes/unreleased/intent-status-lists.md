@@ -1,4 +1,0 @@
----
-section: Added
----
-- **Offline status lists for intent tokens** (1.0 item 16). New `plan.intentToken.statusList` (a Status List Token file, `statuslist+jwt`, [draft-ietf-oauth-status-list-21](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21)), `requireStatus` (default `false`), and `statusMaxAgeSeconds` (default 86400). burgee verifies the saved list with the intent token's keys and algorithm allowlist, never fetches it, and refuses a token whose entry is revoked or suspended, or whose list is missing, stale, or invalid, with new reason codes `revoked`, `suspended`, `status_unknown`, `status_unavailable`, `status_stale`, `status_list_invalid`, `no_status`. A refused token leaves the gate on `burgee.json`'s own plan, as before. The list file is guarded like `burgee.json`. Node.js `zlib` only; no new dependency. Without `statusList` nothing changes. Maps to AARM R6 "revocation status" (self-assessed).
