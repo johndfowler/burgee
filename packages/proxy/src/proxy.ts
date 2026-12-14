@@ -28,7 +28,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -209,6 +209,9 @@ type DecisionMeta = {
   handBack?: Exclude<HandBack, "none">;
   intent?: string;
 };
+/* 1.0 item 9: the action class and deciding rule, from the decision's own fields (labels only, never inputs). */
+const classOf = (m: { decision: "allow" | "forward" | "deny"; reason: Reason; signals?: readonly Signal[] }) =>
+  ({ actionClass: actionClass(m.decision, m.reason, m.signals ?? []), rule: decidingRule(m.reason, m.signals ?? []) });
 /* budgetBack: the request was the budget hand-back; a yes to it means the budget does not ask again (ackHandBack). */
 type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta; budgetBack?: boolean };
 const key = (id: unknown) => JSON.stringify(id);
@@ -315,6 +318,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   };
   let ledger = opts.ledger;
   const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error") => {
+    const cls = classOf(meta);
     if (ledger) {
       try {
         ledger.append({
@@ -323,6 +327,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           spent, cap: budget.cap, scorer: meta.scorer, ...(meta.plan ? { plan: meta.plan } : {}), ...(meta.scoped ? { scoped: true } : {}),
           ...(personAnswer ? { personAnswer } : {}), ...(meta.agentHash ? { agentHash: meta.agentHash } : {}),
           ...(meta.handBack ? { handBack: meta.handBack } : {}), ...(meta.intent ? { intent: meta.intent } : {}),
+          actionClass: cls.actionClass, rule: cls.rule,
         });
       } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
     }
@@ -342,6 +347,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(meta.plan ? { plan: meta.plan } : {}),
       ...(personAnswer ? { personAnswer } : {}),
       ...(meta.agentHash ? { agentHash: meta.agentHash } : {}),
+      actionClass: cls.actionClass,
+      rule: cls.rule,
       timestamp: new Date().toISOString(),
     });
     if (personAnswer && meta.decision === "forward" && meta.tier !== undefined)
@@ -590,7 +597,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     /* What the person reads with the approval: the plan's hand-back summary, the budget's, or both. */
     const handBackText = [hbCode && summary ? summary : undefined, budgetBack ? budgetSummary : undefined].filter(Boolean).join(" ") || undefined;
     const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) };
-    recordDecision(span, { kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) });
+    const cls = classOf({ decision, reason, signals: mapped.signals });
+    extra = { ...extra, ...cls };
+    recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(hbCode ? { handBack: hbCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;

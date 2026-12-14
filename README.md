@@ -856,6 +856,8 @@ Attribute names follow the OpenTelemetry conventions for generative AI and for M
 | `burgee.signals` | `["remote_code"]` | Fixed codes from the table above |
 | `burgee.decision` | `deny` | `allow`, `forward`, or `deny` |
 | `burgee.reason` | `tier_3` | `tier_1`, `tier_2`, `tier_3`, `budget_exhausted`, `no_person`, `malformed_request`, `no_option`, `delete_tripwire`, `session_halted`, `full_access_mode`, `outside_plan`, `plan_expired`, `self_changed`, `internal_error`, `return_to_user`, `drift_exhausted`, `budget_hand_back` |
+| `burgee.action_class` | `forbidden` | Since 1.0: `forbidden`, `context_deny`, `context_allow`, `step_up`, or `defer` (reserved), burgee's own conformance mapping (self-assessed) to the AARM action classes. A label on the record, never an input to the decision. Also in `_meta.burgee` (`actionClass`), the ledger, and the event sink |
+| `burgee.rule` | `signal.secrets` | Since 1.0: the stable ID of the rule that decided: `signal.<name>` when the tier decided (the signal with the highest tier on its own, ties by name), `policy.<reason>` otherwise. Also in `_meta.burgee` (`rule`), the ledger, and the event sink |
 | `burgee.plan` | `outside_plan` | Only with a declared plan: `in_plan`, `outside_plan`, or `plan_expired` |
 | `burgee.hand_back` | `return_to_user` | Only with a declared plan: `return_to_user` (handed back to a person with a summary) or `exhausted` (one drift too many; the session stopped) |
 | `burgee.intent.id` | `9b1e0c47d2a85f36` | Only with a bound signed intent token: the first 16 hex characters of the token's SHA-256. Never the token |

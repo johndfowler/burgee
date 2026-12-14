@@ -23,6 +23,8 @@ export function startDecisionSpan(tool: string, toolCallId: unknown): Span {
 }
 
 export type DecisionRecord = {
+  actionClass?: string;
+  rule?: string;
   kind: string;
   tier?: 1 | 2 | 3;
   signals?: readonly Signal[];
@@ -56,6 +58,8 @@ export function recordDecision(span: Span, r: DecisionRecord): void {
   if (r.plan) span.setAttribute("burgee.plan", r.plan);
   if (r.handBack) span.setAttribute("burgee.hand_back", r.handBack);
   if (r.intent && /^[0-9a-f]{16}$/.test(r.intent)) span.setAttribute("burgee.intent.id", r.intent);
+  if (r.actionClass) span.setAttribute("burgee.action_class", r.actionClass);
+  if (r.rule && /^[A-Za-z0-9_.:-]{1,64}$/.test(r.rule)) span.setAttribute("burgee.rule", r.rule);
   if (r.decision === "deny") {
     span.setAttribute("error.type", r.reason);
     span.setStatus({ code: SpanStatusCode.ERROR });

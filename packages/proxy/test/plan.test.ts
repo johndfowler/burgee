@@ -214,7 +214,7 @@ describe("the gate with a declared plan", () => {
   it("without a plan, nothing about decisions changes and no drift is reported", async () => {
     const g = gate({});
     await g.agent.send(perm(1, "cat README.md") as any);
-    expect((await answered(g, 1)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1" });
+    expect((await answered(g, 1)).result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", actionClass: "context_allow", rule: expect.stringMatching(/^signal\./) });
     await g.close();
     expect(g.drift).toEqual([]);
     expect(g.events[0].plan).toBeUndefined();

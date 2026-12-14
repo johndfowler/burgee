@@ -192,7 +192,7 @@ describe("the dial in the gate", () => {
     await g.agent.send(perm(1, "rm -rf ./tmp/cache") as any);
     const a: any = await g.agent.until((x: any) => x.id === 1 && !("method" in x));
     expect(a.result.outcome.optionId).toBe("allow_once");
-    expect(a.result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", scoped: true });
+    expect(a.result._meta.burgee).toEqual({ tier: 1, reason: "tier_1", scoped: true, actionClass: "context_allow", rule: expect.stringMatching(/^signal\./) });
     expect(g.events[0]).toMatchObject({ tier: 1, decision: "allow", scoped: true });
     await g.close();
 

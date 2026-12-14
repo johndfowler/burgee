@@ -21,7 +21,7 @@ Every record is built from an event that already passed burgee's closed-set chec
 | `actor` | `app_name` `burgee`; `session.uid`: the ACP session id (sanitized, at most 64 characters) |
 | `src_endpoint` | `svc_name` `burgee` |
 | `attacks` | `{ technique: { uid } }` for each MITRE ATT&CK ID of the step's signals (burgee's own mapping; MITRE has not reviewed it). Absent when there are none |
-| `unmapped` | burgee's fields OCSF has no place for: `burgee_type` (`decision` or `notice`), `tier`, `signals`, `decision`, `reason`, `cost`, `spent`, `cap`, `scorer`, `plan`, `person_answer`, `agent_hash`; for notices `code` and `notice_action` |
+| `unmapped` | burgee's fields OCSF has no place for: `burgee_type` (`decision` or `notice`), `tier`, `signals`, `decision`, `reason`, `cost`, `spent`, `cap`, `scorer`, `plan`, `person_answer`, `agent_hash`, `action_class`, `rule`; for notices `code` and `notice_action` |
 
 `include` filters what is sent, in either format: `decisions` (any of `allow`, `forward`, `deny`), `minTier` (1 to 3; a refusal with no tier counts as 3), and `notices` (`false` drops notices).
 
