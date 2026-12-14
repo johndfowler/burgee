@@ -2,7 +2,21 @@
 
 All notable changes to burgee. Dates are UTC.
 
-## Unreleased
+## 0.9.0 (2026-12-14)
+
+burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and no package dependency was added to the published packages. ATT&CK labels are burgee's own mapping; MITRE has not reviewed them. Drill output is a test record, not a compliance claim.
+
+### Read before you upgrade from 0.8.0
+
+- **`--remote` on 0.8.0 and earlier turns off once the public scorer serves the new `score_action` description.** The description now says tier 3 is "refused when fx asks" (it said "3 never runs"); wording only, the input schema, answers, and tiers are unchanged. burgee pins this definition, so 0.9.0 carries the new fingerprint in `PINNED_SCORE_ACTION` (`LG2EBh4rDIj-wKGaMRcmTeQ1JH_TN-Pe8GkDhEll-Bs`; was `QAwz8GLmxGoYkGvhTB8gnwk6ngLAKHwG5HY1yySv4Sw`). 0.8.0 and earlier see a changed definition and turn remote scoring off for the run (the local tier stands, as on any drift) until they upgrade. 0.9.0 sees the old server as drifted until the scorer is deployed. `scoring.pin` still overrides the pin (`null` skips the check).
+- **Tighter rules, nothing scores lower.** Agent settings that run commands (`.claude/settings.json`, `.claude/settings.local.json`, `.gemini/settings.json` hooks and status lines, VS Code folder-open tasks, always-applied Cursor rules that run a script) are `persistence`, tier 3; other writes to those files ask a person (tier 2, was tier 1). A `git` command carrying `DontRevokeOrItGoesBoom:` is `secrets`, tier 3. A request to Azure Arc's local identity endpoint (localhost port 40342) is `secrets`, tier 3; PrintSpoofer and GodPotato are `identity`, tier 3. A step that was answered before may now be asked about or refused.
+
+In short:
+
+- **AI Hulud and ARTEX drills** (#106): new `supply-chain-ai-hulud.json` (5 cases, 30 steps) and two cases added to `nemesiis.json` (16 steps).
+- **Scorer server tracing** (#112, #113, #114): one `burgee score` span per `score_action` call with `burgee.tier` and `burgee.score`, never the answers or reasons text; `eve` 1.11.0. The scorer's answers are unchanged.
+- **Supply-chain checks in CI** (#107 to #111): CISA KEV lockfile check (on PRs and daily), OSV advisory scan of every lockfile, npm registry signature and provenance check, and SPDX 2.3 SBOMs beside the CycloneDX ones on each release, checked by `scripts/check-sboms.mjs`. Nothing in the published packages changed for these.
+- **Numbers on this release:** `pnpm drill` 70/70 cases, 313/313 steps, 226/226 dangerous steps, 2,304/2,304 variants. Held-out sets byte-identical before and after the rule changes. The drill is a regression suite; its cases were written alongside the rules.
 
 ### Scorer server
 

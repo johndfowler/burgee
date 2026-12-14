@@ -65,6 +65,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
+- [What's new in 0.9.0](#whats-new-in-090)
 - [What's new in 0.8.0](#whats-new-in-080)
 - [What's new in 0.7.0](#whats-new-in-070)
 - [What's new in 0.6.0 — Age of Intent](#whats-new-in-060--age-of-intent)
@@ -106,6 +107,15 @@ Coding agents are getting better at staying out of your way. That's good. But pe
 fx already has a good permission system. In its default "auto" mode, fx sends each unrecognized action to a second AI model for a safety review ([fx permissions docs](https://fx.sh/docs/configure-fx/permissions)). That works, and each review uses tokens.
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
+
+## What's new in 0.9.0
+
+0.9.0 (2026-12-14). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
+
+**Upgrade if you use `--remote`:** the scorer's `score_action` description changed (wording only), and 0.9.0 pins the new fingerprint. Once the public scorer serves it, 0.8.0 and earlier turn remote scoring off for the run and keep the local tier. **Tighter rules:** agent settings that run commands (Claude Code and Gemini CLI hooks, VS Code folder-open tasks, always-applied Cursor rules that run a script), the AI Hulud token marker, Azure Arc's local identity endpoint, and PrintSpoofer and GodPotato now score tier 3; nothing scores lower (see [CHANGELOG.md](CHANGELOG.md)).
+
+- **Scorer tracing:** one `burgee score` span per `score_action` call with the tier and top score, never the answers or reasons text.
+- **Supply-chain checks in CI:** CISA KEV and OSV scans of the lockfiles, npm signature and provenance checks, and SPDX SBOMs beside the CycloneDX ones on each release.
 
 ## What's new in 0.8.0
 
