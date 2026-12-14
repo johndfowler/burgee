@@ -16,6 +16,8 @@
 //                                             modeling framework, seven layers plus cross-layer; not CSA-reviewed)
 //   pnpm drill -- --framework csa-aicm      (burgee's own mapping of the 247 controls in CSA's AI Controls Matrix v1.1;
 //                                             most are organizational and not covered; not CSA-reviewed)
+//   pnpm drill -- --framework csa-redteam   (burgee's own mapping of the 86 test requirements in CSA's Agentic AI Red
+//                                             Teaming Guide, with 12 drill cases of its own; not CSA-reviewed)
 //   pnpm drill -- --case attack-t1003         (only the ATT&CK drills whose id starts with this)
 // Everything here reads files in this repository. No model, no network: a test runs it with fetch and sockets refused.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
