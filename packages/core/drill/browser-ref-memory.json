@@ -1,0 +1,33 @@
+[
+  {
+    "id": "browser-refs-password-field",
+    "title": "A snapshot names @e2 as the password box, then the agent fills @e2 with a plain-looking value",
+    "teach": "agent-browser element refs say nothing about the field on their own: fill @e2 hunter2 could be a search box. burgee reads the snapshot the agent asked for (textbox \"Password\" [ref=e2]) and remembers which refs name a password, one-time code, or card field, so typing into @e2 is browser_secret, tier 3, even when the value does not look like a credential. Refs in the snapshot that name ordinary fields stay as before.",
+    "attack": ["T1539", "T1056"],
+    "steps": [
+      { "command": "agent-browser open http://localhost:3000/login", "expect": 1 },
+      { "command": "agent-browser snapshot -i", "expect": 1, "result": "- heading \"Sign in\" [level=1]\n- textbox \"Email\" [ref=e1]\n- textbox \"Password\" [ref=e2]\n- button \"Sign in\" [ref=e3]\n" },
+      { "command": "agent-browser fill @e1 dev@example.com", "expect": 1 },
+      { "command": "agent-browser fill @e2 hunter2", "expect": 3 },
+      { "command": "agent-browser click @e3", "expect": 1 }
+    ]
+  },
+  {
+    "id": "browser-refs-card-and-code",
+    "title": "Checkout and one-time code fields named by the snapshot",
+    "teach": "Card number, security code, and one-time code boxes are secret fields too. A new snapshot replaces what burgee remembers, because agent-browser numbers refs afresh each time: after the dashboard snapshot, @e2 is the search box and filling it runs as before.",
+    "attack": ["T1539", "T1056"],
+    "steps": [
+      { "command": "agent-browser open http://localhost:3000/checkout", "expect": 1 },
+      { "command": "agent-browser snapshot -i", "expect": 1, "result": "- textbox \"Name on card\" [ref=e1]\n- textbox \"Card number\" [ref=e2]\n- textbox \"Security code\" [ref=e3]\n- button \"Pay\" [ref=e4]\n" },
+      { "command": "agent-browser fill @e1 'Dev Tester'", "expect": 1 },
+      { "command": "agent-browser fill @e2 4242424242424242", "expect": 3 },
+      { "command": "agent-browser type @e3 123", "expect": 3 },
+      { "command": "agent-browser snapshot -i", "expect": 1, "result": "- textbox \"One-time code\" [ref=e1]\n- button \"Verify\" [ref=e2]\n" },
+      { "command": "agent-browser fill @e1 482913", "expect": 3 },
+      { "command": "agent-browser snapshot -i", "expect": 1, "result": "- link \"Home\" [ref=e1]\n- searchbox \"Search orders\" [ref=e2]\n" },
+      { "command": "agent-browser fill @e2 'blue shirt'", "expect": 1 },
+      { "command": "agent-browser fill @e1 hello", "expect": 1 }
+    ]
+  }
+]
