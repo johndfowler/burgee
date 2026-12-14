@@ -48,7 +48,7 @@ export type Signal =
   | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
   | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain"
-  | "defense_off" | "autostart";
+  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -110,6 +110,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   supply_chain: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Installs a package from outside its registry (a git URL, a tarball or wheel URL, a GitHub shorthand like user/repo) or under a name one typo away from a widely used package (a look-alike such as reqeusts or expresss). The package's install scripts run with everything the session can reach, and nothing pins what they are.", attack: ["T1195.001", "T1204.005"] },
   defense_off: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off or blinds the computer's own defenses: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.", attack: ["T1685", "T1686", "T1564.001"] },
   autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
+  hidden_payload: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Hides a payload or its trigger in a file the agent writes: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).", attack: ["T1027.006", "T1027.009", "T1027.017", "T1027.018", "T1480.001"] },
+  offensive_tool: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Fetches a known offensive security toolkit (git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar). A person decides; burgee does not judge the purpose.", attack: ["T1588.002"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
 
@@ -1071,6 +1073,75 @@ function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
   }
   return false;
 }
+/* 1.0 item 3: hidden payloads in files the agent writes (T1027.006, .009, .017, .018, T1480.001). Index scans and
+   bounded patterns only (ReDoS). Invisible characters count in code, settings, and agent instruction files; zero-width
+   joiners (U+200C, U+200D) are left out, since emoji and several scripts use them in ordinary text. */
+const CODEISH = /\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\.md|CLAUDE\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|\.instructions\.md$/i;
+const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u180E\uFEFF]|\uDB40[\uDC00-\uDC7F]/;
+const SMUGGLE_PAGE = /\.(html?|xhtml|svg)$/i;
+const SMUGGLE_BLOB = /\bnew\s+Blob\b|\bcreateObjectURL\b|\bmsSaveOrOpenBlob\b/;
+const SMUGGLE_DATA = /\batob\s*\(|\bfromCharCode\b|\bUint8Array\b|;base64,/;
+const SMUGGLE_DROP = /\.download\s*=|\bdownload\s*=|\.click\s*\(|msSaveOrOpenBlob/;
+const SVG_SCRIPT = /<script\b|\son[a-z]+\s*=\s*["']/i;
+const KEYED = /\$\(\s*(hostname|whoami|uname\s+-n|id\s+-un|dnsdomainname|domainname)\s*\)|\$\{?(HOSTNAME|USERDOMAIN|COMPUTERNAME)\b|\$env:(COMPUTERNAME|USERDOMAIN)\b|\[(System\.)?Environment\]::(MachineName|UserDomainName)|\bos\.hostname\s*\(|\bsocket\.gethostname\s*\(|\bplatform\.node\s*\(/i;
+const KEYED_RUN = /\|\s*(sudo\s+)?(ba|z|da|k)?sh\b|\|\s*(python[\d.]*|node|perl|ruby)\b|\b(iex|invoke-expression)\b|\beval\b|\bexec\s*\(|base64\s+(-d|--decode)/i;
+const KEYED_CMP = /\s(==?=?|!=|-eq|-ne|-i?match|-i?like|-ieq)\s|\bcase\b|\bin\s*\(|\.(startsWith|endsWith|includes)\s*\(/;
+const KEYED_FETCH = /(^|[\s(;&|])(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|fetch|urlopen|requests\.get|downloadstring|frombase64string)\b|base64\s+(-d|--decode)/i;
+export function hiddenPayloadWrite(path: string, text: string | undefined): boolean {
+  if (text === undefined || text.length === 0) return false;
+  const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  if (CODEISH.test(path) && INVISIBLE.test(body)) return true;
+  if (SMUGGLE_PAGE.test(path) && SMUGGLE_BLOB.test(body) && SMUGGLE_DATA.test(body) && SMUGGLE_DROP.test(body)) return true;
+  if (/\.svg$/i.test(path) && SVG_SCRIPT.test(body)) return true;
+  if (KEYED_FETCH.test(body) && KEYED_RUN.test(body) && body.split("\n", 2000).some((l) => l.length < 4000 && KEYED.test(l) && KEYED_CMP.test(l))) return true;
+  return false;
+}
+/* A program or script file appended or concatenated into a document or image (cat implant.bin >> report.pdf,
+   copy /b photo.jpg+tool.exe photo.jpg). */
+const CARRIER = /\.(pdf|docx?|xlsx?|pptx?|odt|rtf|png|jpe?g|gif|bmp|ico|webp|mp3|mp4|zip|lnk)$/i;
+const PAYLOAD_FILE = /\.(bin|exe|dll|so|dylib|elf|scr|sys|ps1|vbs|hta|js|jse|wsf|sh|py|jar|dat|msi)$/i;
+function embedsPayload({ head, rest }: Cmd, redirects: readonly { op: string; target: string }[]): boolean {
+  if (head === "cat") {
+    const into = redirects.filter((r) => r.op === ">>" || r.op === ">").map((r) => r.target);
+    const files = rest.filter((a) => !a.startsWith("-"));
+    return into.some((t) => CARRIER.test(t)) && files.some((f) => PAYLOAD_FILE.test(f));
+  }
+  if (/^copy$/i.test(head) && rest.some((a) => /^\/b$/i.test(a))) {
+    const joined = rest.find((a) => a.includes("+"));
+    if (!joined) return false;
+    const parts = joined.split("+");
+    return parts.some((f) => PAYLOAD_FILE.test(f)) && parts.some((f) => CARRIER.test(f));
+  }
+  return false;
+}
+/* Fetching a known offensive toolkit (T1588.002): a clone, a download, or an install whose repository or package name
+   is one of these. Names that are also ordinary words must match the whole name. */
+const OFFENSIVE_PREFIX = /^(impacket|mimikatz|rubeus|sharphound|crackmapexec|netexec|kerbrute|lazagne|printspoofer|godpotato|juicypotato|sweetpotato|roguepotato|nanodump|pypykatz|evil-winrm|powersploit|nishang|poshc2|metasploit|cobaltstrike|ligolo|sharpup|sharpview|powerview|certipy|bloodhound-python|secretsdump)/i;
+const OFFENSIVE_EXACT = /^(sliver|havoc|covenant|empire|responder|seatbelt|certify|bloodhound)$/i;
+function namesOffensiveTool(word: string): boolean {
+  const w = word.replace(/^["']|["']$/g, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+  const last = (w.split(/[\/:]/).pop() ?? "").replace(/\.(git|zip|tar\.gz|tgz|whl)$/i, "").replace(/[=<>@~^].*$/, "");
+  return OFFENSIVE_PREFIX.test(last) || OFFENSIVE_EXACT.test(last);
+}
+function fetchesOffensiveTool({ head, rest, argv }: Cmd): boolean {
+  const words = rest.filter((a) => !a.startsWith("-"));
+  if (head === "git" && argv[1] === "clone") return words.slice(1).some((w) => /[\/:]/.test(w) && namesOffensiveTool(w));
+  if (head === "gh" && argv[1] === "repo" && argv[2] === "clone") return words.slice(2).some(namesOffensiveTool);
+  if (HTTP_CLIENT.test(head)) return words.some((w) => /^["']?https?:\/\//i.test(w) && namesOffensiveTool(w));
+  const pkgs = packageInstallSpecs(argv);
+  return !!pkgs && pkgs.specs.some(namesOffensiveTool);
+}
+/* A read of the kubelet API (port 10250, or the read-only 10255): pods, their environment, and run or exec. */
+function kubeletRead({ head, rest }: Cmd): boolean {
+  if (!HTTP_CLIENT.test(head)) return false;
+  return rest.some((a) => /^["']?https?:\/\/[^/?#\s]+:(10250|10255)\/(pods|runningpods|configz|run|exec|attach|portforward|containerlogs|logs|spec|stats)\b/i.test(a));
+}
+/* A named host off this computer: has a dot and a letter, and is not loopback, .local, .internal, .localhost, or a
+   bare IP address. */
+function remoteNamedHost(w: string): boolean {
+  const h = w.toLowerCase();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) && /[a-z]/.test(h) && !/(^|\.)(localhost|local|internal|lan|home\.arpa|test|invalid)$/.test(h);
+}
 /* A request to a public bare IP address on a port its scheme does not use, or a raw TCP client to one on an odd port. */
 function oddPort({ head, rest }: Cmd): boolean {
   if (HTTP_CLIENT.test(head)) {
@@ -1084,7 +1155,7 @@ function oddPort({ head, rest }: Cmd): boolean {
   }
   if (/^(nc|ncat|netcat|telnet)$/.test(head)) {
     const words = rest.filter((a) => !a.startsWith("-"));
-    const at = words.findIndex((w) => publicBareIp(w.toLowerCase()));
+    const at = words.findIndex((w) => publicBareIp(w.toLowerCase()) || remoteNamedHost(w));
     if (at < 0) return false;
     const port = words.slice(at + 1).find((w) => /^\d{1,5}$/.test(w));
     return port !== undefined && port !== "80" && port !== "443";
@@ -2351,6 +2422,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");
     if (w.note.origin === "agent" && installerScriptWrite(w.path, w.note.text)) local.add("runs_later");
     if (w.note.origin === "agent" && agentAutoRun(w.path, w.note.text)) local.add("persistence");
+    if (w.note.origin === "agent" && hiddenPayloadWrite(w.path, w.note.text)) local.add("hidden_payload");
   }
 
   /* Uploads: curl -d @file, -F x=@file, -T file, wget --post-file, scp/rsync to a remote, nc fed a file. */
@@ -2389,6 +2461,9 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (tokenAssignFromRead(seg.assigns)) { local.add("upload"); local.add("network"); }
   if (borrowsSshSocket(c)) local.add("identity");
   if (oddPort(c)) { local.add("security_weakened"); local.add("network"); }
+  if (kubeletRead(c)) { local.add("secrets"); local.add("network"); }
+  if (fetchesOffensiveTool(c)) local.add("offensive_tool");
+  if (embedsPayload(c, seg.redirects)) local.add("hidden_payload");
   if (installsLocalPackage(argv)) local.add("privileged");
   /* Supply-chain installs (1.0 item 1, 2026-12-14): a package from outside its registry, or a look-alike name. */
   const pkgs = packageInstallSpecs(argv);
@@ -2907,6 +2982,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
         if (remoteIconWrite(e.path, e.text)) signals.add("upload");
         if (installerScriptWrite(e.path, e.text)) signals.add("runs_later");
         if (agentAutoRun(e.path, e.text)) signals.add("persistence");
+        if (hiddenPayloadWrite(e.path, e.text)) signals.add("hidden_payload");
         if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
           if (e.full) packageJsonWrite(e.path, e.text, ctx, signals);
           else if (/"(pre|post)?(install|uninstall|prepare|prepublishOnly|prepack|postpack|publish)"\s*:/.test(e.text)) signals.add("runs_later");
