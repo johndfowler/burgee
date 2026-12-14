@@ -1,7 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { FACTORS, RULES, TIERS, SOURCE_URL, AUTHOR } from "../lib/scorer.js";
-import { labelMcpSpan } from "../lib/mcp-otel.js";
 
 export default defineTool({
   description:
@@ -10,7 +9,6 @@ export default defineTool({
   inputSchema: z.strictObject({}),
   label: false,
   execute() {
-    labelMcpSpan("tools/call", "explain_tiers");
     return {
       model: { name: "Blast-radius model", author: AUTHOR, source: SOURCE_URL },
       questions: FACTORS.map((f) => ({

@@ -856,6 +856,19 @@ Tests: [`packages/proxy/test/self-check.test.ts`](packages/proxy/test/self-check
 
 The server runs the same `@johndfowler/burgee-core` code, so in normal use the answers match. Remote mode is there so a team can run one scorer for everyone and watch it in one place.
 
+### What the scorer server records
+
+The scorer package ([`packages/scorer`](packages/scorer)) emits OpenTelemetry spans through `eve`, which registers Vercel's OpenTelemetry setup (`@vercel/otel`) for it. On Vercel they appear under the service name `burgee-scorer` in the project's **Traces** page (and in **Logs**, on a request's **Trace** tab) once the project has a tracing sampling rule. Nothing is added to the server's answers.
+
+- **One span per request** (`agent.channel.request`, from `eve`): route, method, status code, host, the Vercel request ID, and the request's `User-Agent` header (added by the Vercel OpenTelemetry layer, not by this package). Tool arguments and results are never recorded (`recordInputs: false`, `recordOutputs: false`).
+- **One span per tool call** (`execute_tool score_action` or `execute_tool explain_tiers`, from `eve`), a child of the request span: `gen_ai.tool.name`, `gen_ai.tool.call.id`, `eve.tool.outcome`, and session IDs `eve` generates per call.
+- **One `burgee score` span per `score_action` call**, a child of `eve`'s tool span, from [`agent/lib/mcp-otel.ts`](packages/scorer/agent/lib/mcp-otel.ts): `mcp.method.name` (`tools/call`), `gen_ai.tool.name`, `burgee.tier` (1 to 3, the same attribute name as the gate's decision span) and `burgee.score` (the highest factor score after the rules, 0 to 3); `error.type` (the error's class name) if scoring throws. Its duration is the scoring time. `eve` adds its per-call `gen_ai.conversation.id` and `vercel.session_id` (the same generated ID) to it, as it does to every span in a tool call. Seen on a preview deployment on 2026-12-14: `burgee score` under `execute_tool score_action`, same trace, with the tier and score. Never the eight answers that were sent, the reasons text, or a client name.
+- **Why a separate span:** inside a tool's `execute`, `eve` makes its tool span the active one only as a span context (non-recording), so attributes set on `trace.getActiveSpan()` are dropped, and `eve`'s tool context has no span or attribute hook. A span started from the active context is a real child, exported by the same pipeline. The scorer also pins `@opentelemetry/api` to 1.9.1, the copy `eve` bundles: the API ignores a global registered by an older minor version, so with 1.10.0 every span this package started was a no-op (a test fails if the pin gets ahead of `eve`).
+- Vercel adds its own infrastructure spans (routing, cache, function start) to the same trace, and its edge span records request headers such as `User-Agent`. That is the platform, outside this package.
+- Retention and cost are Vercel's: traces are kept 14 days on Pro and 3 days on Hobby, and each indexed span counts toward the plan's tracing usage (span units; https://vercel.com/docs/tracing/configure-tracing#usage-and-pricing). This package adds one span per `score_action` call; `explain_tiers` adds none.
+
+Tests: [`packages/scorer/test/tracing.test.ts`](packages/scorer/test/tracing.test.ts) (an in-memory exporter: one `burgee score` span per call with exactly `mcp.method.name`, `gen_ai.tool.name`, `burgee.tier`, and `burgee.score`, after the rules; a throw records the class name only; the tool answers the same with no tracing; the `@opentelemetry/api` pin is no newer than `eve`'s).
+
 ## Demo
 
 A recorded replay of under three minutes (168 seconds of virtual time). It runs a real fx 0.0.19 session's permission requests through the real gate. No model is called and nothing goes over the network. It opens with the burgee flag and a one-line tagline, then shows, in order:
