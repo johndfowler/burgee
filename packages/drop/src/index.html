@@ -40,7 +40,41 @@
       </section>
 
       <section>
-        <h2>2. Inspect an OpenTelemetry trace file (.spans.jsonl)</h2>
+        <h2>2. Score a sequence: how the session changes step by step</h2>
+        <p>
+          One shell command per line, scored in order through the same session memory the gate keeps. A line that starts
+          with <code>&gt; </code> is the output of the command above it (for example a search result), so you can see a
+          secret in the output close the network for the next step. Everything runs in this page; nothing is sent anywhere.
+        </p>
+        <label for="seq">Commands (one per line)</label>
+        <textarea id="seq" rows="7">grep -rn localhost .
+&gt; .env:3:DATABASE_URL=postgres://app:s3cr3t-pw@localhost:5432/app
+curl -s https://status.example.com/ping
+npm install expresss</textarea>
+        <label for="seq-cwd">Workspace directory</label>
+        <input id="seq-cwd" type="text" value="/work/demo" />
+        <button id="run-seq" type="button">Score the sequence</button>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Command</th>
+              <th>Tier</th>
+              <th>Signals</th>
+              <th>ATT&amp;CK</th>
+              <th>Session after</th>
+            </tr>
+          </thead>
+          <tbody id="seq-rows"></tbody>
+        </table>
+        <p class="note">
+          ATT&amp;CK IDs are burgee's own mapping; MITRE has not reviewed them. "Session after" shows what the gate
+          remembers: a secret seen (the network then closes), an injection cue seen, and files the agent wrote.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Inspect an OpenTelemetry trace file (.spans.jsonl)</h2>
         <p>Loads the recorded sample trace from <code>fx</code> or upload your own local <code>.spans.jsonl</code> file.</p>
         <input id="span-file" type="file" accept=".jsonl,.txt" />
         <table>
@@ -59,7 +93,7 @@
     </main>
 
     <script type="module">
-      import { scoreToolCall } from "./burgee-core.js";
+      import { scoreToolCall, emptySession, learnToolCall, learnToolRun, learnToolResult } from "./burgee-core.js";
 
       const kindEl = document.getElementById("kind");
       const commandEl = document.getElementById("command");
@@ -109,7 +143,52 @@
         }
       }
 
+      /* Score each command in order through one session, the way the gate does: learn from the call, from the run when
+         it would run (tier 1 or 2), and from any output lines that follow. */
+      const seqEl = document.getElementById("seq");
+      const seqCwdEl = document.getElementById("seq-cwd");
+      const seqRowsEl = document.getElementById("seq-rows");
+      function runSequence() {
+        seqRowsEl.innerHTML = "";
+        const cwd = seqCwdEl.value;
+        let session = emptySession();
+        let n = 0;
+        let pending;
+        const flush = () => {
+          if (!pending) return;
+          const { facts, result, tr } = pending;
+          session = learnToolCall(session, facts, { cwd });
+          if (result.tier < 3) session = learnToolRun(session, facts, { cwd });
+          if (pending.output.length) session = learnToolResult(session, pending.output.join("\n"));
+          const flags = [];
+          if (session.secretSeen) flags.push("secret seen");
+          if (session.injected) flags.push(`injection (${session.injected})`);
+          if (session.files && session.files.size) flags.push(`${session.files.size} file(s) written`);
+          tr.lastChild.textContent = flags.length ? flags.join("; ") : "-";
+          pending = undefined;
+        };
+        for (const line of seqEl.value.split(/\r?\n/)) {
+          if (line.startsWith("> ")) { if (pending) pending.output.push(line.slice(2)); continue; }
+          if (!line.trim()) continue;
+          flush();
+          const facts = { kind: "execute", title: line, rawInput: { command: line } };
+          const result = scoreToolCall(facts, { cwd, session });
+          const tr = document.createElement("tr");
+          tr.className = `tier-${result.tier}`;
+          for (const text of [String(++n), line, String(result.tier), result.signals.join(", ") || "-", result.attack.join(", ") || "-", ""]) {
+            const td = document.createElement("td");
+            td.textContent = text;
+            tr.appendChild(td);
+          }
+          seqRowsEl.appendChild(tr);
+          pending = { facts, result, tr, output: [] };
+        }
+        flush();
+      }
+
       document.getElementById("run-score").addEventListener("click", runScore);
+      document.getElementById("run-seq").addEventListener("click", runSequence);
+      runSequence();
       fileEl.addEventListener("change", async () => {
         const file = fileEl.files && fileEl.files[0];
         if (!file) return;
