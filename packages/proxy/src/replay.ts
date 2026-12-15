@@ -6,11 +6,13 @@
    Prints what today's burgee would do differently, the approval-fatigue section (questions a person was asked, their
    answers and time to answer, and which of them this burgee.json's scopes, routine commands, or plan would have
    covered), with a plan, the plan drift summary, and the rotate list (1.1: which kinds of credential the recorded steps
-   read or printed; burgee revokes nothing). Deterministic: no model, no network, no clock. Reads only the
+   read or printed; burgee revokes nothing), and the per-turn outcome table (1.1: for each prompt turn, how many steps
+   ended, failed, and stayed unresolved, and with claimCheck "phrases" whether the final message read as done; the
+   agent's text is read in memory and only the code is shown). Deterministic: no model, no network, no clock. Reads only the
    files named. Exit 0 when it printed a report, 2 on a usage or read error. Commands are shown to the person who ran
    it (their own recording); nothing is sent anywhere. */
 import { existsSync, readFileSync } from "node:fs";
-import { CREDENTIAL_TEXT, emptySession, exposureList, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { CREDENTIAL_TEXT, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
 import { ROTATE_LIST_LIMITS } from "./status.js";
 import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
@@ -26,7 +28,10 @@ export type ReplayReport = {
   /* 1.1 rotate list: the credential classes the recorded steps read or printed, and how many steps each. Kept apart from
      the scoring session, so it changes no replayed decision. Left out when exposure.report is false. */
   exposure?: Array<{ credential: CredentialClass; count: number }>;
+  /* 1.1 outcome check: one row per prompt turn in the recording (empty when it has none). Counts and codes only. */
+  turns: ReplayTurn[];
 };
+export type ReplayTurn = TurnSummary & { turn: number; stop: string; claim?: Claim; mismatch: boolean };
 
 type Msg = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
 const str = (x: unknown): string | undefined => (typeof x === "string" ? x : undefined);
@@ -68,6 +73,23 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
   const pending = new Map<string, { callId: string; t?: number }>();
   const reportStep: ReplayStep[] = [];
   const scored = new Map<string, ReplayStep>();
+  /* The outcome check's own view (1.1): turns, by the prompt's request id. Changes no replayed decision. */
+  const claimCheck = cfg.outcomes.claimCheck === "phrases";
+  const turns: ReplayTurn[] = [];
+  const prompts = new Set<string>();
+  let turn: { state: TurnState; ended: Set<string>; text: string; over: boolean } | undefined;
+  const endTurn = (stop: string) => {
+    if (!turn) return;
+    const summary = turnSummary(turn.state);
+    const claim = claimCheck ? (turn.over ? "unscanned" as const : claimOf(turn.text)) : undefined;
+    turns.push({ turn: turns.length + 1, stop, ...summary, ...(claim ? { claim } : {}), mismatch: outcomeMismatch(summary, claim) });
+    turn = undefined;
+  };
+  const ended = (callId: string, kind: string, result: "completed" | "failed" | "refused", unasked: boolean) => {
+    if (!turn || turn.ended.has(callId)) return;
+    turn.ended.add(callId);
+    turn.state = noteTurnStep(turn.state, { kind, result, ...(unasked ? { unasked: true } : {}) });
+  };
 
   const note = (callId: string, facts: ToolCallFacts) => {
     if (!calls.has(callId)) { calls.set(callId, { facts, asked: false, learned: false }); order.push(callId); }
@@ -92,12 +114,26 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
 
   for (const { msg, t } of parseRecording(text)) {
     if (msg.method === "session/new") cwd = str(msg.params?.cwd) ?? cwd;
-    else if (msg.method === "session/update") {
+    else if (msg.method === "session/prompt" && msg.id !== undefined) {
+      endTurn("other");
+      prompts.add(JSON.stringify(msg.id));
+      turn = { state: newTurn(), ended: new Set(), text: "", over: false };
+    } else if (msg.method === "session/update") {
       const u = (msg.params?.update ?? {}) as Record<string, unknown>;
+      if (u.sessionUpdate === "agent_message_chunk" && claimCheck && turn && !turn.over) {
+        const c = u.content as { type?: unknown; text?: unknown } | undefined;
+        if (c?.type === "text" && typeof c.text === "string") {
+          if (turn.text.length + c.text.length > MAX_CLAIM) { turn.over = true; turn.text = ""; } else turn.text += c.text;
+        }
+      }
       const callId = str(u.toolCallId);
       if (!callId) continue;
+      if (turn && !turn.over && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update")) turn.text = "";
       if (u.sessionUpdate === "tool_call") { note(callId, u as ToolCallFacts); score(callId); }
-      else if (u.sessionUpdate === "tool_call_update" && (u.status === "completed" || u.status === "failed")) {
+      const known = calls.get(callId);
+      if (known && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") && (u.status === "completed" || u.status === "failed"))
+        ended(callId, str(known.facts.kind) ?? "other", u.status, !known.asked);
+      if (u.sessionUpdate === "tool_call_update" && (u.status === "completed" || u.status === "failed")) {
         const c = calls.get(callId);
         const out = textOf(u.content);
         if (c && !c.learned && out) { c.learned = true; session = learnToolResult(session, out); }
@@ -113,15 +149,23 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
       c.asked = true;
       score(callId);
       if (msg.id !== undefined) pending.set(JSON.stringify(msg.id), { callId, ...(t !== undefined ? { t } : {}) });
+    } else if (!msg.method && msg.id !== undefined && prompts.has(JSON.stringify(msg.id)) && !(msg.result && "outcome" in msg.result) && !pending.has(JSON.stringify(msg.id))) {
+      /* The agent's answer to a prompt (the ids of a prompt and of a permission request are separate spaces, and a
+         recording may not say which side sent a line: a permission answer carries "outcome", a prompt answer does not). */
+      prompts.delete(JSON.stringify(msg.id));
+      const r = str(msg.result?.stopReason);
+      endTurn((msg as { error?: unknown }).error !== undefined ? "error" : r && ["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(r) ? r : "other");
     } else if (msg.result && msg.id !== undefined && pending.has(JSON.stringify(msg.id))) {
       const p = pending.get(JSON.stringify(msg.id))!;
       pending.delete(JSON.stringify(msg.id));
       const o = (msg.result.outcome ?? {}) as { outcome?: unknown; optionId?: unknown };
       const c = calls.get(p.callId)!;
       c.answer = o.outcome === "selected" ? (/^reject/.test(str(o.optionId) ?? "") ? "no" : "yes") : "cancelled";
+      if (c.answer !== "yes") ended(p.callId, str(c.facts.kind) ?? "other", "refused", false);
       if (p.t !== undefined && t !== undefined && t >= p.t) c.answerMs = t - p.t;
     }
   }
+  endTurn("unfinished");
   for (const s of reportStep) {
     const c = calls.get(s.id)!;
     s.asked = c.asked;
@@ -135,7 +179,7 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
     const changed = s.asked ? s.today !== "ask" : s.today !== "allow";
     if (changed) changes.push({ step: s, was, now });
   }
-  return { steps: reportStep, changes, plan: !!plan, ...(cfg.exposure.report ? { exposure: exposureList(exposed.exposure) } : {}) };
+  return { steps: reportStep, changes, plan: !!plan, ...(cfg.exposure.report ? { exposure: exposureList(exposed.exposure) } : {}), turns };
 }
 
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2); };
@@ -173,6 +217,15 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
       L.push(`Rotate list: the recorded steps read or printed ${r.exposure.length === 1 ? "one kind" : `${r.exposure.length} kinds`} of credential`);
       for (const e of r.exposure) L.push(`  - ${CREDENTIAL_TEXT[e.credential]} (${e.credential}): ${e.count} step${e.count === 1 ? "" : "s"}`);
       for (const l of ROTATE_LIST_LIMITS) L.push(`  ${l}`);
+    }
+  }
+  if (r.turns.length) {
+    const claims = r.turns.some((t) => t.claim !== undefined);
+    L.push("");
+    L.push(`Turns: ${r.turns.length} (burgee counts each step's own reported status; a count is not a check of the work)`);
+    L.push(`  turn  stop               steps  completed  failed  refused  unresolved${claims ? "  claim" : ""}`);
+    for (const t of r.turns) {
+      L.push(`  ${String(t.turn).padStart(4)}  ${t.stop.padEnd(17)}  ${String(t.steps).padStart(5)}  ${String(t.completed).padStart(9)}  ${String(t.failed).padStart(6)}  ${String(t.refused).padStart(7)}  ${String(t.unresolvedFailed).padStart(10)}${claims ? `  ${t.claim ?? "-"}${t.mismatch ? " (mismatch)" : ""}` : ""}`);
     }
   }
   return L.join("\n") + "\n";

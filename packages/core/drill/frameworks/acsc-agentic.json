@@ -1379,8 +1379,15 @@
       "phase": "Operating agents securely",
       "section": "Monitoring and auditing",
       "practice": "Use several separate monitoring systems that cross-check agent reports and logs.",
-      "status": "not_covered",
-      "note": "The optional remote scorer runs the same code, so it is not a second, separate monitor."
+      "status": "partial",
+      "features": [
+        "outcome check: a signed turn record per prompt turn (steps completed, failed, refused, and failed steps not retried successfully), and with outcomes.claimCheck \"phrases\" an outcome_mismatch record when the agent's final message reads as done over an unresolved failure, since 1.1"
+      ],
+      "tests": [
+        "packages/core/test/outcome.test.ts",
+        "packages/proxy/test/outcome-check.test.ts"
+      ],
+      "note": "A second record to compare with, from the same process, not a separate monitor. burgee only sees the agent's own report of each step (fx's tool-call status), which can be wrong both ways, and the claim check is a fixed phrase list: a reworded claim, another language, or a claim made earlier in the turn passes. The optional remote scorer runs the same code, so it is not a second monitor either."
     },
     {
       "id": "MA-11",

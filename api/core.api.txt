@@ -17,6 +17,7 @@ value COST_PRESSURE_AT
 value CREDENTIAL_CLASSES
 value CREDENTIAL_TEXT
 type CaseResult
+type Claim
 type ControlResult
 type ControlStatus
 type CostPressure
@@ -50,6 +51,7 @@ type HandBackConfig
 value ID
 type InjectionCue
 value MAX_ALIASES
+value MAX_CLAIM
 value MAX_EXPOSURE_CALLS
 value MAX_FILES
 value MAX_NOTES
@@ -88,6 +90,9 @@ value TOOL_KINDS
 type Tier
 type ToolCallFacts
 type ToolKind
+type TurnState
+type TurnStep
+type TurnSummary
 type VariantResult
 value ackHandBack
 value actionClass
@@ -100,6 +105,7 @@ value budgetHandBack
 value budgetOfCase
 value checkCorpus
 value checkFramework
+value claimOf
 value classifyCredentialFile
 value classifyStepText
 value clipLabel
@@ -145,6 +151,7 @@ value matchPlan
 value narrowPlan
 value newBudget
 value newPressure
+value newTurn
 value noteAlias
 value noteBrowser
 value noteDrift
@@ -153,6 +160,8 @@ value noteFile
 value noteInjection
 value noteInternalError
 value noteSecret
+value noteTurnStep
+value outcomeMismatch
 value outsideWorkspace
 value parseShell
 value pathVariants
@@ -176,6 +185,7 @@ value tierOf
 value tokenize
 value toolLabel
 value tripped
+value turnSummary
 value urlTarget
 value validBudget
 value writeSignals

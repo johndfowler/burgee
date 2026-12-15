@@ -28,7 +28,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -38,7 +38,7 @@ import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, fullActionOf, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
-import { receiptIdentity, type Ledger } from "./ledger.js";
+import { receiptIdentity, TURN_STOPS, type Ledger, type TurnStop } from "./ledger.js";
 import type { SelfChange } from "./integrity.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
@@ -79,7 +79,7 @@ export type GateEvent = {
 /* Something the gate noticed outside a permission request. Fixed codes only. */
 export type GateNotice = {
   sessionId: string;
-  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed";
+  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch";
   tool?: string;
   kind?: string;
   tier?: 1 | 2 | 3;
@@ -92,7 +92,15 @@ export type GateNotice = {
   cap?: number;
   /* For credential_exposed (1.1, the rotate list): the kind of credential the session saw for the first time. */
   credential?: CredentialClass;
+  /* For outcome_mismatch (1.1, the outcome check): the turn's number and its unresolved failed steps. Counts only. */
+  turn?: number;
+  unresolved?: number;
 };
+
+/* One prompt turn's outcome summary (1.1, ADR 0020): counts of the steps that ended in the turn, how it stopped, and
+   with claimCheck "phrases" the claim code. mismatch: the final message read as done while a failed step stayed
+   unresolved. Counts and fixed codes only; never the prompt or the agent's text. */
+export type TurnReport = TurnSummary & { sessionId: string; turn: number; stop: TurnStop; claim?: Claim; mismatch: boolean };
 
 /* The rotate list for one session (1.1): which kinds of credential its steps read or printed, and how many steps each.
    Fixed classes and counts only. burgee revokes nothing. */
@@ -161,6 +169,9 @@ export type GateOptions = {
   /* Called with a session's rotate list when the session is stopped and when the gate closes (once per change), for
      each session that saw a secret. Fixed classes and counts only. */
   onExposure?: (r: ExposureReport) => void;
+  /* Called at the end of each prompt turn (1.1, the outcome check): its counts, stop code, and claim code. The CLI prints
+     one line when a failed step stayed unresolved, and exits 1 on a mismatch with outcomes.onMismatch "fail". */
+  onTurn?: (r: TurnReport) => void;
   /* A signed intent token, already verified (intent-token.ts, verifyIntentToken). A verified one narrows the plan of the
      first session only (bound to it); a rejected one is ignored and its reason recorded (fail closed to burgee.json). */
   intent?: IntentResult;
@@ -212,6 +223,10 @@ type SessionState = {
   /* 1.1 rotate list: the credential classes already recorded (ledger, notice, event sink), and the list last reported. */
   exposedNoted: Set<CredentialClass>;
   exposureReported?: string;
+  /* 1.1 outcome check: turns started so far, and the open one. The agent's text is held only while the turn is open,
+     only with claimCheck "phrases", only since the last tool call, and never past MAX_CLAIM characters (over: unscanned). */
+  turns: number;
+  turn?: { n: number; state: TurnState; ended: Set<string>; text: string; over: boolean };
 };
 const MAX_SEEN = 2000;
 
@@ -239,7 +254,7 @@ type DecisionMeta = {
 const classOf = (m: { decision: "allow" | "forward" | "deny"; reason: Reason; signals?: readonly Signal[] }) =>
   ({ actionClass: actionClass(m.decision, m.reason, m.signals ?? []), rule: decidingRule(m.reason, m.signals ?? []) });
 /* budgetBack: the request was the budget hand-back; a yes to it means the budget does not ask again (ackHandBack). */
-type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta; budgetBack?: boolean };
+type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta; budgetBack?: boolean; factsKind: string };
 const key = (id: unknown) => JSON.stringify(id);
 
 /* The text a tool call update carries back: text content blocks and a string rawOutput. Anything else is not read. */
@@ -289,6 +304,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string }>(); /* client request id -> session/new, load, resume */
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
   const reads = new Map<string, string>(); /* agent fs/read_text_file request id -> session id, to scan what the client returns */
+  const prompts = new Map<string, string>(); /* client session/prompt request id -> session id (1.1 outcome check) */
+  const claimCheck = cfg.outcomes.claimCheck === "phrases";
   const protectedPaths = opts.protectedPaths ?? [];
   const haltAt = cfg.unasked.haltAtTier;
   const eff = effectiveOf(cfg);
@@ -306,7 +323,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
     if (!s) {
-      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), ...(localPlan ? { plan: localPlan } : {}) };
+      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), turns: 0, ...(localPlan ? { plan: localPlan } : {}) };
       sessions.set(id, s);
       bindIntent(id, s);
     }
@@ -405,6 +422,56 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     st.exposureReported = key;
     try { opts.onExposure?.({ sessionId, credentials, halted: st.halted !== undefined }); } catch { /* a reporter error changes nothing */ }
   };
+  /* 1.1 outcome check (ADR 0020). A step counts once per turn, by how it first ended there. */
+  const noteStep = (sessionId: string, callId: string | undefined, step: TurnStep) => {
+    const t = sessions.get(sessionId)?.turn;
+    if (!t || callId === undefined) return;
+    if (step.result !== "handed_back") {
+      if (t.ended.has(callId)) return;
+      t.ended.add(callId);
+      while (t.ended.size > MAX_SEEN) t.ended.delete(t.ended.keys().next().value!);
+    }
+    t.state = noteTurnStep(t.state, step);
+  };
+  const startTurn = (sessionId: string) => {
+    const st = sessionOf(sessionId);
+    if (st.turn) endTurn(sessionId, "other");
+    st.turns++;
+    st.turn = { n: st.turns, state: newTurn(), ended: new Set(), text: "", over: false };
+  };
+  const endTurn = (sessionId: string, stop: TurnStop) => {
+    const st = sessions.get(sessionId);
+    const t = st?.turn;
+    if (!st || !t) return;
+    st.turn = undefined;
+    const summary = turnSummary(t.state);
+    /* The text is read here, once, and dropped with the turn. Only the code is kept. */
+    const claim: Claim | undefined = claimCheck ? (t.over ? "unscanned" : claimOf(t.text)) : undefined;
+    const mismatch = outcomeMismatch(summary, claim);
+    const session = sanitizeSessionId(sessionId);
+    if (ledger?.event) {
+      try {
+        ledger.event({ type: "turn", session, turn: t.n, stop, ...summary, ...(claim ? { claim } : {}) });
+        if (mismatch) ledger.event({ type: "context", session, change: "outcome_mismatch", turn: t.n });
+      } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
+    if (mismatch) notice({ sessionId, code: "outcome_mismatch", turn: t.n, unresolved: summary.unresolvedFailed });
+    try { opts.onTurn?.({ sessionId, turn: t.n, stop, ...summary, ...(claim ? { claim } : {}), mismatch }); } catch { /* a reporter error changes nothing */ }
+  };
+  const stopOf = (m: { result?: unknown; error?: unknown }): TurnStop => {
+    if (m.error !== undefined) return "error";
+    const r = (m.result as { stopReason?: unknown } | undefined)?.stopReason;
+    return typeof r === "string" && (TURN_STOPS as readonly string[]).includes(r) && r !== "error" && r !== "unfinished" && r !== "other" ? r as TurnStop : "other";
+  };
+  /* The agent's message text, with claimCheck "phrases" only, for the open turn. Text content blocks only. */
+  const noteMessage = (sessionId: string, u: Record<string, unknown>) => {
+    const t = sessions.get(sessionId)?.turn;
+    if (!t || t.over) return;
+    const c = u.content as { type?: unknown; text?: unknown } | undefined;
+    if (c?.type !== "text" || typeof c.text !== "string") return;
+    if (t.text.length + c.text.length > MAX_CLAIM) { t.over = true; t.text = ""; return; }
+    t.text += c.text;
+  };
   const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", approver?: "person" | "reviewer") => {
     const cls = classOf(meta);
     noteContext(meta.sessionId);
@@ -480,6 +547,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(n.action ? { action: n.action } : {}),
       ...(n.pressure ? { pressure: n.pressure, spent: n.spent, cap: n.cap } : {}),
       ...(n.credential ? { credential: n.credential } : {}),
+      ...(n.turn !== undefined ? { turn: n.turn } : {}),
+      ...(n.unresolved !== undefined ? { unresolved: n.unresolved } : {}),
       timestamp: new Date().toISOString(),
     });
     opts.onNotice?.(n);
@@ -538,6 +607,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     while (st.seen.size > MAX_SEEN) st.seen.delete(st.seen.keys().next().value!);
     const cwd = cwds.get(sessionId) ?? opts.cwd;
     const status = u.status;
+    /* 1.1 outcome check: the claim is read from the text after the last tool call, so tool activity starts it over. */
+    if (st.turn && !st.turn.over) st.turn.text = "";
     /* An unasked call is audited when it runs, and also when it only tried and failed (a read of ~/.npmrc that found no
        file): the attempt is the signal. A failed attempt never read anything, so it does not set the secret taint below. */
     const auditNow = (status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined;
@@ -568,6 +639,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       notice({ sessionId, code: "unasked_action", ...(audit.tool ? { tool: audit.tool } : {}), kind: audit.kind, tier: audit.tier, signals: audit.signals, action: stop ? "halt" : "warn" });
       if (stop) await halt(sessionId, "session_halted");
     }
+    /* 1.1 outcome check: a step that ended in the open turn, asked or not. A refused step that later reports failed is
+       already counted as refused. */
+    if (status === "completed" || status === "failed") noteStep(sessionId, id, { kind: typeof facts.kind === "string" ? facts.kind : "other", result: status, ...(!st.asked.has(id) ? { unasked: true } : {}) });
     /* 1.0 item 10: the outcome of a step the gate let run, and any change in what the session knows. */
     if ((status === "completed" || status === "failed") && st.decidedSeq.has(id)) {
       const seq = st.decidedSeq.get(id)!;
@@ -599,6 +673,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     recordDecision(span, { kind: "unknown", tier: 3, decision: "deny", reason, cost: 0, spent, cap: budget.cap, scorer: "local", ...(agentHash ? { agentHash } : {}) });
     span.end();
     emitDecision({ sessionId, tool, kind: "unknown", tier: 3, signals: [], decision: "deny", reason, cost: 0, scorer: "local", attack: [], ...(agentHash ? { agentHash } : {}) }, spent);
+    noteStep(sessionId, (msg.params as { toolCall?: { toolCallId?: string } }).toolCall?.toolCallId, { kind: "unknown", result: "refused" });
     opts.onDecision?.({ sessionId, tool, kind: "unknown", tier: 3, decision: "deny", reason, spent, cap: budget.cap, signals: [], attack: [] });
     const options = (msg.params as { options: PermissionOption[] }).options;
     const reject = pick(options, "reject_once");
@@ -721,6 +796,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       notePressure(p.sessionId, tool, cost, spent);
       await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason, ...(dialed.scoped ? { scoped: true } : {}) } } }, extra);
     } else if (decision === "forward") {
+      if (hbCode || budgetBack) noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "handed_back" });
       /* Reserve the points now; give them back if the person says no. */
       setBudget(p.sessionId, spend(state, tier, budget));
       notePressure(p.sessionId, tool, cost, spent);
@@ -774,6 +850,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason } } };
         }
         if (code === "reject" || code === "cancelled") {
+          noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "refused" });
           setBudget(p.sessionId, refund(stateOf(p.sessionId), tier, budget));
           if (isDelete(mapped.signals) && st.deletesInARow > 0) st.deletesInARow--;
         } else if (budgetBack) setBudget(p.sessionId, ackHandBack(stateOf(p.sessionId)));
@@ -783,13 +860,14 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         emitDecision(meta, finalSpent, code, "reviewer");
         await answer(msg.id, response, extra);
       } else {
-        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, ...(budgetBack ? { budgetBack: true } : {}) });
+        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, factsKind: facts.kind ?? "other", ...(budgetBack ? { budgetBack: true } : {}) });
         const full = fullActionOf(facts, cwd);
         await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...full, rule: cls.rule, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }), tier, reason) : msg as AnyMessage);
       }
     } else {
       span.end();
       emitDecision(meta, spent);
+      noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "refused" });
       const reject = pick(options, "reject_once");
       await answer(msg.id, reject
         ? { outcome: { outcome: "selected", optionId: reject.optionId }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } }
@@ -816,6 +894,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       } else code = "allow_always";
     } else code = "reject";
     if (code === "reject" || code === "cancelled" || code === "error") {
+      noteStep(pending.sessionId, pending.meta.toolCallId, { kind: pending.factsKind, result: "refused" });
       setBudget(pending.sessionId, refund(stateOf(pending.sessionId), pending.tier, budget));
       const st = sessionOf(pending.sessionId);
       if (pending.deleted && st.deletesInARow > 0) st.deletesInARow--;
@@ -866,6 +945,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT[sessions.get(sid)!.halted!] } } as AnyMessage);
           continue;
         }
+        /* 1.1 outcome check: a prompt the agent gets starts a turn, which ends with the agent's answer to it. */
+        if (sid && m.method === AGENT_METHODS.session_prompt) {
+          startTurn(sid);
+          prompts.set(key(m.id), sid);
+          while (prompts.size > MAX_SEEN) prompts.delete(prompts.keys().next().value!);
+        }
       }
       await toAgent.write(m);
     }
@@ -876,6 +961,11 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       if (isRequest(m) && m.method === CLIENT_METHODS.session_request_permission) {
         await onPermission(m);
         continue;
+      }
+      if (isResponse(m) && prompts.has(key(m.id))) {
+        const sid = prompts.get(key(m.id))!;
+        prompts.delete(key(m.id));
+        endTurn(sid, stopOf(m));
       }
       if (isResponse(m) && pendingNew.has(key(m.id))) {
         const req = pendingNew.get(key(m.id))!;
@@ -896,6 +986,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const sid = typeof params?.sessionId === "string" ? params.sessionId : undefined;
         const u = params?.update;
         if (sid && u && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update")) await onToolCallUpdate(sid, u);
+        if (sid && u && claimCheck && u.sessionUpdate === "agent_message_chunk") noteMessage(sid, u);
         /* The agent switched itself into a mode that skips permission questions: stop the session. */
         if (sid && u && !cfg.allowFullAccess && ((u.sessionUpdate === "current_mode_update" && isFullAccess(sessionOf(sid), u.currentModeId))
           || (u.sessionUpdate === "config_option_update" && learnModes(sessionOf(sid), { configOptions: u.configOptions })))) {
@@ -937,7 +1028,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     recordPersonAnswer(p.span, "cancelled", spent);
     p.span.end();
     emitDecision(p.meta, spent, "cancelled");
+    noteStep(p.sessionId, p.meta.toolCallId, { kind: p.factsKind, result: "refused" });
   }
+  /* A turn still open when a side closes (1.1 outcome check): recorded as unfinished. */
+  for (const sessionId of sessions.keys()) endTurn(sessionId, "unfinished");
   /* The rotate list, once per session that saw a secret (1.1). Classes and counts only. */
   for (const sessionId of sessions.keys()) reportExposure(sessionId);
   /* Planned versus actual, once per session that had a plan. Counts and fixed codes only. */
@@ -953,5 +1047,6 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   budgetKeys.clear();
   forwarded.clear();
   reads.clear();
+  prompts.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);
 }

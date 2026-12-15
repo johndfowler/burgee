@@ -34,7 +34,7 @@ export const ExportedDecisionSchema = z.strictObject({
 export const ExportedNoticeSchema = z.strictObject({
   type: z.literal("notice"),
   sessionId: SafeLabel,
-  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed"]),
+  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch"]),
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
@@ -46,6 +46,9 @@ export const ExportedNoticeSchema = z.strictObject({
   cap: z.number().int().min(0).optional(),
   /* 1.1: with code credential_exposed, the kind of credential (the rotate list's fixed classes). */
   credential: z.enum(CREDENTIAL_CLASSES as unknown as [CredentialClass, ...CredentialClass[]]).optional(),
+  /* 1.1: with code outcome_mismatch, the turn's number and its unresolved failed steps. Counts only. */
+  turn: z.number().int().min(1).optional(),
+  unresolved: z.number().int().min(0).optional(),
   timestamp: z.string().datetime(),
 });
 

@@ -160,6 +160,16 @@ export const ConfigSchema = z.strictObject({
      report: false hides the printed list and its status-line notes only; the ledger records and events are unchanged,
      and no decision depends on it. */
   exposure: z.strictObject({ report: z.boolean().default(true) }).default({ report: true }),
+  /* The outcome check (1.1, ADR 0020). Each prompt turn gets a signed "turn" record (counts only) whenever the ledger is
+     on, whatever these say. claimCheck "phrases" also reads the agent's final message of the turn, in memory only, for a
+     short fixed list of success phrases, and keeps one code (claimed, not_claimed, unscanned); "off" (the default) never
+     reads agent text. onMismatch "fail" makes burgee exit 1 at the end when a turn claimed success while a failed step
+     stayed unresolved (needs claimCheck "phrases"); "note" (the default) only records and reports it. No decision
+     depends on either key. */
+  outcomes: z.strictObject({
+    claimCheck: z.enum(["off", "phrases"]).default("off"),
+    onMismatch: z.enum(["note", "fail"]).default("note"),
+  }).default({ claimCheck: "off", onMismatch: "note" }),
   scoring: z.strictObject({
     mode: z.enum(["local", "remote"]).default("local"),
     url: httpsOrLoopback.default(DEFAULT_REMOTE_URL),

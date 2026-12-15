@@ -415,6 +415,32 @@
       },
       "additionalProperties": false
     },
+    "outcomes": {
+      "default": {
+        "claimCheck": "off",
+        "onMismatch": "note"
+      },
+      "type": "object",
+      "properties": {
+        "claimCheck": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "phrases"
+          ]
+        },
+        "onMismatch": {
+          "default": "note",
+          "type": "string",
+          "enum": [
+            "note",
+            "fail"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "scoring": {
       "default": {
         "mode": "local",

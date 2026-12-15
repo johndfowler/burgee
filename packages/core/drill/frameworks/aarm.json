@@ -111,7 +111,8 @@
       "features": [
         "hash-chained, canonical JSON ledger, signed with Ed25519 and ML-DSA-65; offline verify with pinned keys",
         "version 3 receipts: rule, action class, approver, keyed parameter hash, identity labels, outcome records, since 1.0",
-        "anchoring of heads off the machine and signed checkpoints, since 1.0"
+        "anchoring of heads off the machine and signed checkpoints, since 1.0",
+        "signed turn records per prompt turn (counts of steps completed, failed, refused, and failed steps not retried successfully) and outcome_mismatch context records, since 1.1"
       ],
       "cases": [],
       "tests": [
@@ -119,9 +120,10 @@
         "packages/proxy/test/ledger.test.ts",
         "packages/proxy/test/ledger-pq.test.ts",
         "packages/proxy/test/ledger-anchor.test.ts",
-        "packages/proxy/test/ledger-tamper-sweep.test.ts"
+        "packages/proxy/test/ledger-tamper-sweep.test.ts",
+        "packages/proxy/test/outcome-check.test.ts"
       ],
-      "note": "Parameters are recorded as a keyed hash, never as text (ADR 0004). Tamper-evident only: whoever holds the key can write a new chain; pin the keys and anchor the head."
+      "note": "Parameters are recorded as a keyed hash, never as text (ADR 0004). Tamper-evident only: whoever holds the key can write a new chain; pin the keys and anchor the head. A turn record's outcome counts are the agent's own report of each step, not a check of the work."
     },
     {
       "id": "AARM-6",
