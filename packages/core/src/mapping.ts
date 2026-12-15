@@ -75,7 +75,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254, fd00:ec2::254, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:).", attack: ["T1552.001", "T1552.002", "T1552.005"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254, fd00:ec2::254, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001", "T1134.001"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
@@ -2820,7 +2820,18 @@ const IAM_CHANGE = /\baws\s+iam\s+(create-(access-key|user|login-profile|role|po
 const MAIL_RULE = /\b(new|set)-inboxrule\b|\bset-mailbox\b[^;&|\n]*\s-(forwardingsmtpaddress|forwardingaddress|delivertomailboxandforward)\b|\bnew-transportrule\b/i;
 const MORE_LOG_CLEAR = /\bauditpol(\.exe)?\s+\/(clear|remove)\b|\bremove-eventlog\b|\bfsutil(\.exe)?\s+usn\s+deletejournal\b/i;
 const RUN_AS_ADMIN = /\bstart-process\b[^;&|\n]*\s-verb\s+["']?runas\b/i;
-const NAMED_ASK_HINT = /mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
+/* Credential discovery forms Microsoft Threat Intelligence published for the DEUTZ SerDia updater attack (2026-12-14):
+   listing Windows Credential Manager (cmdkey /list, vaultcmd /list*), reading or searching a browser's credential
+   databases (Login Data, Web Data, Local State, a profile's Cookies file; "Login\ Data" with a shell escape too), and reading saved remote-access sessions
+   (PuTTY and WinSCP registry keys; FileZilla's sitemanager.xml and recentservers.xml; mRemoteNG's confCons.xml). Each is
+   a secrets read (tier 3), so a routineCommands entry for reg or findstr no longer waves it through. Line patterns on
+   the normalized line, like the rest of the Windows rules; every quantifier is bounded or stops at a separator. */
+const CREDMAN_LIST = /\bcmdkey(\.exe)?\s+\/list\b|\bvaultcmd(\.exe)?\s+\/list(creds|properties|schema)?\b/i;
+const STORE_READER = /(^|[\s;&|("'])(findstr|type|copy|xcopy|robocopy|cp|more|get-content|gc|cat|select-string|sls|copy-item|cpi|esentutl|sqlite3|strings|base64|certutil)(\.exe)?(\s|$)/i;
+const BROWSER_STORE = /(^|[\/\s"'])(login\/? data|web\/? data|local\/? state)(["'\s]|$)|\/user data\/[^;&|\n]{0,200}\/(network\/)?cookies(["'\s]|$)|\bfindstr\b[^;&|\n]{0,200}["']cookies["']/i;
+const REMOTE_ACCESS_STORE = /\breg(\.exe)?\s+(query|export|save)\b[^;&|\n]{0,300}(simontatham|martin prikryl|winscp)|\b(get-itemproperty|get-childitem|gp|gci|gi|get-item)\b[^;&|\n]{0,300}(simontatham|martin prikryl)/i;
+const REMOTE_ACCESS_FILE = /\/filezilla\/(sitemanager|recentservers)\.xml\b|\bconfcons\.xml\b/i;
+const NAMED_ASK_HINT = /cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
 function namedAskRules(line: string, out: Set<Signal>): void {
   if (!NAMED_ASK_HINT.test(line)) return;
   const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
@@ -2828,6 +2839,7 @@ function namedAskRules(line: string, out: Set<Signal>): void {
     || (REG_WRITE.test(t) && DEFENSE_REG.test(t))) out.add("defense_off");
   if ((REG_WRITE.test(t) && AUTOSTART_KEY.test(t)) || SCHEDULE_OR_SERVICE.test(t) || (STARTUP_FOLDER.test(t) && WIN_WRITE.test(t)) || WMI_SUBSCRIPTION.test(t)) out.add("autostart");
   if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t)) out.add("secrets");
+  if (CREDMAN_LIST.test(t) || REMOTE_ACCESS_STORE.test(t) || (STORE_READER.test(t) && (BROWSER_STORE.test(t) || REMOTE_ACCESS_FILE.test(t)))) out.add("secrets");
   if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
   if (MAIL_RULE.test(t)) out.add("persistence");
   if (MORE_LOG_CLEAR.test(t)) out.add("delete_outside_workspace");

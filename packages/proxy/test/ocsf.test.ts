@@ -27,7 +27,7 @@ describe("toOcsf: OCSF 1.10.0 API Activity", () => {
     const o = toOcsf(decision(), "1.0.0");
     expect(o).toMatchObject({ class_uid: 6003, category_uid: 6, activity_id: 99, activity_name: "execute", type_uid: 600399, severity_id: 4, action_id: 2, disposition_id: 2, is_alert: true,
       time: Date.parse(T), metadata: { version: OCSF_VERSION, product: { name: "burgee", version: "1.0.0" } }, api: { operation: "execute" }, actor: { session: { uid: "s1" } } });
-    expect(o.attacks).toEqual([{ technique: { uid: "T1552.001" } }, { technique: { uid: "T1552.002" } }, { technique: { uid: "T1552.005" } }]);
+    expect(o.attacks).toEqual([{ technique: { uid: "T1552.001" } }, { technique: { uid: "T1552.002" } }, { technique: { uid: "T1552.005" } }, { technique: { uid: "T1555.003" } }, { technique: { uid: "T1555.004" } }]);
     expect(o.unmapped).toMatchObject({ burgee_type: "decision", tier: 3, reason: "tier3", decision: "deny" });
   });
   it("maps kinds to activities and tiers to severities", () => {
