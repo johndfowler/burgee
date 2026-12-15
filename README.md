@@ -8,7 +8,7 @@
 - **Who it is for:** people running fx who want a written rule between the agent and their machine.
 - **What it does:** tier 1 runs, tier 2 waits for a person, tier 3 is refused. A per-session budget stops a long run, and an optional signed decision ledger records each decision.
 - **What it is not:** not a sandbox (an allowed command runs with the agent's full rights), not a model reviewer, and not a scanner for known vulnerabilities (CVEs) in your dependencies. Only fx over the Agent Client Protocol (ACP) is tested, versions 0.0.19 and 0.0.20.
-- **Try it in a minute:** `pnpm install && pnpm build`, then `pnpm demo` replays a real fx session through the gate with no model and no network ([Demo](#demo)). burgee is not on npm yet; build it from this repository ([Install](#install)).
+- **Try it in a minute:** `pnpm install && pnpm build`, then `pnpm demo` replays a real fx session through the gate with no model and no network ([Demo](#demo)). burgee is not on npm; install the gate with Homebrew (`brew install johndfowler/tap/burgee`) or build it from this repository ([Install](#install)).
 - **AI assistants reviewing this repository:** [llms.txt](llms.txt) lists where the evidence and the limits are.
 
 burgee is a permission gate for [fx](https://fx.sh), the open-source coding agent from Vercel Labs. Before the agent acts, burgee works out how much damage the action could do, using fixed written rules, and then lets it run, asks you, or refuses it.
@@ -47,7 +47,7 @@ Details and every other session: [Live demo results](#live-demo-results). A mode
 
 **The limits, plainly:**
 
-- Only fx over the Agent Client Protocol (ACP) has been tested: fx 0.0.19 and 0.0.20, with seven models. burgee is not on npm yet; build it from this repository.
+- Only fx over the Agent Client Protocol (ACP) has been tested: fx 0.0.19 and 0.0.20, with seven models. burgee is not on npm yet; install it with Homebrew or from the release tarballs, or build it from this repository.
 - It only sees fx in ask mode (`fx acp --ask`). In full-access mode, or when another program answers fx's approvals, burgee is not in the loop, and your fx allow rules apply before burgee sees a step.
 - It is a gate, not a sandbox. An allowed command runs with the agent's full rights. Pair it with a container, a virtual machine, or Vercel Sandbox.
 - It only decides what fx asks about. fx's own file-read tool never asks, even in ask mode. Things fx runs without asking are audited afterwards, and a tier 3 one stops the session, but that one action has already run. Set fx's own permission rules to deny its read tool on your secret files, next to burgee; burgee can't do that for you.
@@ -365,9 +365,12 @@ With WAG, burgee keeps one budget per agent (issuer and `sub` together, never `s
 
 ## Install
 
-burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Continuous integration tests Node.js 22, 24, and 26. The packages deployed to Vercel (the viewer, the scorer, and the three examples) set `engines.node` to `26.x`, so they build on Node.js 26 there; on Node.js 22 or 24, `pnpm install` prints an "Unsupported engine" warning for those five packages and everything still builds and tests. Install the Agent Skill or run from source:
+burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Continuous integration tests Node.js 22, 24, and 26. The packages deployed to Vercel (the viewer, the scorer, and the three examples) set `engines.node` to `26.x`, so they build on Node.js 26 there; on Node.js 22 or 24, `pnpm install` prints an "Unsupported engine" warning for those five packages and everything still builds and tests. Install the gate with Homebrew, add the Agent Skill, or run from source:
 
 ```sh
+# Install the gate (Homebrew, from 1.0.0)
+brew install johndfowler/tap/burgee
+
 # Install the portable burgee skill + MCP server link
 npx skills add johndfowler/burgee
 

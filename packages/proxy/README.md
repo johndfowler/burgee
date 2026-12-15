@@ -6,7 +6,9 @@ This package is the `burgee` command. It depends on [`@johndfowler/burgee-core`]
 
 ## Install
 
-burgee is not on npm yet, so npm cannot fetch `@johndfowler/burgee-core` for you. Install both release tarballs (or tarballs you packed from a clone with `pnpm pack`) in one command. Node.js 22 or newer.
+With Homebrew (from 1.0.0): `brew install johndfowler/tap/burgee`.
+
+burgee is not on npm yet, so npm cannot fetch `@johndfowler/burgee-core` for you. To install with npm, install both release tarballs (or tarballs you packed from a clone with `pnpm pack`) in one command. Node.js 22 or newer.
 
 ```sh
 npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz

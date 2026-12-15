@@ -17,7 +17,14 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 
 ## Commands
 
-`burgee` isn't on the npm registry yet. Build it from a clone of https://github.com/johndfowler/burgee (`pnpm install && pnpm build`), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are the tested versions):
+`burgee` isn't on the npm registry yet. Install the gate with Homebrew (from 1.0.0), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are the tested versions):
+
+```bash
+brew install johndfowler/tap/burgee
+burgee -- fx acp --ask
+```
+
+Or build it from a clone of https://github.com/johndfowler/burgee (`pnpm install && pnpm build`) and run it from there:
 
 ```bash
 node packages/proxy/dist/cli.js -- fx acp --ask
@@ -38,4 +45,4 @@ Connect to `https://mcp.johndfowler.com/mcp` and call:
 1. `explain_tiers` once to learn the four 0–3 severity questions and four boolean checks.
 2. `score_action` with those structured inputs (never raw commands or file paths) before performing sensitive operations.
 
-See [references/signals.md](references/signals.md) for the complete generated table of all 36 deterministic signals.
+See [references/signals.md](references/signals.md) for the complete generated table of all 46 deterministic signals.
