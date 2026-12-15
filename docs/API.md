@@ -4,9 +4,9 @@ burgee follows [Semantic Versioning](https://semver.org/) from 1.0.0. This page 
 
 ## The public API
 
-- **Packages and entry points:** `@johndfowler/burgee-core` (`.`), `@johndfowler/burgee` (`.`, `./core`, `./dial`). Every exported name, type or value, is listed in a committed snapshot: [`api/core.api.txt`](../api/core.api.txt), [`api/proxy.api.txt`](../api/proxy.api.txt), [`api/proxy-dial.api.txt`](../api/proxy-dial.api.txt). On 2026-12-14: 170, 355 and 20 names (121, 249 and 13 of them values).
+- **Packages and entry points:** `@johndfowler/burgee-core` (`.`), `@johndfowler/burgee` (`.`, `./core`, `./dial`). Every exported name, type or value, is listed in a committed snapshot: [`api/core.api.txt`](https://github.com/johndfowler/burgee/blob/main/api/core.api.txt), [`api/proxy.api.txt`](https://github.com/johndfowler/burgee/blob/main/api/proxy.api.txt), [`api/proxy-dial.api.txt`](https://github.com/johndfowler/burgee/blob/main/api/proxy-dial.api.txt). On 2026-12-14: 170, 355 and 20 names (121, 249 and 13 of them values).
 - **The `burgee` command:** its flags and subcommands (`--help` lists them), and its exit codes as `--help` and the README document them (for example `--verify-ledger`: 0 intact, 1 broken, 2 could not read).
-- **`burgee.json`:** every key and its meaning ([README, Settings](../README.md#settings-burgeejson)).
+- **`burgee.json`:** every key and its meaning ([README, Settings](https://github.com/johndfowler/burgee/blob/main/README.md#settings-burgeejson)).
 - **Records burgee writes:** ledger record fields and types, event-sink fields (burgee schema and the OCSF mapping in [ocsf.md](ocsf.md)), and span attribute names.
 
 Not public: anything not exported from an entry point, file paths inside `dist/`, the wording of human-readable lines (decision notes, the status line, approval text), and the drill corpus' case ids.
@@ -21,8 +21,8 @@ A removed or renamed export, CLI flag, `burgee.json` key, ledger field, event-si
 
 ## How the freeze is checked
 
-[`packages/proxy/test/api-freeze.test.ts`](../packages/proxy/test/api-freeze.test.ts) reads each entry point's source ([`scripts/api-surface.mjs`](../scripts/api-surface.mjs)) and compares the exported names with the snapshot, then checks that the snapshot's values are exactly what the built module exports. An intended change: run `node scripts/api-surface.mjs --write`, commit the snapshot, and say in the pull request whether it adds (minor) or removes or renames (major) a name. Limits: the snapshot records names and whether each is a type or a value, not type shapes; a changed signature under the same name is caught only by review and the type checks of the packages' own tests.
+[`packages/proxy/test/api-freeze.test.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/test/api-freeze.test.ts) reads each entry point's source ([`scripts/api-surface.mjs`](https://github.com/johndfowler/burgee/blob/main/scripts/api-surface.mjs)) and compares the exported names with the snapshot, then checks that the snapshot's values are exactly what the built module exports. An intended change: run `node scripts/api-surface.mjs --write`, commit the snapshot, and say in the pull request whether it adds (minor) or removes or renames (major) a name. Limits: the snapshot records names and whether each is a type or a value, not type shapes; a changed signature under the same name is caught only by review and the type checks of the packages' own tests.
 
 ## Support
 
-The latest minor release gets fixes. Report a security problem through GitHub's private vulnerability reporting ([SECURITY.md](../SECURITY.md)).
+The latest minor release gets fixes. Report a security problem through GitHub's private vulnerability reporting ([SECURITY.md](https://github.com/johndfowler/burgee/blob/main/SECURITY.md)).

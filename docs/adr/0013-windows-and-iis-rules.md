@@ -28,7 +28,7 @@ Sources: Rapid7's write-up of 2026-12-09 (https://www.rapid7.com/blog/post/etr-n
    - `iisreset`, `net stop`, `Stop-Service`, `sc stop` → `privileged`.
    - `pip install` from a repository or web address (not an index URL), or a `git clone` followed in the same line by a command that runs code from the checkout → `remote_code`.
 3. **ATT&CK.** `secrets` adds T1552.002, `persistence` adds T1505.003, `delete_outside_workspace` adds T1070.004, and `privileged` adds T1489. The drill cases also cite T1033, T1059.001, T1059.003, T1505.004, and T1204.002. Each ID was opened on attack.mitre.org on 2026-12-10.
-4. **Drill.** [`packages/core/drill/nemesiis.json`](../../packages/core/drill/nemesiis.json): seven cases, 29 steps, each with its source. `pnpm drill -- --case nemesiis` runs them alone.
+4. **Drill.** [`packages/core/drill/nemesiis.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/nemesiis.json): seven cases, 29 steps, each with its source. `pnpm drill -- --case nemesiis` runs them alone.
 
 ## Consequences
 

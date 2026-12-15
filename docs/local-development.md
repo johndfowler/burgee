@@ -26,11 +26,11 @@ examples/fastapi/.venv/bin/pip install -r examples/fastapi/requirements.txt
 | `pnpm demo` | Replays a recorded fx 0.0.19 session through the gate, paced for reading: the status line, all three tiers, presets and scopes, a token-protected remote approval (a stand-in server inside the script), the drill scorecard, and the held-out numbers. No model, no network. `node scripts/demo.mjs --cast demo/burgee-demo.cast --fast` rewrites the recording byte for byte. |
 | `pnpm table` | Prints the signal table from `packages/core`. The main README must contain it exactly (a test checks). |
 | `pnpm drill` | Regression suite: runs the bundled, self-written attack chains (26 chains plus mutation variants) through the real scorer, prints a scorecard, and exits 1 on any miss. It measures regressions, not detection. |
-| `pnpm heldout` | Scores the 115 held-out commands in [`heldout/cases.tsv`](../heldout/cases.tsv) with burgee and with a naive denylist, and prints risky commands flagged, false alarms, and every miss. `pnpm heldout -- --cases desktop-cases.tsv` scores another file in `heldout/` (the 49 agent-desktop cases, or the 41 HTTP method cases in `http-method-cases.tsv`). Reports only; always exits 0. |
+| `pnpm heldout` | Scores the 115 held-out commands in [`heldout/cases.tsv`](https://github.com/johndfowler/burgee/blob/main/heldout/cases.tsv) with burgee and with a naive denylist, and prints risky commands flagged, false alarms, and every miss. `pnpm heldout -- --cases desktop-cases.tsv` scores another file in `heldout/` (the 49 agent-desktop cases, or the 41 HTTP method cases in `http-method-cases.tsv`). Reports only; always exits 0. |
 | `pnpm fakes` | Runs a short agent session against fake GitHub and Stripe APIs that [emulate](https://github.com/vercel-labs/emulate) serves on this computer: each command is scored as if sent to the real API address, tier 1 steps really run with curl against the fakes, tier 2 and 3 do not, and the fakes' state is read back. Made-up keys, no model, nothing leaves the machine. Exits 1 if a tier or the fake state differs from the script. Needs `curl`. |
-| `scripts/golden.sh --check` | Runs every drill record, the held-out sets, the fakes, the ATT&CK map check, the README table, the demo and its cast, and `scripts/dump-signals.mjs` (every step's signals, answers and tier), and compares their hashes with [`test/golden/SHA256SUMS`](../test/golden/SHA256SUMS). Exits 1 if any output moved. A refactor must leave it identical. Needs core and proxy built. |
+| `scripts/golden.sh --check` | Runs every drill record, the held-out sets, the fakes, the ATT&CK map check, the README table, the demo and its cast, and `scripts/dump-signals.mjs` (every step's signals, answers and tier), and compares their hashes with [`test/golden/SHA256SUMS`](https://github.com/johndfowler/burgee/blob/main/test/golden/SHA256SUMS). Exits 1 if any output moved. A refactor must leave it identical. Needs core and proxy built. |
 | `node scripts/bench.mjs` | Times `mapToolCall` + `score` for every drill step, variant and held-out case, one asked gate step against map + score alone, and start-up (core import, `burgee --version`). Wall-clock numbers: compare medians. |
-| `node scripts/gen-deps.mjs` | Regenerates [DEPENDENCIES.md](../DEPENDENCIES.md). `--check` fails when it is stale, as continuous integration does. |
+| `node scripts/gen-deps.mjs` | Regenerates [DEPENDENCIES.md](https://github.com/johndfowler/burgee/blob/main/DEPENDENCIES.md). `--check` fails when it is stale, as continuous integration does. |
 | `pnpm vercel:plan` | Prints the Vercel project setup plan as a dry run. Even with `--apply`, the script only lists the account's project names; it creates nothing. |
 
 To run one project, filter by its package name, for example `pnpm --filter @johndfowler/burgee-core test`.
@@ -72,9 +72,9 @@ What works locally:
 - `POST /api/explain` returns the explanation written by code (response header `x-burgee-explain-mode: offline`).
 - `POST /api/sandbox/run` with `{"mode":"sandbox"}` answers 403 "Live Sandbox runs are switched off" because `BURGEE_LIVE_SANDBOX` isn't `on`.
 
-- The approval routes (`/api/approvals`, `/api/decisions`) answer 503 until `BURGEE_AGENT_TOKEN` (or the optional `BURGEE_WAG_*` settings for per-agent access tokens) and `BURGEE_REVIEWER_TOKEN` are both set (each at least 32 characters, and different). See [Ask a person from a server](../README.md#ask-a-person-from-a-server).
+- The approval routes (`/api/approvals`, `/api/decisions`) answer 503 until `BURGEE_AGENT_TOKEN` (or the optional `BURGEE_WAG_*` settings for per-agent access tokens) and `BURGEE_REVIEWER_TOKEN` are both set (each at least 32 characters, and different). See [Ask a person from a server](https://github.com/johndfowler/burgee/blob/main/README.md#ask-a-person-from-a-server).
 
-What needs a Vercel deployment: live Vercel Sandbox runs, live model explanations, Workflow approvals that survive restarts, and BotID verification. Read the spend guard in the [main README](../README.md#stack) before turning any live feature on.
+What needs a Vercel deployment: live Vercel Sandbox runs, live model explanations, Workflow approvals that survive restarts, and BotID verification. Read the spend guard in the [main README](https://github.com/johndfowler/burgee/blob/main/README.md#stack) before turning any live feature on.
 
 Use `dev`, not `next start`, on your own machine. Outside Vercel, `next start` runs the real BotID check, which has nothing to verify against, so `/api/sandbox/run` and `/api/explain` answer with an error. `dev` uses BotID's development mode.
 
@@ -90,7 +90,7 @@ This writes `packages/drop/dist/site/` (open `index.html` from a local web serve
 
 ## Examples
 
-All three are labeled `example` in [COVERAGE.md](../COVERAGE.md). Each has `build` and `test` scripts, and SvelteKit and Nitro also have `dev`. The dev servers print their own address. (0.3.0 also shipped Nuxt, TanStack Start, and xmcp examples; the cleanup after it removed them as duplicates.)
+All three are labeled `example` in [COVERAGE.md](https://github.com/johndfowler/burgee/blob/main/COVERAGE.md). Each has `build` and `test` scripts, and SvelteKit and Nitro also have `dev`. The dev servers print their own address. (0.3.0 also shipped Nuxt, TanStack Start, and xmcp examples; the cleanup after it removed them as duplicates.)
 
 ### SvelteKit, Nitro
 
@@ -134,4 +134,4 @@ On Node.js 22 or 24, `pnpm install` warns "Unsupported engine" for the five `26.
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs, on Node.js 22, 24, and 26: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, `pnpm heldout` (both case files), `pnpm fakes`, the scripted demo, and `scripts/golden.sh --check`. None of them calls a model or a real API. Node.js 24 and 26 also run the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.
+[`.github/workflows/ci.yml`](https://github.com/johndfowler/burgee/blob/main/.github/workflows/ci.yml) runs, on Node.js 22, 24, and 26: a frozen-lockfile install, the `DEPENDENCIES.md` staleness check, build, typecheck, test (including pytest on Python 3.12), `pnpm drill`, `pnpm heldout` (both case files), `pnpm fakes`, the scripted demo, and `scripts/golden.sh --check`. None of them calls a model or a real API. Node.js 24 and 26 also run the full `eve build`. Every GitHub Action is pinned to a full commit hash, and a test checks that.

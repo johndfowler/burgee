@@ -1,6 +1,6 @@
 # burgee docs
 
-Start with the [main README](../README.md): what burgee is, the proof, the limits, and how to use it with fx.
+Start with the [main README](https://github.com/johndfowler/burgee/blob/main/README.md): what burgee is, the proof, the limits, and how to use it with fx.
 
 ## Guides
 
@@ -11,12 +11,12 @@ Start with the [main README](../README.md): what burgee is, the proof, the limit
 - [Check a download](VERIFY.md): checksums and keyless build provenance for release files, and what they do and do not prove.
 - [Releasing](RELEASING.md): the install channels a version tag feeds (GitHub Release, container image on GHCR, npm, Homebrew) and the one-time setup each needs.
 - [Local development](local-development.md): build, run, and test each package and example on your own machine.
-- [COVERAGE.md](../COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
-- [DEPENDENCIES.md](../DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.
+- [COVERAGE.md](https://github.com/johndfowler/burgee/blob/main/COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
+- [DEPENDENCIES.md](https://github.com/johndfowler/burgee/blob/main/DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.
 - [ROADMAP.md](ROADMAP.md): what is built and what is planned, framed as red team, blue team, and core rules.
-- [CHANGELOG.md](../CHANGELOG.md): what changed in each release.
-- [CONTRIBUTING.md](../CONTRIBUTING.md): how to report a bug or ask for a feature, how to propose a change (pull requests, the test policy, what a change must meet), and how a release is made.
-- [SECURITY.md](../SECURITY.md): how to report a way past the gate, privately, and when to expect an answer.
+- [CHANGELOG.md](https://github.com/johndfowler/burgee/blob/main/CHANGELOG.md): what changed in each release.
+- [CONTRIBUTING.md](https://github.com/johndfowler/burgee/blob/main/CONTRIBUTING.md): how to report a bug or ask for a feature, how to propose a change (pull requests, the test policy, what a change must meet), and how a release is made.
+- [SECURITY.md](https://github.com/johndfowler/burgee/blob/main/SECURITY.md): how to report a way past the gate, privately, and when to expect an answer.
 
 ## Architecture Decision Records (ADRs)
 
@@ -41,7 +41,7 @@ Each record explains one design boundary and why it was chosen. File paths in th
 | [0015](adr/0015-declared-plan-and-drift.md) | A declared plan (just-in-time, task-scoped permission): check drift from it by set membership, never guess intent; tier 3 never moves. |
 | [0016](adr/0016-self-check-and-release-provenance.md) | A self-check that pins burgee's own files and fails closed on a change (tamper-resistant only as a separate user), and keyless release provenance with no stored secrets. |
 | [0017](adr/0017-hybrid-post-quantum-ledger-signatures.md) | Hybrid post-quantum signatures (Ed25519 and ML-DSA-65, FIPS 204) on the decision ledger; both must verify; old Ed25519-only ledgers still verify. |
-| [0019](adr/0019-agent-settings-that-run-commands.md) | AI agent settings that run a command on their own (AI Hulud) are `persistence`, other agent settings and rule writes ask (`runs_later`); the ARTEX token steps (Azure Arc identity endpoint, PrintSpoofer, GodPotato) are refused. Tighten-only. |
 | [0018](adr/0018-signed-intent-tokens-and-hand-back.md) | Signed intent tokens (draft-chen-oauth-agent-intent-token-05) verified offline, bound to the ledger key and one session, narrow only; and hand back on drift (`return_to_user`), with repeated drift stopping the session. Amended 2026-12-12: a local record of used tokens, so a token works for one run. |
+| [0019](adr/0019-agent-settings-that-run-commands.md) | AI agent settings that run a command on their own (AI Hulud) are `persistence`, other agent settings and rule writes ask (`runs_later`); the ARTEX token steps (Azure Arc identity endpoint, PrintSpoofer, GodPotato) are refused. Tighten-only. |
 
 Search these docs: [GitHub code search in docs/](https://github.com/search?q=repo%3Ajohndfowler%2Fburgee+path%3Adocs&type=code).

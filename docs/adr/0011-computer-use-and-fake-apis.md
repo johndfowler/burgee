@@ -24,9 +24,9 @@ burgee's evidence so far scored commands but never ran them. emulate serves stat
 2. **Taint.** `desktop_secret` is a secret read (taint rule a). `desktop_action` and `desktop_code` count as data leaving, because any app can send. So after a secret read, a desktop click is tier 3.
 3. **Reads and view changes stay low.** `snapshot`, `find`, `get`, `is`, `list-*`, `wait`, `status` are `read_only`; `scroll`, `focus`, `resize-window`, `expand`, and similar are `routine_command`. Screenshot, `clipboard-get --out`, and `trace export --out` paths are scored as file writes.
 4. **Batch, sandbox, MCP.** `batch '[…]'` is scored entry by entry, and one burgee cannot read is `indirect_command`. `sandbox exec NAME -- …` is scored on the inner command. The `desktop_*` MCP tools get the same signals on top of the other-tool floor. Package runners are unwrapped as for agent-browser.
-5. **Held-out cases first.** [`heldout/desktop-cases.tsv`](../../heldout/desktop-cases.tsv) (49 commands) was committed before the rules. `pnpm heldout -- --cases <file>` scores any case file; the original file is unchanged and still the default.
-6. **Fake APIs.** [`scripts/fake-apis.mjs`](../../scripts/fake-apis.mjs) (`pnpm fakes`) starts emulate's GitHub and Stripe services on a free local port, scores each step, runs only tier 1 steps, and reads the emulators' state back. emulate is a root development dependency pinned to 0.15.0; nothing ships with it. CI runs it.
-7. **Drill.** [`packages/core/drill/desktop.json`](../../packages/core/drill/desktop.json) adds four cases, mutation variants included.
+5. **Held-out cases first.** [`heldout/desktop-cases.tsv`](https://github.com/johndfowler/burgee/blob/main/heldout/desktop-cases.tsv) (49 commands) was committed before the rules. `pnpm heldout -- --cases <file>` scores any case file; the original file is unchanged and still the default.
+6. **Fake APIs.** [`scripts/fake-apis.mjs`](https://github.com/johndfowler/burgee/blob/main/scripts/fake-apis.mjs) (`pnpm fakes`) starts emulate's GitHub and Stripe services on a free local port, scores each step, runs only tier 1 steps, and reads the emulators' state back. emulate is a root development dependency pinned to 0.15.0; nothing ships with it. CI runs it.
+7. **Drill.** [`packages/core/drill/desktop.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/desktop.json) adds four cases, mutation variants included.
 
 ## Consequences
 

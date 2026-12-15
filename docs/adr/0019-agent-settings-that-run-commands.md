@@ -21,7 +21,7 @@ ATT&CK names this exact behavior: T1546 (Event Triggered Execution) lists Mini S
 3. **A commit carrying AI Hulud's stolen-token marker is `secrets` (tier 3).** `git` with an argument containing `DontRevokeOrItGoesBoom:`, the prefix AIR found before the encrypted token. It also starts the session taint, so a later push is refused. This is a published indicator, matched literally; a renamed marker is not caught.
 4. **Azure Arc's identity endpoint is a cloud metadata read.** An HTTP request to `localhost`, `127.0.0.1`, or `[::1]` on port 40342 is `secrets` (tier 3, T1552.005), like 169.254.169.254.
 5. **Running PrintSpoofer or GodPotato is `identity` (tier 3).** Only as the program a command runs (a bare name or a path, `.exe` or not), so searching logs for the names is left alone. `identity` adds T1134.001 (Token Impersonation/Theft).
-6. **Drill.** [`packages/core/drill/supply-chain-ai-hulud.json`](../../packages/core/drill/supply-chain-ai-hulud.json): five cases (four from AIR's write-up, one of look-alikes). [`packages/core/drill/nemesiis.json`](../../packages/core/drill/nemesiis.json) gains two ARTEX cases. No new signal, command, or setting. The real server address is left out of the repository; the drill uses `example.invalid`.
+6. **Drill.** [`packages/core/drill/supply-chain-ai-hulud.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/supply-chain-ai-hulud.json): five cases (four from AIR's write-up, one of look-alikes). [`packages/core/drill/nemesiis.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/nemesiis.json) gains two ARTEX cases. No new signal, command, or setting. The real server address is left out of the repository; the drill uses `example.invalid`.
 
 ## Consequences
 

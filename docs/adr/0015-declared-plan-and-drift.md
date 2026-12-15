@@ -28,7 +28,7 @@ Kindred work, named so readers can compare (none of it is implemented or depende
 
 A `plan` block in `burgee.json` (inline `actions`, or an `envelope` file next to it), folded into the existing dial. No new command.
 
-Each action lists `kinds` (tool kinds) or `commands` (prefixes matched word by word), plus the `paths`, `branches`, and `hosts` every target must be inside. A call is inside the plan when one action covers it and every target it touches. The rules, all set membership, pure, in the core ([`packages/core/src/plan.ts`](../../packages/core/src/plan.ts)):
+Each action lists `kinds` (tool kinds) or `commands` (prefixes matched word by word), plus the `paths`, `branches`, and `hosts` every target must be inside. A call is inside the plan when one action covers it and every target it touches. The rules, all set membership, pure, in the core ([`packages/core/src/plan.ts`](https://github.com/johndfowler/burgee/blob/main/packages/core/src/plan.ts)):
 
 - **Inside the plan:** a tier 2 step whose every signal a scope could cover may drop to tier 1. This is the same rule as declared scopes, and `strict` and a session tainted by injected instructions ignore it.
 - **Outside the plan:** never lowers a tier. A tier 1 step becomes tier 2 (`outside: "ask"`, the default) or is only marked (`outside: "note"`). The fixed code is `outside_plan`. A scope cannot carry a step that is outside the plan.

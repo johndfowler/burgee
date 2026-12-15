@@ -26,7 +26,7 @@ sudo chmod -R go-w /opt/burgee /etc/burgee
 /opt/burgee/node_modules/.bin/burgee --config /etc/burgee/burgee.json --ledger ~/.burgee/decisions.jsonl -- fx acp --ask
 ```
 
-What you get: the agent's user gets `EACCES` (permission denied) when it tries to write burgee's program or settings. A test does exactly this on every CI run ([`packages/proxy/test/self-check.test.ts`](../packages/proxy/test/self-check.test.ts), "separate operating-system user"): root owns a copy of the built gate and its settings, a stand-in agent tries to append to both, both writes fail with `EACCES`, and burgee keeps gating normally.
+What you get: the agent's user gets `EACCES` (permission denied) when it tries to write burgee's program or settings. A test does exactly this on every CI run ([`packages/proxy/test/self-check.test.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/test/self-check.test.ts), "separate operating-system user"): root owns a copy of the built gate and its settings, a stand-in agent tries to append to both, both writes fail with `EACCES`, and burgee keeps gating normally.
 
 What you do not get: burgee still runs as you, so the agent's user can still send it signals (stop it), and it can read the decision ledger's private key, which sits in your home folder. Stopping burgee ends the agent's connection, so that fails closed, but a key the agent can read means the ledger can be rewritten (it stays tamper-evident only against a head hash kept elsewhere). Setup 2 closes both.
 
