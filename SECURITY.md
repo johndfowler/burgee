@@ -68,4 +68,9 @@ gh attestation verify FILE --repo johndfowler/burgee \
 
 ## Supported versions
 
-Only the latest commit on `main` gets fixes. burgee is not published to npm yet.
+| Version | Gets fixes |
+| --- | --- |
+| 1.1.x | Yes. Fixes land on `main` and ship in the next release. |
+| 1.0.x and older | No. Upgrade to 1.1: 1.x keeps settings schema version 1 and the public API ([docs/UPGRADING.md](docs/UPGRADING.md), [docs/API.md](docs/API.md)). |
+
+The latest minor release gets fixes; there are no backport branches. burgee is not published to npm yet.
