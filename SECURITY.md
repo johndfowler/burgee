@@ -50,7 +50,7 @@ If you think one of these limits is drawn in the wrong place, that is worth a pu
 - The only code is [github.com/johndfowler/burgee](https://github.com/johndfowler/burgee). Release files come only from its Releases page, with attestations.
 - burgee is not on npm yet. When it is, the packages will be `@johndfowler/burgee` and `@johndfowler/burgee-core`. **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command.
 - The container image is `ghcr.io/johndfowler/burgee` only, published from 0.5.0 on. Homebrew is the tap `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only, published from 1.0.0 on.
-- The docs site is [johndfowler.github.io/burgee](https://johndfowler.github.io/burgee/) only, published by GitHub Pages from `docs/` on `main` of this repository. The project's home page is [burgee.dev](https://burgee.dev/); it hosts no downloads.
+- The docs site is [docs.burgee.dev](https://docs.burgee.dev/) only, published by GitHub Pages from `docs/` on `main` of this repository. The earlier address, [johndfowler.github.io/burgee](https://johndfowler.github.io/burgee/), redirects there. The project's home page is [burgee.dev](https://burgee.dev/); it hosts no downloads.
 - There is no Discord, app download, or binary anywhere else.
 - I never ask you to authorize an app, install a browser extension, or follow a link outside github.com, the docs site, and burgee.dev, in an issue, a comment, or an email. A "security alert" that does is not from this project; please report it here privately.
 
