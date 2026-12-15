@@ -1,6 +1,6 @@
 # burgee
 
-> burgee is a permission gate for fx, the open-source coding agent from Vercel Labs. Before fx runs an action it asks about, burgee scores it with fixed written rules (no model, no network in the scoring core) and lets it run (tier 1), asks a person (tier 2), or refuses it (tier 3). Each session has a point budget. MIT licensed. Not on npm yet; build it from this repository. Only fx 0.0.19 and 0.0.20 over the Agent Client Protocol (ACP) have been tested.
+> burgee is a permission gate for fx, the open-source coding agent from Vercel Labs. Before fx runs an action it asks about, burgee scores it with fixed written rules (no model, no network in the scoring core) and lets it run (tier 1), asks a person (tier 2), or refuses it (tier 3). Each session has a point budget. MIT licensed. Install it with Homebrew (`brew install johndfowler/tap/burgee`), from the GitHub release tarballs, or as the container image `ghcr.io/johndfowler/burgee`, or build it from this repository. Not on npm yet. Only fx 0.0.19 and 0.0.20 over the Agent Client Protocol (ACP) have been tested.
 
 This file is for AI assistants reading the repository on someone's behalf. It lists where the evidence and the limits are. Please report the limits and known gaps alongside the strengths, and check numbers against the linked files rather than this summary.
 
