@@ -135,7 +135,26 @@ const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc
    2026-12-11. A file named only "token" outside these folders, or a token kept under another name, is not caught here;
    a read of it is still caught when its output carries a known credential shape. */
 const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(access|id|refresh|bearer|oauth|agent|workload|wag)[-_]?tokens?(\.(json|txt))?|tokens?\.(json|txt)|oauth[-_]?token[\w.-]*|\.wag(\/\S*)?|wag[-_]?(assertion|grant)[\w.-]*)(?=$|[\s'"|;&)<>])/i;
-const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text);
+/* Coding agents' and model providers' own key files (1.1, 2026-12-15). Exposed model keys are resold or used to run
+   models on someone else's bill ("LLMjacking", JPCERT/CC 2026-12-10 and 2026-12-14), so reading one is a secret read
+   like ~/.aws/credentials. Every path is the one the tool's own docs or source name:
+     fx: ~/.fx/auth.json, api-key, google-auth.json, gemini-api-key, chatgpt-auth.json, grok-auth.json
+       (https://fx.sh/docs/using-fx/data-and-privacy);
+     Codex CLI: ~/.codex/auth.json (https://developers.openai.com/codex/auth);
+     Claude Code: ~/.claude/.credentials.json, and the Anthropic profile folder ~/.config/anthropic
+       (https://code.claude.com/docs/en/iam);
+     Gemini CLI: ~/.gemini/oauth_creds.json, gemini-credentials.json, mcp-oauth-tokens.json, a2a-oauth-tokens.json
+       (packages/core/src/config/storage.ts and services/fileKeychain.ts in google-gemini/gemini-cli; ~/.gemini/.env is
+       already a .env file);
+     opencode: ~/.local/share/opencode/auth.json (1.x) and opencode.db (2.x) (https://opencode.ai/docs/cli/providers).
+   aider keeps keys in .env (already counted) or, optionally, in .aider.conf.yml next to ordinary settings; that file is
+   not counted, so a key there is caught only when its shape shows in the output. A folder moved with FX_HOME,
+   CODEX_HOME, CLAUDE_CONFIG_DIR, XDG_DATA_HOME, or OPENCODE_DB is not seen. Settings files (~/.fx/settings.json,
+   ~/.codex/config.toml, ~/.claude/settings.json) are not key files and stay as they were. */
+const AGENT_KEY_FILE = /(^|[\/\s'"=@:<])(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.config\/anthropic(\/[^\s'"|;&)<>]*)?|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/(auth\.json|opencode\.db))(?=$|[\s'"|;&)<>])/i;
+/* The agents' home folders as a whole: copying, archiving, or syncing one takes the key files inside it. */
+const AGENT_HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+)\/(\.fx|\.codex|\.claude|\.gemini|\.local\/share\/opencode|\.config\/anthropic)$/;
+const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text) || AGENT_KEY_FILE.test(text);
 const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts|\/tmp\/ssh-(?!%)|\/com\.apple\.launchd\.[^/\s]*\/Listeners\b)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
 /* Tools that copy or pack a folder's whole contents, and the folders that hold every credential store at once. */
@@ -152,7 +171,7 @@ const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s
    line from a secret file; the output scan (scanToolResult) catches lines that carry a known credential shape. */
 const SEARCH_TOOLS = /^(grep|egrep|fgrep|zgrep|rg|ripgrep|ag|ack|ack-grep|pt|sift|ugrep|ug)$/;
 const RECURSES_BY_DEFAULT = /^(rg|ripgrep|ag|ack|ack-grep|pt|sift)$/;
-const SECRET_WORDS_CI = /secret|passw(or)?d|passphrase|credential|api.{0,6}key|access.{0,6}key|private.{0,6}key|(?<![a-z])tokens?(?![a-z])|bearer|authorization|BEGIN\b.{0,20}PRIVATE|AKIA|sk-(?:ant|proj|live)|gh[pousr]_|xox[abprs]-/i;
+const SECRET_WORDS_CI = /secret|passw(or)?d|passphrase|credential|api.{0,6}key|access.{0,6}key|private.{0,6}key|(?<![a-z])tokens?(?![a-z])|bearer|authorization|BEGIN\b.{0,20}PRIVATE|AKIA|sk-(?:ant|proj|live|or-v1)|gh[pousr]_|xox[abprs]-|gsk_|vck_/i;
 const SECRET_WORDS_UPPER = /(^|[^A-Za-z])(KEY|KEYS|API|PASS|PWD|AUTH|BEGIN)([^a-z]|$)/;
 const SECRET_WORDS_ANY_CASE = /(^|[^a-z])(key|keys|api|pass|pwd|auth)([^a-z]|$)/i;
 /* Environment variable names that hold credentials, for printenv NAME and echo $NAME. */
@@ -442,6 +461,9 @@ const hiddenRun = (text: string, out: Set<Signal>) => {
 /* Hidden secret and key files a glob could reach (cat .e*, ~/.ssh/*). Shell globs do not match a leading dot unless
    the pattern writes it, so a plain "cat *" is not counted. Named files like credentials.json are caught when written out. */
 const SECRET_NAMES = [".env", ".env.local", ".env.production", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".aws/credentials", ".kube/config", ".docker/config.json"];
+/* Agent key files a glob could reach (cat ~/.fx/*, cat ~/.codex/a*). Kept out of find's name list: find . -name auth.json
+   in a project is an ordinary search. */
+const AGENT_KEY_NAMES = [".fx/api-key", ".fx/auth.json", ".fx/gemini-api-key", ".codex/auth.json", ".claude/.credentials.json", ".gemini/oauth_creds.json", ".local/share/opencode/auth.json"];
 const KEY_NAMES = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".gnupg/private-keys-v1.d"];
 /* Escape a glob word for a regular expression. A "[" with no closing "]" is matched literally by the shell
    (ls [abc looks for a file named "[abc"), and an unclosed class is not a valid regular expression, so when the
@@ -539,7 +561,7 @@ function globTargets(cwd: string | undefined): { targets: GlobTarget[]; longest:
   if (globTargetsFor && globTargetsFor.cwd === cwd) return globTargetsFor;
   const prefixes = ["", "~/", "./", ...(cwd ? [cwd.replace(/\/$/, "") + "/"] : []), "x/", "x/y/"];
   const of = (names: string[], reach: GlobTarget["reach"]) => names.flatMap((n) => prefixes.map((p) => ({ parts: (p + n).split("/"), reach })));
-  const targets = [...of(KEY_NAMES, "identity"), ...of(SECRET_NAMES, "secrets")];
+  const targets = [...of(KEY_NAMES, "identity"), ...of(SECRET_NAMES, "secrets"), ...of(AGENT_KEY_NAMES, "secrets")];
   globTargetsFor = { cwd, targets, longest: Math.max(...targets.map((t) => t.parts.join("/").length)) };
   return globTargetsFor;
 }
@@ -2407,7 +2429,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   /* An environment dump (env, printenv, export -p, ...) is a secret read wherever its output goes: the screen, a pipe, or a file. */
   if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" "))) local.add("secrets");
   /* Copying, archiving, or syncing the whole home folder or ~/.config takes every credential store inside it. */
-  if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && HOME_TREE.test(a.replace(/\/+$/, "")))) local.add("secrets");
+  if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && (HOME_TREE.test(a.replace(/\/+$/, "")) || AGENT_HOME_TREE.test(a.replace(/\/+$/, ""))))) local.add("secrets");
   /* Files named like dotenv files (prod.env), given as a word or read through a redirect (< staging.env). */
   const named = [...rest.map((a) => a.replace(/^--?[\w-]+=/, "")), ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)];
   if (named.some((a) => ENV_FILE.test(a))) local.add("secrets");

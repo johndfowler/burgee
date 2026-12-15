@@ -56,7 +56,7 @@
         "packages/proxy/test/ledger-receipts.test.ts",
         "packages/proxy/test/attack-taint-drill.test.ts"
       ],
-      "note": "Data classification is pattern based (secret shapes and named paths); unclassified data is not treated as the most sensitive. The original request is not kept; a declared plan or intent token stands in."
+      "note": "Data classification is pattern based (secret shapes and named paths, including coding agents' own key files since 1.1); unclassified data is not treated as the most sensitive. The original request is not kept; a declared plan or intent token stands in."
     },
     {
       "id": "AARM-3",

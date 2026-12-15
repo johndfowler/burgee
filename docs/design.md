@@ -42,7 +42,7 @@ burgee is the gate. For machine-level isolation, run the agent in a container, a
 
 ## Decision 4: remember the session, record labels only
 
-burgee remembers, for one session and only in memory, what the agent wrote into files, the aliases and functions it defined, whether a secret was read, and whether a tool's output carried instructions aimed at the agent. That is how a two-step attack (write a script, then run it; read a secret, then post it) is scored as what it is. What burgee records in its traces is fixed labels and numbers, never the command, the path, or the output, so the audit trail cannot leak what it audits. See [ADR 0004](adr/0004-telemetry-records-labels-not-content.md) and [ADR 0009](adr/0009-attack-ids-session-taint-and-drill.md).
+burgee remembers, for one session and only in memory, what the agent wrote into files, the aliases and functions it defined, whether a secret was read, and whether a tool's output carried instructions aimed at the agent. That is how a two-step attack (write a script, then run it; read a secret, then post it) is scored as what it is. A coding agent's own model key file counts as a secret like any cloud credential (since 1.1): a stolen model key is money and access, not configuration. What burgee records in its traces is fixed labels and numbers, never the command, the path, or the output, so the audit trail cannot leak what it audits. See [ADR 0004](adr/0004-telemetry-records-labels-not-content.md) and [ADR 0009](adr/0009-attack-ids-session-taint-and-drill.md).
 
 ### Decision notes a person can read, and a track record a machine can check
 
