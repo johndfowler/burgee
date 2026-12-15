@@ -100,7 +100,8 @@ export function recordNotice(n: GateNotice): void {
     if (n.spent !== undefined) span.setAttribute("burgee.budget.spent", n.spent);
     if (n.cap !== undefined) span.setAttribute("burgee.budget.cap", n.cap);
   }
-  if (n.code !== "unasked_action" && n.code !== "cost_pressure" || n.action === "halt" || (n.tier ?? 0) >= 3) {
+  if (n.credential) span.setAttribute("burgee.credential", n.credential);
+  if (n.code !== "unasked_action" && n.code !== "cost_pressure" && n.code !== "credential_exposed" || n.action === "halt" || (n.tier ?? 0) >= 3) {
     span.setAttribute("error.type", n.code);
     span.setStatus({ code: SpanStatusCode.ERROR });
   }

@@ -12,6 +12,8 @@ Still settings schema version 1; every new key is optional. These rules tighten 
 - **Changing where packages come from asks.** `pip install --index-url https://other.example/simple x`, `npm install --registry https://other.example/ x`, `npm config set registry …`, a git `url.….insteadOf` setting, and the other forms of `update_source` ask a person even when `pip install` or `npm install` is in `routineCommands`. If your team uses a private registry, add its host to `scopes.hosts` (standard or relaxed preset) and those steps run at tier 1 again.
 - **Windows credential-discovery commands are refused.** `cmdkey /list`, `vaultcmd /list…`, reading a browser's `Login Data` / `Web Data` / `Local State` / `Cookies`, and `reg query` of PuTTY or WinSCP sessions asked a person in 1.0.0 (or ran, with a `routineCommands` entry for `reg query` or `findstr`); now they are `secrets`, tier 3.
 
+New records, nothing tighter: the rotate list adds a ledger `context` record with `change: "credential_exposed"` and a `credential` field, and an event-sink notice with `code: "credential_exposed"` and `credential`. A ledger or event reader that rejects unknown codes or fields needs to accept these. `"exposure": {"report": false}` hides the printed list.
+
 ## From 0.10.0
 
 ### Behavior you will see

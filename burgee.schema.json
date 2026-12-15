@@ -402,6 +402,19 @@
       },
       "additionalProperties": false
     },
+    "exposure": {
+      "default": {
+        "report": true
+      },
+      "type": "object",
+      "properties": {
+        "report": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "scoring": {
       "default": {
         "mode": "local",

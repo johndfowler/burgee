@@ -2,7 +2,7 @@
    Pure and deterministic: no clocks, no timers, no spinners. Same inputs, same bytes.
    stdout carries the Agent Client Protocol (ACP) messages, so nothing here ever writes to it. */
 import { isAbsolute, resolve as resolvePath } from "node:path";
-import { ATTACK, clipLabel, FACTS, REASON_TEXT, tierOf, type PlanCode, type Reason, type Signal } from "./core/index.js";
+import { ATTACK, clipLabel, CREDENTIAL_TEXT, FACTS, REASON_TEXT, tierOf, type CredentialClass, type PlanCode, type Reason, type Signal } from "./core/index.js";
 import type { Preset } from "./scopes.js";
 
 export const FLAG = "🚩";
@@ -352,3 +352,23 @@ export function formatDecision(e: DecisionNoteInput, color = false, opts: { them
   }
   return lines.join("\n");
 }
+
+/* The rotate list (1.1): which kinds of credential a session's steps read or printed, as fixed classes and counts.
+   Never a path, a value, or a file name. Says plainly what burgee did not do: it revokes nothing, and a revoked or
+   rotated token can keep working for a while. The 60-minute figure is Microsoft DART's for an Entra service-principal
+   token (Containment and Recovery Operation Guidance in the Fight Against Agentic Intrusions, 2026-12-14). */
+export const ROTATE_LIST_LIMITS = [
+  "burgee revokes nothing. Rotate or revoke these yourself, from a clean device.",
+  "A token already issued can keep working after you revoke or rotate it: Microsoft's incident response team (DART) notes that an Entra service-principal token stays valid for 60 minutes after it is issued (the default lifetime), even if the app is disabled or its secret rotated.",
+  "This lists what the agent's steps read or printed, not what left the machine.",
+] as const;
+export function formatRotateList(r: { credentials: ReadonlyArray<{ credential: CredentialClass; count: number }>; halted?: boolean }): string[] {
+  const steps = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
+  return [
+    `burgee: rotate list${r.halted ? " (session stopped)" : ""}: this session saw ${r.credentials.length === 1 ? "one kind" : `${r.credentials.length} kinds`} of credential`,
+    ...r.credentials.map((c) => `  - ${CREDENTIAL_TEXT[c.credential]} (${c.credential}): ${steps(c.count)}`),
+    ...ROTATE_LIST_LIMITS.map((l) => `  ${l}`),
+  ];
+}
+/* The status-line note for a credential class the session saw for the first time. */
+export const formatExposedNote = (c: CredentialClass): string => `burgee: the session saw ${CREDENTIAL_TEXT[c]} (${c}); it is on the rotate list`;

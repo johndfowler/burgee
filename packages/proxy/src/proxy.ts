@@ -28,7 +28,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -79,7 +79,7 @@ export type GateEvent = {
 /* Something the gate noticed outside a permission request. Fixed codes only. */
 export type GateNotice = {
   sessionId: string;
-  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure";
+  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed";
   tool?: string;
   kind?: string;
   tier?: 1 | 2 | 3;
@@ -90,7 +90,13 @@ export type GateNotice = {
   pressure?: CostPressure;
   spent?: number;
   cap?: number;
+  /* For credential_exposed (1.1, the rotate list): the kind of credential the session saw for the first time. */
+  credential?: CredentialClass;
 };
+
+/* The rotate list for one session (1.1): which kinds of credential its steps read or printed, and how many steps each.
+   Fixed classes and counts only. burgee revokes nothing. */
+export type ExposureReport = { sessionId: string; credentials: Array<{ credential: CredentialClass; count: number }>; halted: boolean };
 
 /* Where an internal error was caught. Fixed codes only. */
 export type InternalErrorSite = "permission" | "tool_call_update" | "fs_read" | "fs_write" | "read_result";
@@ -152,6 +158,9 @@ export type GateOptions = {
   now?: () => number;
   /* Called once per session that had a declared plan, when the gate closes: planned versus actual, counts only. */
   onDrift?: (d: DriftSummary & { sessionId: string }) => void;
+  /* Called with a session's rotate list when the session is stopped and when the gate closes (once per change), for
+     each session that saw a secret. Fixed classes and counts only. */
+  onExposure?: (r: ExposureReport) => void;
   /* A signed intent token, already verified (intent-token.ts, verifyIntentToken). A verified one narrows the plan of the
      first session only (bound to it); a rejected one is ignored and its reason recorded (fail closed to burgee.json). */
   intent?: IntentResult;
@@ -200,6 +209,9 @@ type SessionState = {
      session knew at the last context record (taint, secret, injection, drift count). */
   decidedSeq: Map<string, number>;
   ctx: { tainted: boolean; secret: boolean; injected: boolean; drift: number };
+  /* 1.1 rotate list: the credential classes already recorded (ledger, notice, event sink), and the list last reported. */
+  exposedNoted: Set<CredentialClass>;
+  exposureReported?: string;
 };
 const MAX_SEEN = 2000;
 
@@ -294,7 +306,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
     if (!s) {
-      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, ...(localPlan ? { plan: localPlan } : {}) };
+      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), ...(localPlan ? { plan: localPlan } : {}) };
       sessions.set(id, s);
       bindIntent(id, s);
     }
@@ -348,7 +360,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   let ledger = opts.ledger;
   /* 1.0 item 10: a signed context record for each change in what the session knows since the last one (AARM R2). */
   const noteContext = (sessionId: string) => {
-    if (!ledger?.event || !sessions.has(sessionId)) return;
+    if (!sessions.has(sessionId)) return;
+    noteContextRecords(sessionId);
+    noteExposed(sessionId);
+  };
+  const noteContextRecords = (sessionId: string) => {
+    if (!ledger?.event) return;
     const st = sessionOf(sessionId);
     const now = { tainted: isTainted(st.memory), secret: st.memory.secretSeen === true, injected: st.memory.injected !== undefined, drift: driftCount(st.drift) };
     const changes: Array<"taint_on" | "secret_seen" | "injection_seen" | "plan_drift"> = [];
@@ -361,6 +378,32 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       try { ledger.event({ type: "context", session: sanitizeSessionId(sessionId), change }); }
       catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); return; }
     }
+  };
+  /* 1.1 rotate list: a signed context record, a notice, and an event for each credential class the session sees for the
+     first time. Classes only, never what was read. */
+  const noteExposed = (sessionId: string) => {
+    const st = sessionOf(sessionId);
+    for (const { credential } of exposureList(st.memory.exposure)) {
+      if (st.exposedNoted.has(credential)) continue;
+      st.exposedNoted.add(credential);
+      if (ledger?.event) {
+        try { ledger.event({ type: "context", session: sanitizeSessionId(sessionId), change: "credential_exposed", credential }); }
+        catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+      }
+      notice({ sessionId, code: "credential_exposed", credential });
+    }
+  };
+  /* 1.1 rotate list: hand the session's list to the caller (the CLI prints it), once per change. */
+  const reportExposure = (sessionId: string) => {
+    const st = sessions.get(sessionId);
+    if (!st) return;
+    noteContext(sessionId);
+    const credentials = exposureList(st.memory.exposure);
+    if (!credentials.length) return;
+    const key = JSON.stringify(credentials);
+    if (st.exposureReported === key) return;
+    st.exposureReported = key;
+    try { opts.onExposure?.({ sessionId, credentials, halted: st.halted !== undefined }); } catch { /* a reporter error changes nothing */ }
   };
   const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", approver?: "person" | "reviewer") => {
     const cls = classOf(meta);
@@ -436,6 +479,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(n.signals ? { signals: [...n.signals] } : {}),
       ...(n.action ? { action: n.action } : {}),
       ...(n.pressure ? { pressure: n.pressure, spent: n.spent, cap: n.cap } : {}),
+      ...(n.credential ? { credential: n.credential } : {}),
       timestamp: new Date().toISOString(),
     });
     opts.onNotice?.(n);
@@ -454,6 +498,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     st.halted = reason;
     await toAgent.write({ jsonrpc: "2.0", method: AGENT_METHODS.session_cancel, params: { sessionId } } as AnyMessage);
     notice({ sessionId, code: "session_halted" });
+    reportExposure(sessionId);
   }
 
   /* Mode ids, names, and fx metadata that mean "no permission questions". */
@@ -503,8 +548,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       /* Learn when the call's input arrives, or when it carries a file diff (not on every chunk of command output). */
       if (u.rawInput !== undefined || (Array.isArray(u.content) && u.content.some((c) => (c as { type?: unknown })?.type === "diff"))) st.memory = learnToolCall(st.memory, facts, { cwd });
       /* Taint: a step that ran and read a secret (rule a), and what its output says (rules a and b). */
-      if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd });
-      for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text);
+      if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd, call: id });
+      for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text, id);
       if (auditNow) {
         const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
         const { planned } = gateStep(score(mapped.answers).tier, facts, mapped.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath, plan: st.plan, now: now(), tainted: isTainted(st.memory), scopesWhileTainted: true });
@@ -893,6 +938,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     p.span.end();
     emitDecision(p.meta, spent, "cancelled");
   }
+  /* The rotate list, once per session that saw a secret (1.1). Classes and counts only. */
+  for (const sessionId of sessions.keys()) reportExposure(sessionId);
   /* Planned versus actual, once per session that had a plan. Counts and fixed codes only. */
   for (const [sessionId, st] of sessions) {
     if (!st.plan) continue;

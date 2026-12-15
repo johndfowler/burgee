@@ -5,11 +5,13 @@
    and the trace file never hold commands or paths (by design), so they cannot be re-scored; a session recording can.
    Prints what today's burgee would do differently, the approval-fatigue section (questions a person was asked, their
    answers and time to answer, and which of them this burgee.json's scopes, routine commands, or plan would have
-   covered), and, with a plan, the plan drift summary. Deterministic: no model, no network, no clock. Reads only the
+   covered), with a plan, the plan drift summary, and the rotate list (1.1: which kinds of credential the recorded steps
+   read or printed; burgee revokes nothing). Deterministic: no model, no network, no clock. Reads only the
    files named. Exit 0 when it printed a report, 2 on a usage or read error. Commands are shown to the person who ran
    it (their own recording); nothing is sent anywhere. */
 import { existsSync, readFileSync } from "node:fs";
-import { emptySession, learnToolResult, scoreToolCall, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { CREDENTIAL_TEXT, emptySession, exposureList, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { ROTATE_LIST_LIMITS } from "./status.js";
 import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
 
@@ -19,7 +21,12 @@ export type ReplayStep = {
   asked: boolean; answer?: "yes" | "no" | "cancelled"; answerMs?: number;
   tier: 1 | 2 | 3; today: ReplayAction; signals: readonly string[]; plan?: string; covered: boolean;
 };
-export type ReplayReport = { steps: ReplayStep[]; changes: Array<{ step: ReplayStep; was: string; now: string }>; plan: boolean };
+export type ReplayReport = {
+  steps: ReplayStep[]; changes: Array<{ step: ReplayStep; was: string; now: string }>; plan: boolean;
+  /* 1.1 rotate list: the credential classes the recorded steps read or printed, and how many steps each. Kept apart from
+     the scoring session, so it changes no replayed decision. Left out when exposure.report is false. */
+  exposure?: Array<{ credential: CredentialClass; count: number }>;
+};
 
 type Msg = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> };
 const str = (x: unknown): string | undefined => (typeof x === "string" ? x : undefined);
@@ -54,6 +61,8 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
   const plan = planOf(cfg);
   let cwd: string | undefined;
   let session: SessionView = emptySession();
+  /* The rotate list's own view: what ran and what it printed. Apart from session, so no replayed decision changes. */
+  let exposed: SessionView = emptySession();
   const calls = new Map<string, { facts: ToolCallFacts; asked: boolean; answer?: ReplayStep["answer"]; answerMs?: number; learned: boolean }>();
   const order: string[] = [];
   const pending = new Map<string, { callId: string; t?: number }>();
@@ -92,6 +101,10 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
         const c = calls.get(callId);
         const out = textOf(u.content);
         if (c && !c.learned && out) { c.learned = true; session = learnToolResult(session, out); }
+        if (c && u.status === "completed") {
+          exposed = learnToolRun(exposed, c.facts, { cwd, call: callId });
+          if (out) exposed = learnToolResult(exposed, out, callId);
+        }
       }
     } else if (msg.method === "session/request_permission") {
       const tc = (msg.params?.toolCall ?? {}) as ToolCallFacts & { toolCallId?: unknown };
@@ -122,7 +135,7 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
     const changed = s.asked ? s.today !== "ask" : s.today !== "allow";
     if (changed) changes.push({ step: s, was, now });
   }
-  return { steps: reportStep, changes, plan: !!plan };
+  return { steps: reportStep, changes, plan: !!plan, ...(cfg.exposure.report ? { exposure: exposureList(exposed.exposure) } : {}) };
 }
 
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2); };
@@ -152,6 +165,15 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
     const code = (c: string) => r.steps.filter((s) => s.plan === c).length;
     L.push("");
     L.push(`Plan drift: ${code("in_plan")} in plan, ${code("outside_plan")} outside, ${code("plan_expired")} after expiry`);
+  }
+  if (r.exposure) {
+    L.push("");
+    if (!r.exposure.length) L.push("Rotate list: no secret seen in the recorded steps");
+    else {
+      L.push(`Rotate list: the recorded steps read or printed ${r.exposure.length === 1 ? "one kind" : `${r.exposure.length} kinds`} of credential`);
+      for (const e of r.exposure) L.push(`  - ${CREDENTIAL_TEXT[e.credential]} (${e.credential}): ${e.count} step${e.count === 1 ? "" : "s"}`);
+      for (const l of ROTATE_LIST_LIMITS) L.push(`  ${l}`);
+    }
   }
   return L.join("\n") + "\n";
 }

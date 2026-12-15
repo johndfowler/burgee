@@ -2,7 +2,7 @@
    Strict zero-content guarantee: validates an explicit closed set of fields (fixed codes and numbers only)
    so commands, titles, file paths, and agent outputs can never leave the machine through the sink. */
 import { z } from "zod";
-import type { Signal } from "./core/index.js";
+import { CREDENTIAL_CLASSES, type CredentialClass, type Signal } from "./core/index.js";
 import { toOcsf } from "./ocsf.js";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
@@ -34,7 +34,7 @@ export const ExportedDecisionSchema = z.strictObject({
 export const ExportedNoticeSchema = z.strictObject({
   type: z.literal("notice"),
   sessionId: SafeLabel,
-  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure"]),
+  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed"]),
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
@@ -44,6 +44,8 @@ export const ExportedNoticeSchema = z.strictObject({
   pressure: z.enum(["cap_80", "cost_jump"]).optional(),
   spent: z.number().int().min(0).optional(),
   cap: z.number().int().min(0).optional(),
+  /* 1.1: with code credential_exposed, the kind of credential (the rotate list's fixed classes). */
+  credential: z.enum(CREDENTIAL_CLASSES as unknown as [CredentialClass, ...CredentialClass[]]).optional(),
   timestamp: z.string().datetime(),
 });
 

@@ -6,7 +6,8 @@
    (npm run table prints it). */
 import type { Answers } from "./scorer.js";
 import { parse, expandVars, decodeAnsiC, decodeBase64, type Segment, type Redirect } from "./shell.js";
-import { emptySession, isTainted, looksLikeSecret, noteAlias, noteBrowser, noteFile, noteSecret, resolvePath, type FileNote, type SessionView } from "./session.js";
+import { emptySession, isTainted, looksLikeSecret, noteAlias, noteBrowser, noteExposure, noteFile, resolvePath, type FileNote, type SessionView } from "./session.js";
+import { classifyStepText } from "./exposure.js";
 import { POPULAR_NPM, POPULAR_PYPI } from "./popular-packages.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
@@ -3189,11 +3190,31 @@ export function attackOf(signals: readonly Signal[]): string[] {
 }
 
 /* Updates the session after a tool call actually ran (the agent reported it in progress or done, asked or not).
-   Taint rule (a): a step that read a secret or a private key marks the session. A refused step never ran, so it does not. */
-export function learnToolRun(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> = {}): SessionView {
-  if (view.secretSeen) return view;
+   Taint rule (a): a step that read a secret or a private key marks the session. A refused step never ran, so it does not.
+   The rotate list (1.1): the step's command, path, and URL text name which kinds of credential it read (exposure.ts);
+   with a call id, each class counts once per tool call however many updates the agent sends. */
+export function learnToolRun(view: SessionView, facts: ToolCallFacts, opts: Pick<MapOptions, "cwd"> & { call?: string } = {}): SessionView {
   const m = mapToolCall(facts, { cwd: opts.cwd, session: view });
-  return m.signals.some((x) => SECRET_READ.has(x)) ? noteSecret(view) : view;
+  if (!m.signals.some((x) => SECRET_READ.has(x))) return view;
+  const found = classifyStepText(stepTextOf(facts));
+  if (m.signals.includes("browser_secret") && !found.includes("browser_store")) found.push("browser_store");
+  return noteExposure(view, found, opts.call);
+}
+
+/* The command, path, URL, and title text of a tool call, for the rotate list only (never stored). Bounded. */
+function stepTextOf(facts: ToolCallFacts): string {
+  const out: string[] = [];
+  const add = (x: unknown) => { if (typeof x === "string" && x.length <= 65536) out.push(x); };
+  const raw = facts.rawInput;
+  if (typeof raw === "string") add(raw);
+  else if (raw && typeof raw === "object") {
+    for (const v of Object.values(raw as Record<string, unknown>).slice(0, 64)) {
+      if (Array.isArray(v)) v.slice(0, 64).forEach(add); else add(v);
+    }
+  }
+  for (const l of facts.locations ?? []) add(l?.path);
+  add(facts.title);
+  return out.join("\n");
 }
 
 /* Updates what burgee remembers about a session from one tool call it saw (asked about or not):

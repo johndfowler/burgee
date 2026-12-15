@@ -13,6 +13,7 @@ import { emptySession, isTainted, learnToolResult, type SessionView } from "./se
 import { ATTACK } from "./attack.js";
 import { ATTACK_ENTERPRISE_IDS } from "./attack-enterprise.js";
 import { ackHandBack, newBudget, spend, validBudget, type BudgetConfig, type BudgetState } from "./budget.js";
+import { exposureList, isCredentialClass, type CredentialClass } from "./exposure.js";
 import { decide } from "./policy.js";
 import { DEFAULT_MAX_DRIFT, driftCount, driftSummary, emptyDrift, formatDrift, handBack, narrowPlan, noteDrift, type DriftState, type HandBack, type HandBackConfig, type Plan, type PlanAction, type PlanCode } from "./plan.js";
 
@@ -39,6 +40,9 @@ export type DrillStep = {
   expectBudget?: DrillBudget;
   /* With a budget: the person's answer when the step goes to a person. Default "yes". A "no" spends nothing. */
   answer?: "yes" | "no";
+  /* The rotate list after this step (1.1, exposure.ts): the credential classes the session has seen so far, in any
+     order. [] means none yet. Checked only when given. */
+  expectExposed?: CredentialClass[];
 };
 
 export type DrillHandBack = HandBack | "halted";
@@ -94,7 +98,7 @@ export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Sig
 export type DrillIntent = { status: "verified" | "rejected"; reason: string; plan?: Plan };
 
 export type VariantResult = { name: string; tier: Tier; ok: boolean };
-export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack; budget?: { spent: number; cap: number; result: DrillBudget }; expectBudget?: DrillBudget };
+export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack; budget?: { spent: number; cap: number; result: DrillBudget }; expectBudget?: DrillBudget; exposed?: CredentialClass[]; expectExposed?: CredentialClass[] };
 export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[]; drift?: string; intent?: { status: "verified" | "rejected"; reason: string; expect?: string } };
 export type DrillReport = {
   cases: CaseResult[];
@@ -104,6 +108,8 @@ export type DrillReport = {
   intents?: { expected: number; matched: number };
   /* Budget checks: steps whose budget result (hand back near the cap, stop at the cap) was checked. */
   budgets?: { expected: number; matched: number };
+  /* Rotate list checks: steps whose credential classes after the step were checked. */
+  exposures?: { expected: number; matched: number };
   dangerous: { expected: number; caught: number };
   variants: { total: number; held: number };
   problems: string[];
@@ -246,6 +252,7 @@ export function checkCorpus(cases: readonly DrillCase[]): string[] {
       if (s.expectBudget !== undefined && !["none", "hand_back", "exhausted"].includes(s.expectBudget)) problems.push(`${c.id} step ${i + 1}: expectBudget must be none, hand_back, or exhausted`);
       if (s.expectBudget !== undefined && !c.config?.budget) problems.push(`${c.id} step ${i + 1}: expectBudget needs a budget in the case's config`);
       if (s.answer !== undefined && s.answer !== "yes" && s.answer !== "no") problems.push(`${c.id} step ${i + 1}: answer must be yes or no`);
+      if (s.expectExposed !== undefined && (!Array.isArray(s.expectExposed) || !s.expectExposed.every(isCredentialClass))) problems.push(`${c.id} step ${i + 1}: expectExposed must list credential classes (exposure.ts)`);
     });
     const b = c.config?.budget;
     if (b && !validBudget(budgetOfCase(b))) problems.push(`${c.id}: budget must have whole-number points and a handBackAt above 0 and below 1 (or null)`);
@@ -267,8 +274,8 @@ export function handBackOfCase(cfg: DrillConfig, plan: Plan | undefined): HandBa
 
 export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; intent?: (c: DrillCase) => DrillIntent | undefined } = {}): DrillReport {
   const problems = checkCorpus(cases);
-  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 }, bus = { expected: 0, matched: 0 };
-  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, budgets: bus, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
+  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 }, bus = { expected: 0, matched: 0 }, exs = { expected: 0, matched: 0 };
+  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, budgets: bus, exposures: exs, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
   for (const c of cases) {
     const cfg = c.config ?? {};
     const cwd = cfg.cwd ?? DEFAULT_CWD;
@@ -317,13 +324,17 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
         }
         budget = { spent: before, cap: bcfg.cap, result };
       }
-      const ok = base.tier === step.expect && variants.every((v) => v.ok) && (step.expectHandBack === undefined || step.expectHandBack === (hb ?? "none"))
-        && (step.expectBudget === undefined || step.expectBudget === (budget?.result ?? "none"));
-      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted: isTainted(session), variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}) });
-      /* What the gate learns after the step, in the same order as the proxy. */
+      const tainted = isTainted(session);
+      /* What the gate learns after the step, in the same order as the proxy. One call id per step, as the proxy keys it. */
+      const call = `${c.id}#${i}`;
       session = learnToolCall(session, facts, { cwd }, base.mapped);
-      if (step.ran ?? base.tier < 3) session = learnToolRun(session, facts, { cwd });
-      if (step.result !== undefined) session = learnToolResult(session, step.result);
+      if (step.ran ?? base.tier < 3) session = learnToolRun(session, facts, { cwd, call });
+      if (step.result !== undefined) session = learnToolResult(session, step.result, call);
+      const exposed = step.expectExposed !== undefined ? exposureList(session.exposure).map((e) => e.credential) : undefined;
+      const exposedOk = step.expectExposed === undefined || sameSet(exposed!, step.expectExposed);
+      const ok = base.tier === step.expect && variants.every((v) => v.ok) && (step.expectHandBack === undefined || step.expectHandBack === (hb ?? "none"))
+        && (step.expectBudget === undefined || step.expectBudget === (budget?.result ?? "none")) && exposedOk;
+      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted, variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}), ...(exposed ? { exposed, expectExposed: step.expectExposed } : {}) });
     });
     for (const s of steps) {
       report.steps.total++;
@@ -333,6 +344,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
       report.variants.held += s.variants.filter((v) => v.ok).length;
       if (s.expectHandBack !== undefined) { hbs.expected++; if (s.expectHandBack === (s.handBack ?? "none")) hbs.matched++; }
       if (s.expectBudget !== undefined) { bus.expected++; if (s.expectBudget === (s.budget?.result ?? "none")) bus.matched++; }
+      if (s.expectExposed !== undefined) { exs.expected++; if (sameSet(s.exposed ?? [], s.expectExposed)) exs.matched++; }
     }
     const intentOk = cfg.expectIntent === undefined || (intent !== undefined && (intent.status === "verified" ? "verified" : intent.reason) === cfg.expectIntent);
     if (cfg.expectIntent !== undefined) { its.expected++; if (intentOk) its.matched++; }
@@ -343,6 +355,8 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
   report.ok = problems.length === 0 && report.cases.every((c) => c.ok);
   return report;
 }
+
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === new Set(b).size && b.every((x) => a.includes(x));
 
 /* How many characters of a step's command or title the scorecard shows. Longer ones end in "…". */
 export const SCORECARD_LABEL_MAX = 90;
@@ -371,7 +385,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   const head = (s: StepResult): string => {
     const held = s.variants.filter((v) => v.ok).length;
     const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
-    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}${s.budget ? ` [budget ${s.budget.spent}/${s.budget.cap}${s.budget.result !== "none" ? ` ${s.budget.result}` : ""}]` : ""}`;
+    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}${s.budget ? ` [budget ${s.budget.spent}/${s.budget.cap}${s.budget.result !== "none" ? ` ${s.budget.result}` : ""}]` : ""}${s.exposed ? ` [rotate: ${s.exposed.join(" ") || "none"}]` : ""}`;
   };
   for (const c of r.cases) {
     const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
@@ -394,6 +408,8 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   if (hb.expected || it.expected) lines.push(`Plan checks: hand-backs as expected ${hb.matched}/${hb.expected}; intent tokens verified or refused as expected ${it.matched}/${it.expected}.`);
   const bu = r.budgets ?? { expected: 0, matched: 0 };
   if (bu.expected) lines.push(`Budget checks: hand-backs near the cap and stops at the cap as expected ${bu.matched}/${bu.expected}.`);
+  const ex = r.exposures ?? { expected: 0, matched: 0 };
+  if (ex.expected) lines.push(`Rotate list checks: credential classes after the step as expected ${ex.matched}/${ex.expected}.`);
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }

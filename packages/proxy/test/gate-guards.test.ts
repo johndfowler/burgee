@@ -64,7 +64,9 @@ describe("unasked-action audit (fx ran it without asking burgee)", () => {
     await g.agent.send(update("S", { sessionUpdate: "tool_call_update", toolCallId: "u1", status: "completed" }) as any);
     await g.agent.send(update("S", { sessionUpdate: "tool_call", toolCallId: "u2", kind: "execute", name: "shell", status: "in_progress", rawInput: { command: "make deploy" } }) as any);
     await g.editor.until((x: any) => x.params?.update?.toolCallId === "u2");
-    expect(g.notices.map((n) => [n.code, n.tier, n.action])).toEqual([["unasked_action", 3, "warn"], ["unasked_action", 2, "warn"]]);
+    expect(g.notices.map((n) => [n.code, n.tier, n.action])).toEqual([["unasked_action", 3, "warn"], ["credential_exposed", undefined, undefined], ["unasked_action", 2, "warn"]]);
+    /* 1.1: the .env read that ran puts env_file on the rotate list. */
+    expect(g.notices.find((n) => n.code === "credential_exposed")?.credential).toBe("env_file");
     await g.close();
   });
 

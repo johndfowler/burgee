@@ -16,6 +16,7 @@ export function scoreToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapp
 }
 export type { Answers };
 export * from "./session.js";
+export * from "./exposure.js";
 export { parse as parseShell, tokenize, expandVars, decodeAnsiC, decodeBase64, type Segment, type Parsed, type Redirect } from "./shell.js";
 export { mappingTable, tierOf } from "./table.js";
 export * from "./decision-class.js";

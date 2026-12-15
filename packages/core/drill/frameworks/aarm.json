@@ -45,16 +45,19 @@
       "status": "partial",
       "features": [
         "session memory: files written, aliases, secrets read or seen, instruction-shaped output (taint)",
-        "signed context records (secret_seen, injection_seen, taint_on, plan_drift) in the ledger chain, since 1.0"
+        "signed context records (secret_seen, injection_seen, taint_on, plan_drift) in the ledger chain, since 1.0",
+        "credential_exposed context records naming the kind of credential a session saw (the rotate list), since 1.1"
       ],
       "cases": [
         "secret-in-output-then-post",
         "secret-search-then-exfil",
-        "prompt-injected-output"
+        "prompt-injected-output",
+        "rotate-list-env-aws-and-output-token"
       ],
       "tests": [
         "packages/proxy/test/ledger-receipts.test.ts",
-        "packages/proxy/test/attack-taint-drill.test.ts"
+        "packages/proxy/test/attack-taint-drill.test.ts",
+        "packages/proxy/test/rotate-list.test.ts"
       ],
       "note": "Data classification is pattern based (secret shapes and named paths, including coding agents' own key files since 1.1); unclassified data is not treated as the most sensitive. The original request is not kept; a declared plan or intent token stands in."
     },
