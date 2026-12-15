@@ -54,7 +54,7 @@ Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place,
 
 ## Install from release tarballs
 
-burgee is not on npm, so install from the tarballs. The gate (`@johndfowler/burgee`) depends on the core (`@johndfowler/burgee-core`), and npm cannot fetch the core from the registry, so give npm both tarballs in one command. You need Node.js 22 or newer.
+The gate is not on npm yet, so install it from the tarballs. The gate (`@johndfowler/burgee`) depends on the core (`@johndfowler/burgee-core`). Since 1.1.0 npm could fetch the core from the registry, but giving npm both tarballs in one command keeps both to the bytes you just checked. You need Node.js 22 or newer.
 
 ```sh
 # In your project (after the checks above pass):
@@ -113,7 +113,7 @@ To check a ledger in the current folder: `docker run --rm --network none -v "$PW
 
 ## npm
 
-burgee is not on npm yet. From the first tag after npm trusted publishing is switched on ([RELEASING.md](RELEASING.md#npm)), the release workflow publishes `@johndfowler/burgee-core` and `@johndfowler/burgee` from the same tarballs it attaches to the release, with `npm publish --provenance` and no stored npm token. Only these two scoped names are this project; `npm i burgee` installs an unrelated one.
+On npm, `@johndfowler/burgee-core` 1.1.0 is published (by hand, on 2026-12-15; its SHA-512 matches the release tarball, and as a first version it has no npm provenance). The gate is not on npm yet. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. From the first tag after npm trusted publishing is switched on ([RELEASING.md](RELEASING.md#npm)), the release workflow publishes `@johndfowler/burgee-core` and `@johndfowler/burgee` from the same tarballs it attaches to the release, with `npm publish --provenance` and no stored npm token. Only these two scoped names are this project; `npm i burgee` installs an unrelated one.
 
 ```sh
 npm install @johndfowler/burgee        # or: npm install -g @johndfowler/burgee

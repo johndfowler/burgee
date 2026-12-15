@@ -17,7 +17,7 @@ description: Deterministic blast-radius gate for coding agents on the Agent Clie
 
 ## Commands
 
-`burgee` isn't on the npm registry yet. Install the gate with Homebrew (from 1.0.0), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are the tested versions):
+The `burgee` gate isn't on the npm registry yet (only its core library is, from 1.1.0). Install the gate with Homebrew (from 1.0.0), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are the tested versions):
 
 ```bash
 brew install johndfowler/tap/burgee

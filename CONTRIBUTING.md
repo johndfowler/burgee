@@ -14,7 +14,7 @@ Everyone who takes part, in issues, pull requests, and reviews, agrees to follow
 
 ## Get burgee
 
-To use burgee, install it with Homebrew (`brew install johndfowler/tap/burgee`) or from the release tarballs ([docs/VERIFY.md](docs/VERIFY.md#install-from-release-tarballs)); it is not on npm yet. To work on it, clone the repository and build it:
+To use burgee, install it with Homebrew (`brew install johndfowler/tap/burgee`) or from the release tarballs ([docs/VERIFY.md](docs/VERIFY.md#install-from-release-tarballs)); the gate is not on npm yet. To work on it, clone the repository and build it:
 
 ```sh
 git clone https://github.com/johndfowler/burgee.git
