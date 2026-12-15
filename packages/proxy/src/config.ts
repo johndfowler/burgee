@@ -156,6 +156,10 @@ export const ConfigSchema = z.strictObject({
   tripwire: z.strictObject({ deletesInARow: z.number().int().min(1).max(10_000).nullable().default(5) }).default({ deletesInARow: 5 }),
   /* An action the agent ran without asking. Tier 2 and up is always reported; from haltAtTier up the session is stopped. null: report only. */
   unasked: z.strictObject({ haltAtTier: z.union([z.literal(2), z.literal(3)]).nullable().default(3) }).default({ haltAtTier: 3 }),
+  /* The rotate list (1.1): when a session saw a secret, print which kinds of credential to rotate when it stops or ends.
+     report: false hides the printed list and its status-line notes only; the ledger records and events are unchanged,
+     and no decision depends on it. */
+  exposure: z.strictObject({ report: z.boolean().default(true) }).default({ report: true }),
   scoring: z.strictObject({
     mode: z.enum(["local", "remote"]).default("local"),
     url: httpsOrLoopback.default(DEFAULT_REMOTE_URL),

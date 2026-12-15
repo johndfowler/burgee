@@ -47,7 +47,8 @@ describe("the gate writes receipts", () => {
     const outcome = r.find((x) => x.type === "outcome");
     expect(outcome).toMatchObject({ session: "S", decision: dec[0]!.seq, outcome: "completed" });
     const ctx = r.filter((x) => x.type === "context").map((x) => x.change);
-    expect(ctx).toEqual(["secret_seen", "injection_seen", "taint_on"]);
+    expect(ctx).toEqual(["secret_seen", "credential_exposed", "injection_seen", "taint_on"]);
+    expect(r.find((x) => x.change === "credential_exposed")).toMatchObject({ credential: "cloud_aws" });
     expect(r.filter((x) => x.type === "outcome").map((x) => x.outcome)).toEqual(["completed", "failed"]);
     /* context comes before the next decision */
     expect(r.findIndex((x) => x.type === "context")).toBeLessThan(r.findIndex((x) => x.type === "decision" && x.seq > dec[0]!.seq));

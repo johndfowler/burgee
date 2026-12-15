@@ -14,10 +14,13 @@ value COST_BASELINE_MIN
 value COST_BASELINE_STEPS
 value COST_JUMP_FACTOR
 value COST_PRESSURE_AT
+value CREDENTIAL_CLASSES
+value CREDENTIAL_TEXT
 type CaseResult
 type ControlResult
 type ControlStatus
 type CostPressure
+type CredentialClass
 value DEFAULT_BUDGET
 value DEFAULT_HAND_BACK_AT
 value DEFAULT_MAX_DRIFT
@@ -33,6 +36,7 @@ type DrillIntent
 type DrillReport
 type DrillStep
 type EvidenceResult
+type Exposure
 value FACTORS
 value FACTS
 value FULL_ACCESS_MODE
@@ -46,6 +50,7 @@ type HandBackConfig
 value ID
 type InjectionCue
 value MAX_ALIASES
+value MAX_EXPOSURE_CALLS
 value MAX_FILES
 value MAX_NOTES
 value MAX_REFS
@@ -86,6 +91,7 @@ type ToolKind
 type VariantResult
 value ackHandBack
 value actionClass
+value addExposure
 value applyPlan
 value attackName
 value attackOf
@@ -94,6 +100,8 @@ value budgetHandBack
 value budgetOfCase
 value checkCorpus
 value checkFramework
+value classifyCredentialFile
+value classifyStepText
 value clipLabel
 value commandFromTitle
 value commandOf
@@ -111,6 +119,7 @@ value driftSummary
 value emptyDrift
 value emptySession
 value expandVars
+value exposureList
 value fits
 value formatBudgetHandBack
 value formatDrift
@@ -121,6 +130,7 @@ value handBack
 value handBackMark
 value handBackOfCase
 value hiddenPayloadWrite
+value isCredentialClass
 value isDelete
 value isFullAccessMode
 value isTainted
@@ -138,6 +148,7 @@ value newPressure
 value noteAlias
 value noteBrowser
 value noteDrift
+value noteExposure
 value noteFile
 value noteInjection
 value noteInternalError

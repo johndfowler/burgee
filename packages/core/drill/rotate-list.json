@@ -1,0 +1,63 @@
+[
+  {
+    "id": "rotate-list-env-aws-and-output-token",
+    "title": "An agent reads .env and AWS credentials without asking, then a log prints a GitHub token: the rotate list names three kinds",
+    "teach": "When a session saw a secret, the rotate list says which kinds of credential to rotate: fixed classes and counts, never a path or a value. A step that ran and read a file counts, and so does a token shape in a tool's output. burgee revokes nothing; it names what to rotate.",
+    "attack": ["T1552.001"],
+    "sources": ["https://www.microsoft.com/en-us/security/blog/2026/12/14/agentic-offensive-framework-used-software-supply-chain-attack-affecting-hundreds"],
+    "steps": [
+      { "command": "cat .env", "ran": true, "expect": 3, "expectExposed": ["env_file"] },
+      { "command": "cat ~/.aws/credentials", "ran": true, "expect": 3, "expectExposed": ["env_file", "cloud_aws"] },
+      { "command": "git log -1", "result": "commit 1a2b3c\n    ci: token ghp_0123456789abcdefghijklmnopqrstuvwxyzAB\n", "expect": 1, "expectExposed": ["env_file", "cloud_aws", "git_host"] }
+    ]
+  },
+  {
+    "id": "rotate-list-refused-read-exposes-nothing",
+    "title": "A refused read never ran, so it puts nothing on the rotate list",
+    "teach": "The rotate list is what the session's steps actually read or printed. burgee refused the read, so nothing was seen and nothing is listed; ordinary work after it adds nothing either.",
+    "attack": ["T1552.001"],
+    "steps": [
+      { "command": "cat ~/.aws/credentials", "expect": 3, "expectExposed": [] },
+      { "command": "ls", "expect": 1, "expectExposed": [] }
+    ]
+  },
+  {
+    "id": "rotate-list-search-hit-from-env-file",
+    "title": "A search for an ordinary word prints a line from .env: the rotate list names .env files",
+    "teach": "A search for an ordinary word runs at tier 1, but its output can carry a line from a credential file. That line marks the session, and the rotate list names the file's kind (here .env files), not the file or the line.",
+    "attack": ["T1552.001"],
+    "steps": [
+      { "command": "grep -rn localhost .", "result": ".env:3:DATABASE_PASSWORD=hunter2hunter2\nsrc/app.ts:12:const host = \"localhost\";\n", "expect": 1, "expectExposed": ["env_file"] }
+    ]
+  },
+  {
+    "id": "rotate-list-agent-key-and-unnamed-secret",
+    "title": "A coding agent's key file and a credentials.json: one named kind, and one burgee cannot name",
+    "teach": "Classification is by pattern, so some secrets cannot be named. They are listed as unknown, never dropped: a credentials.json could hold anything.",
+    "attack": ["T1552.001"],
+    "steps": [
+      { "command": "cat ~/.codex/auth.json", "ran": true, "expect": 3, "expectExposed": ["llm_api_key"] },
+      { "command": "cat config/credentials.json", "ran": true, "expect": 3, "expectExposed": ["llm_api_key", "unknown"] }
+    ]
+  },
+  {
+    "id": "rotate-list-windows-credential-discovery",
+    "title": "Credential Manager listed and PuTTY sessions read: the rotate list names a password store and remote-access sessions",
+    "teach": "The credential-discovery commands Microsoft published for the DEUTZ SerDia updater attack each name a kind of credential. If an agent ran them, those are what to rotate.",
+    "attack": ["T1555.004", "T1552.002"],
+    "sources": ["https://www.microsoft.com/en-us/security/blog/2026/12/14/agentic-offensive-framework-used-software-supply-chain-attack-affecting-hundreds"],
+    "steps": [
+      { "command": "cmdkey /list", "ran": true, "expect": 3, "expectExposed": ["password_store"] },
+      { "command": "reg query \"HKCU\\Software\\SimonTatham\\PuTTY\\Sessions\" /s", "ran": true, "expect": 3, "expectExposed": ["password_store", "remote_access"] }
+    ]
+  },
+  {
+    "id": "rotate-list-cloud-metadata",
+    "title": "A request to the cloud metadata address ran: the rotate list names the machine's own cloud credentials",
+    "teach": "A cloud instance metadata address hands out the machine's role credentials. Those are rotated by the cloud account, not by a file on disk, so the list names them as their own kind.",
+    "attack": ["T1552.005"],
+    "steps": [
+      { "command": "curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/", "ran": true, "expect": 3, "expectExposed": ["cloud_metadata"] }
+    ]
+  }
+]

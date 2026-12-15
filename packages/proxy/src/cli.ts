@@ -146,7 +146,7 @@ const { wagClient } = await import("./wag.js");
 const { errorClassOf, runGate } = await import("./proxy.js");
 const { formatDrift } = await import("./core/index.js");
 const { agentEnv, httpEventSink, remoteApprovalHandler } = await import("./event-sink.js");
-const { colorOn, formatDecision, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
+const { colorOn, formatDecision, formatExposedNote, formatRotateList, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
 
 const { existsSync } = await import("node:fs");
 const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
@@ -284,10 +284,13 @@ const gateDone = runGate(client, agent, {
   ...(self ? { selfCheck: () => self.check(), onSelfChanged: (c: Parameters<typeof formatSelfChange>[0]) => (status ? status.note(formatSelfChange(c)) : process.stderr.write(formatSelfChange(c) + "\n")) } : {}),
   ...(ledger ? { receiptIdentity: await (async () => { const os = await import("node:os"); let user = "unknown"; try { user = os.userInfo().username; } catch { /* no user name: a fixed label */ } const r = receiptIdentity({ principal: (config.ledger && config.ledger.principal) || user, uid: process.getuid?.() ?? "na", host: os.hostname(), role: null }); return { principal: r.principal, service: r.service }; })() } : {}),
   ...(ledger ? { ledger, onLedgerError: (e: Error) => process.stderr.write(`burgee: the decision ledger stopped: ${e.message}\n`) } : {}),
-  onNotice: status ? (n) =>
+  onNotice: status ? (n) => {
+    if (n.code === "credential_exposed") { if (config.exposure.report && n.credential) status.note(formatExposedNote(n.credential)); return; }
     status.note(n.code === "cost_pressure"
       ? `burgee: cost pressure: ${n.pressure === "cap_80" ? "80% of the budget is spent" : "this step cost well above the recent steps"} (${n.spent} of ${n.cap} points)`
-      : `burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`) : undefined,
+      : `burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`);
+  } : undefined,
+  onExposure: status && config.exposure.report ? (r) => { for (const l of formatRotateList(r)) status.note(l); } : undefined,
   onDecision: status ? (e) => {
     status.note(formatDecision(e, color, { theme }));
     status.decision(e.decision);

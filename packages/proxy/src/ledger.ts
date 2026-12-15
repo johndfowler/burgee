@@ -22,6 +22,7 @@
    The scoring core stays pure; this file does the I/O and the cryptography. */
 import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { isCredentialClass, type CredentialClass } from "./core/index.js";
 import { ML_DSA_ALG, ML_DSA_PUBLIC_KEY_BYTES, mlDsa, mlDsaPrivateJwk, mlDsaPublicJwk, parseMlDsaJwk, type MlDsaBackend } from "./mldsa.js";
 
 /* Signature algorithms a ledger may name. Verify refuses any other ("alg" is crypto agility, not a free-for-all).
@@ -162,8 +163,11 @@ export type LedgerSelfEvent =
   | { type: "cost_pressure"; pressure: "cap_80" | "cost_jump"; session: string; spent: number; cap: number }
   /* 1.0 item 10: what happened to a step the gate let run (fx's tool-call update), naming the decision record's seq. */
   | { type: "outcome"; session: string; decision: number; outcome: "completed" | "failed" }
-  /* 1.0 item 10: a change in what the session knows (AARM R2), signed into the chain before the next decision. */
-  | { type: "context"; session: string; change: "taint_on" | "secret_seen" | "injection_seen" | "plan_drift" };
+  /* 1.0 item 10: a change in what the session knows (AARM R2), signed into the chain before the next decision.
+     1.1: credential_exposed names the kind of credential the session saw for the first time (the rotate list), a fixed
+     class from the core's exposure.ts, never what was read. */
+  | { type: "context"; session: string; change: "taint_on" | "secret_seen" | "injection_seen" | "plan_drift" }
+  | { type: "context"; session: string; change: "credential_exposed"; credential: CredentialClass };
 
 export type Ledger = {
   append(d: LedgerDecision): void; event?(e: LedgerSelfEvent): void; head(): { seq: number; hash: string };
@@ -274,8 +278,11 @@ export function openLedger(o: LedgerOptions): Ledger {
         if (!Number.isInteger(e.decision) || e.decision < 0 || e.decision > seq) throw new Error("burgee: an outcome must name an earlier record");
         write({ type: e.type, session: e.session, decision: e.decision, outcome: e.outcome });
       } else if (e.type === "context") {
-        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
-        write({ type: e.type, session: e.session, change: e.change });
+        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift", "credential_exposed"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
+        if (e.change === "credential_exposed") {
+          if (!isCredentialClass(e.credential)) throw new Error("burgee: a credential class must be a fixed code");
+          write({ type: e.type, session: e.session, change: e.change, credential: e.credential });
+        } else write({ type: e.type, session: e.session, change: e.change });
       } else if (e.type === "cost_pressure") {
         if (e.pressure !== "cap_80" && e.pressure !== "cost_jump") throw new Error("burgee: a cost pressure point must be a fixed code");
         write({ type: e.type, pressure: e.pressure, session: e.session, spent: e.spent, cap: e.cap });

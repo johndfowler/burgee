@@ -560,13 +560,15 @@
       "status": "partial",
       "features": [
         "session halt",
-        "refuse everything after a change to burgee's files"
+        "refuse everything after a change to burgee's files",
+        "rotate list: which kinds of credential a session saw, signed into the ledger and printed when it stops or ends, since 1.1"
       ],
       "tests": [
         "packages/proxy/test/gate-guards.test.ts",
-        "packages/proxy/test/self-check.test.ts"
+        "packages/proxy/test/self-check.test.ts",
+        "packages/proxy/test/rotate-list.test.ts"
       ],
-      "note": "No credential revocation, connector disablement, or policy rollback."
+      "note": "burgee names what to revoke (the rotate list); it does not revoke, and a revoked token can keep working for a while. No connector disablement or policy rollback."
     },
     {
       "id": "AC-1",

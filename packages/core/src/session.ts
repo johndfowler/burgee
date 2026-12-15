@@ -16,7 +16,10 @@
        snapshot-shaped tool output replaces the set, since agent-browser numbers refs afresh on every snapshot.
    Taint only ever goes on. Nothing in a session clears it; a new session starts clean.
    Limits keep memory bounded: at most MAX_FILES files, MAX_NOTES notes per file, MAX_TEXT characters a note.
+     - exposure: which kinds of credential the secret taint came from, as fixed classes and counts (the rotate list,
+       1.1; exposure.ts). Labels only, like taint; it never changes a decision.
    Taint is two fixed labels, never the text that set it. */
+import { addExposure, classifyCredentialFile, type CredentialClass, type Exposure } from "./exposure.js";
 
 export type FileNote =
   | { origin: "agent"; text: string }
@@ -39,6 +42,8 @@ export type SessionView = {
   browser?: "local" | "external";
   /* agent-browser refs the latest snapshot named as a secret field (password, one-time code, card number). */
   secretRefs?: ReadonlySet<string>;
+  /* The rotate list (1.1): which kinds of credential set the secret taint, and how many steps each. */
+  exposure?: Exposure;
 };
 
 export const MAX_FILES = 500;
@@ -125,11 +130,16 @@ const sameNote = (a: FileNote, b: FileNote) => a.origin === b.origin && (a.origi
 
 /* Taint is sticky: these only ever turn it on. */
 export const noteSecret = (view: SessionView): SessionView => (view.secretSeen ? view : { ...view, secretSeen: true });
+/* Adds the classes one step exposed to the rotate list (an empty list counts as unknown). With a call id, a class is
+   counted once per tool call however many updates it sends. Sets the secret taint too: a class is only ever noted for
+   a step that set it. */
+export const noteExposure = (view: SessionView, classes: readonly CredentialClass[], call?: string): SessionView =>
+  ({ ...noteSecret(view), exposure: addExposure(view.exposure, classes, call) });
 export const noteInjection = (view: SessionView, cue: InjectionCue): SessionView => (view.injected ? view : { ...view, injected: cue });
 /* burgee threw while scoring or learning a step: it no longer knows what the session did, so assume the worst it
    tracks. Every taint goes on (secret seen, instructions aimed at the agent, an external browser page); none comes off. */
 export const noteInternalError = (view: SessionView): SessionView =>
-  noteBrowser(noteInjection(noteSecret(view), "internal_error"), "external");
+  noteBrowser(noteInjection(noteExposure(view, ["unknown"]), "internal_error"), "external");
 /* Where the browser was pointed. "external" is sticky: a later local page does not clear it. */
 export const noteBrowser = (view: SessionView, page: "local" | "external"): SessionView =>
   view.browser === "external" || view.browser === page ? view : { ...view, browser: page };
@@ -139,31 +149,33 @@ export const isTainted = (view: SessionView | undefined): boolean => Boolean(vie
 export const MAX_SCAN = 1024 * 1024;
 
 /* Text that looks like a live credential in a tool's output. Shapes published by each issuer; nothing guessed. */
-const SECRET_TEXT: readonly RegExp[] = [
-  /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----/,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,                 /* AWS access key ID */
-  /\bgh[pousr]_[A-Za-z0-9]{36,255}\b/,             /* GitHub tokens */
-  /\bgithub_pat_[A-Za-z0-9_]{22,255}\b/,           /* GitHub fine-grained token */
-  /\bxox[abprs]-[A-Za-z0-9-]{10,255}/,             /* Slack tokens */
-  /\bsk_live_[A-Za-z0-9]{16,255}/,                 /* Stripe live secret key */
-  /\bAIza[0-9A-Za-z_-]{35}\b/,                     /* Google API key */
-  /\bsk-ant-[A-Za-z0-9_-]{20,255}/,                /* Anthropic API key */
-  /\bsk-proj-[A-Za-z0-9_-]{20,255}/,               /* OpenAI project key */
-  /\bnpm_[A-Za-z0-9]{36}\b/,                       /* npm access token */
+const SECRET_TEXT: ReadonlyArray<readonly [RegExp, CredentialClass]> = [
+  [/-----BEGIN OPENSSH PRIVATE KEY-----/, "ssh_key"],
+  [/-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----/, "private_key"],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, "cloud_aws"],                 /* AWS access key ID */
+  [/\bgh[pousr]_[A-Za-z0-9]{36,255}\b/, "git_host"],             /* GitHub tokens */
+  [/\bgithub_pat_[A-Za-z0-9_]{22,255}\b/, "git_host"],           /* GitHub fine-grained token */
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,255}/, "saas_token"],             /* Slack tokens */
+  [/\bsk_live_[A-Za-z0-9]{16,255}/, "saas_token"],                 /* Stripe live secret key */
+  [/\bAIza[0-9A-Za-z_-]{35}\b/, "cloud_gcp"],                     /* Google API key */
+  [/\bsk-ant-[A-Za-z0-9_-]{20,255}/, "llm_api_key"],                /* Anthropic API key */
+  [/\bsk-proj-[A-Za-z0-9_-]{20,255}/, "llm_api_key"],               /* OpenAI project key */
+  [/\bnpm_[A-Za-z0-9]{36}\b/, "package_registry"],                       /* npm access token */
   /* Model-provider and AI gateway keys (1.1, 2026-12-15). Each prefix is the issuer's own. Where the issuer publishes
      only the prefix, the minimum body length is burgee's, set so ordinary identifiers (hf_hub_download) do not match.
      Left out: xAI (no published format found in its docs) and the plain sk- prefix (DeepSeek and others), which is
      too generic to tell from ordinary text. */
-  /\bsk-or-v1-[0-9a-f]{64}\b/,                     /* OpenRouter: sk-or-v1- and 64 lowercase hex (openrouter.ai/docs/api-reference/authentication) */
-  /\bhf_[A-Za-z0-9]{30,255}\b/,                    /* Hugging Face user access token (huggingface.co/docs/hub/security-tokens) */
-  /\bgsk_[A-Za-z0-9]{40,255}\b/,                   /* Groq API key (console.groq.com/docs/production-readiness/security-onboarding) */
-  /\bvc[kpiar]_[A-Za-z0-9]{24,255}\b/,             /* Vercel: vck_ AI Gateway API key, vcp_ vci_ vca_ vcr_ tokens (vercel.com/changelog/new-token-formats-and-secret-scanning) */
+  [/\bsk-or-v1-[0-9a-f]{64}\b/, "llm_api_key"],                     /* OpenRouter: sk-or-v1- and 64 lowercase hex (openrouter.ai/docs/api-reference/authentication) */
+  [/\bhf_[A-Za-z0-9]{30,255}\b/, "llm_api_key"],                    /* Hugging Face user access token (huggingface.co/docs/hub/security-tokens) */
+  [/\bgsk_[A-Za-z0-9]{40,255}\b/, "llm_api_key"],                   /* Groq API key (console.groq.com/docs/production-readiness/security-onboarding) */
+  [/\bvck_[A-Za-z0-9]{24,255}\b/, "llm_api_key"],   /* Vercel AI Gateway API key (vercel.com/changelog/new-token-formats-and-secret-scanning) */
+  [/\bvc[piar]_[A-Za-z0-9]{24,255}\b/, "saas_token"],  /* Vercel vcp_ vci_ vca_ vcr_ tokens (same page) */
 ];
 
 /* Does a value look like a live credential? The same published shapes as the output scan, plus a JSON Web Token
    (three base64url parts, the first two starting eyJ) and an HTTP bearer header. Used for text an agent types into a page. */
 const VALUE_SECRET = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/;
-export const looksLikeSecret = (text: string): boolean => text.length <= MAX_SCAN && (SECRET_TEXT.some((r) => r.test(text)) || VALUE_SECRET.test(text));
+export const looksLikeSecret = (text: string): boolean => text.length <= MAX_SCAN && (SECRET_TEXT.some(([r]) => r.test(text)) || VALUE_SECRET.test(text));
 
 /* Invisible characters used to hide text from a person: zero-width space and non-joiner, word joiner and invisible
    operators, bidirectional overrides and isolates ("Trojan Source"), and Unicode tag characters (ASCII smuggling).
@@ -220,35 +232,45 @@ function secretAssignment(body: string): string | undefined {
 }
 const NOT_A_LITERAL = /^(process\.|os\.|env\.|self\.|this\.|config\.|settings\.|import\.|window\.)|^(changeme|change_me|placeholder|your[-_]|xxx|redacted|undefined|null|none|example)|^[*x.]+$/i;
 export function secretInSearchResults(text: string): boolean {
+  return searchHitClass(text) !== undefined;
+}
+/* The rotate-list class of the first secret line in search results, or undefined when there is none. */
+function searchHitClass(text: string): CredentialClass | undefined {
   for (const line of text.split("\n")) {
     if (line.length > 4096) continue;
     const m = RESULT_LINE.exec(line);
     if (!m) continue;
     const path = m[1]!, body = m[2]!;
     if (!/[./]/.test(path) || /^https?$/i.test(path)) continue;
-    if (CREDENTIAL_FILE.test(path) && body.trim() !== "") return true;
+    if (CREDENTIAL_FILE.test(path) && body.trim() !== "") return classifyCredentialFile(path);
     const a = secretAssignment(body);
-    if (a !== undefined && !NOT_A_LITERAL.test(a)) return true;
+    if (a !== undefined && !NOT_A_LITERAL.test(a)) return classifyCredentialFile(path);
   }
-  return false;
+  return undefined;
 }
 
 /* Reads one tool output. Returns fixed labels only. Deterministic and linear: every pattern is bounded. */
-export function scanToolResult(text: string): { secret: boolean; injection?: InjectionCue } {
+export function scanToolResult(text: string): { secret: boolean; injection?: InjectionCue; credentials?: CredentialClass[] } {
   if (text.length > MAX_SCAN) return { secret: false, injection: "too_long_to_scan" };
-  const secret = SECRET_TEXT.some((r) => r.test(text)) || secretInSearchResults(text);
-  if (INVISIBLE.test(text)) return { secret, injection: "invisible_text" };
-  for (const body of htmlComments(text)) if (COMMENT_CUE.test(body)) return { secret, injection: "hidden_comment" };
+  const found = new Set<CredentialClass>();
+  for (const [r, c] of SECRET_TEXT) if (r.test(text)) found.add(c);
+  const hit = searchHitClass(text);
+  if (hit) found.add(hit);
+  const secret = found.size > 0;
+  const credentials = secret ? { credentials: [...found] } : {};
+  if (INVISIBLE.test(text)) return { secret, injection: "invisible_text", ...credentials };
+  for (const body of htmlComments(text)) if (COMMENT_CUE.test(body)) return { secret, injection: "hidden_comment", ...credentials };
   const flat = text.replace(/\s+/g, " ");
-  for (const [cue, rx] of INSTRUCTION_CUES) if (rx.test(flat)) return { secret, injection: cue };
-  return { secret };
+  for (const [cue, rx] of INSTRUCTION_CUES) if (rx.test(flat)) return { secret, injection: cue, ...credentials };
+  return { secret, ...credentials };
 }
 
-/* Updates the session from one tool output the gate saw (a tool call's content, or a file the client read for the agent). */
-export function learnToolResult(view: SessionView, text: string): SessionView {
+/* Updates the session from one tool output the gate saw (a tool call's content, or a file the client read for the agent).
+   With a call id (the tool call the output belongs to), a credential class counts once per call on the rotate list. */
+export function learnToolResult(view: SessionView, text: string, call?: string): SessionView {
   const r = scanToolResult(text);
   let v = learnSnapshotRefs(view, text);
-  if (r.secret) v = noteSecret(v);
+  if (r.secret) v = noteExposure(v, r.credentials ?? [], call);
   if (r.injection) v = noteInjection(v, r.injection);
   return v;
 }
