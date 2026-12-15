@@ -7,7 +7,7 @@ A version tag (`vX.Y.Z`, on `main`) runs [`.github/workflows/release.yml`](../.g
 | GitHub Release | Tarballs, SBOMs, `burgee.rb`, and `SHA256SUMS`, with a build provenance attestation, on a draft release. | Nothing. |
 | Container (`ghcr.io/johndfowler/burgee`) | Pushes `ghcr.io/johndfowler/burgee:X.Y.Z` with a build provenance attestation in GitHub's attestation store and beside the image in the registry. For 0.5.0 the attestation is in GitHub's attestation store only. | Check the package is public after the first push (done for 0.5.0: public). |
 | npm (`@johndfowler/burgee`, `@johndfowler/burgee-core`) | Publishes both tarballs with `npm publish --provenance --access public` through npm trusted publishing. Skipped until switched on. | Set up trusted publishing on npm, then switch it on. |
-| Homebrew (`johndfowler/tap`) | Writes `burgee.rb` for the release's tarballs and attaches it to the release. | Create the tap repository; copy the formula in after each release is published. |
+| Homebrew (`johndfowler/tap`) | Writes `burgee.rb` for the release's tarballs and attaches it to the release. | Done 2026-12-14: the tap repository exists and its scheduled workflow copies the formula in after each release is published. |
 
 ## Container image
 
@@ -38,7 +38,7 @@ Once step 4 is done, every later tag's `npm` job publishes with provenance. Neve
 
 Writing the formula into a second repository from the release workflow would need a token that can push there, and this repository keeps no stored token. So the tap pulls instead: its own scheduled workflow ([`packaging/homebrew/tap/update-formula.yml`](../packaging/homebrew/tap/update-formula.yml)) downloads `burgee.rb` from the latest published release, checks it with `gh attestation verify` (signed by this repository's `release.yml` on that tag) and against `SHA256SUMS`, and commits it with the tap's own `GITHUB_TOKEN`. No secret in either repository.
 
-**Once:** create the public repository `johndfowler/homebrew-tap` (MIT license) and copy in the files listed in [`packaging/homebrew/tap/README.md`](../packaging/homebrew/tap/README.md) (the workflow and the tap's README), then run the workflow once from its Actions tab. Homebrew maps `brew install johndfowler/tap/burgee` to `github.com/johndfowler/homebrew-tap`, file `Formula/burgee.rb`.
+**Once (done 2026-12-14):** create the public repository `johndfowler/homebrew-tap` (MIT license) and copy in the files listed in [`packaging/homebrew/tap/README.md`](../packaging/homebrew/tap/README.md) (the workflow and the tap's README), then run the workflow once from its Actions tab. Homebrew maps `brew install johndfowler/tap/burgee` to `github.com/johndfowler/homebrew-tap`, file `Formula/burgee.rb`.
 
 **By hand, if the tap's workflow is not set up yet** (each release, after it is published) (a draft's files cannot be downloaded by the public, so the formula's URLs only work once it is published):
 

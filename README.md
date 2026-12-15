@@ -375,13 +375,13 @@ npx skills add johndfowler/burgee
 pnpm install && pnpm build
 ```
 
-Each version tag also feeds three install channels. The container image is published from 0.5.0 on. npm and Homebrew have no published version yet; for those, use the release tarballs below or build from source. How to check each one: [docs/VERIFY.md](docs/VERIFY.md).
+Each version tag also feeds three install channels. The container image is published from 0.5.0 on, and Homebrew from 1.0.0 on. npm has no published version yet; for it, use the release tarballs below or build from source. How to check each one: [docs/VERIFY.md](docs/VERIFY.md).
 
 | Channel | Command | Notes |
 | --- | --- | --- |
 | npm | `npm install -g @johndfowler/burgee` | Not published yet. Will be published with npm provenance through trusted publishing, once that is switched on ([docs/RELEASING.md](docs/RELEASING.md#npm)). Scoped name only. |
 | Container | `docker run --rm --network none ghcr.io/johndfowler/burgee:X.Y.Z --version` | Published from 0.5.0 on. Distroless, unprivileged user, no network needed; build provenance attestation in the registry. |
-| Homebrew | `brew install johndfowler/tap/burgee` | Not published yet: the tap has no formula. Each release attaches `burgee.rb`; it is copied to the tap by hand after the release is published ([docs/RELEASING.md](docs/RELEASING.md#homebrew)). |
+| Homebrew | `brew install johndfowler/tap/burgee` | Published from 1.0.0 on. The tap's own scheduled workflow copies each release's attested `burgee.rb` in after the release is published ([docs/RELEASING.md](docs/RELEASING.md#homebrew)). Needs Node.js 22 or newer (Homebrew's `node`). |
 
 ### Official sources
 
@@ -391,7 +391,7 @@ burgee comes from one place. Anything else using the name is not this project.
 - **Release files:** the [Releases page](https://github.com/johndfowler/burgee/releases) of that repository, each with `SHA256SUMS` and a build provenance attestation ([Check a download](#check-a-download)).
 - **npm:** not published yet. When it is, the packages will be `@johndfowler/burgee` and `@johndfowler/burgee-core`, scoped to that name only.
 - **Container:** `ghcr.io/johndfowler/burgee` only, published from 0.5.0 on, each version with a build provenance attestation ([docs/VERIFY.md](docs/VERIFY.md#the-container-image)).
-- **Homebrew:** not published yet. When it is, the tap `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only.
+- **Homebrew:** the tap `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only, published from 1.0.0 on.
 - **`npm i burgee` and `npx burgee` install an unrelated project** by another author that also ships a `burgee` command. Do not use them for this gate, and do not let an agent "fix" a missing command by installing them.
 - There is no GitHub Pages site, Discord, app download, or binary anywhere else. Reports go to [SECURITY.md](SECURITY.md); the maintainer never asks you to authorize an app or follow a link outside github.com.
 
