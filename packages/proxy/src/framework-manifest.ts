@@ -18,6 +18,7 @@ import { drillDial } from "./gate-step.js";
 export const INTEL_PACKS: Readonly<Record<string, { prefix: string; title: string }>> = {
   "ai-hulud": { prefix: "ai-hulud-", title: "AI Hulud agent-config supply-chain campaign" },
   "nemesiis": { prefix: "nemesiis-", title: "NemesIIS (IIS) exploitation and post-breach chains" },
+  "msti-deutz-serdia": { prefix: "deutz-", title: "DEUTZ SerDia updater credential discovery (Microsoft Threat Intelligence, 2026-12-14)" },
   "unit42-spectral": { prefix: "spectral-", title: "Unit 42 Spectral LLM-driven Windows agent (2026-12-14)" },
 };
 

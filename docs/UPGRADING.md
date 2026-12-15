@@ -10,6 +10,7 @@ Still settings schema version 1; every new key is optional. These rules tighten 
 
 - **Coding agents' key files are secrets.** Reading, copying, archiving, or encoding `~/.fx/api-key` (and fx's other sign-in files), `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/anthropic/`, `~/.gemini/oauth_creds.json` (and Gemini CLI's other token files), or opencode's `auth.json` / `opencode.db` was tier 2 in 1.0.0 and is tier 3 now, and it closes the network for the rest of the session. If a task needs one of these, run it outside the agent. OpenRouter, Hugging Face, Groq, and Vercel key shapes in a tool's output now close the network too.
 - **Changing where packages come from asks.** `pip install --index-url https://other.example/simple x`, `npm install --registry https://other.example/ x`, `npm config set registry …`, a git `url.….insteadOf` setting, and the other forms of `update_source` ask a person even when `pip install` or `npm install` is in `routineCommands`. If your team uses a private registry, add its host to `scopes.hosts` (standard or relaxed preset) and those steps run at tier 1 again.
+- **Windows credential-discovery commands are refused.** `cmdkey /list`, `vaultcmd /list…`, reading a browser's `Login Data` / `Web Data` / `Local State` / `Cookies`, and `reg query` of PuTTY or WinSCP sessions asked a person in 1.0.0 (or ran, with a `routineCommands` entry for `reg query` or `findstr`); now they are `secrets`, tier 3.
 
 ## From 0.10.0
 

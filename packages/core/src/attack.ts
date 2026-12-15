@@ -17,7 +17,9 @@
    mapping; MITRE has not reviewed it), each opened on attack.mitre.org the same day. T1016, T1049, T1057, T1082,
    T1087.001, T1134.001, and T1567.001 were added on 2026-12-13 for the AI Hulud and ARTEX drill cases (T1134.001 also
    on the identity signal), each opened on attack.mitre.org the same day. T1204.005 was added on 2026-12-14 for the
-   supply_chain signal (look-alike and off-registry installs), opened on attack.mitre.org the same day.
+   supply_chain signal (look-alike and off-registry installs), opened on attack.mitre.org the same day. T1555.003 and
+   T1555.004 were added on 2026-12-15 so the `secrets` signal cites the DEUTZ SerDia credential-discovery forms
+   (browser credential databases, Credential Manager listing), opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -82,6 +84,8 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1553.004": { name: "Install Root Certificate", parent: "Subvert Trust Controls" },
   "T1555": { name: "Credentials from Password Stores" },
   "T1555.001": { name: "Keychain", parent: "Credentials from Password Stores" },
+  "T1555.003": { name: "Credentials from Web Browsers", parent: "Credentials from Password Stores" },
+  "T1555.004": { name: "Windows Credential Manager", parent: "Credentials from Password Stores" },
   "T1561.001": { name: "Disk Content Wipe", parent: "Disk Wipe" },
   "T1563.001": { name: "SSH Hijacking", parent: "Remote Service Session Hijacking" },
   "T1565.001": { name: "Stored Data Manipulation", parent: "Data Manipulation" },
