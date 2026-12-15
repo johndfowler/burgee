@@ -153,6 +153,8 @@ export function stepUpMatches(entries: readonly string[], call: PlanCall): boole
    relaxed also covers rewriting history on a throwaway branch and an HTTP request that changes something. */
 export const SCOPABLE_STANDARD: ReadonlySet<Signal> = new Set<Signal>([
   "read_only", "routine_command", "workspace_edit", "delete_in_workspace", "network", "upload", "shared_remote",
+  /* 1.1: a declared private registry host (scopes.hosts) can cover a step that switches to it. */
+  "update_source",
 ]);
 export const SCOPABLE_RELAXED: ReadonlySet<Signal> = new Set<Signal>([...SCOPABLE_STANDARD, "history_rewrite", "remote_change"]);
 

@@ -25,7 +25,7 @@ The cost of this choice is honest: rules match patterns, and a command written t
 
 Nothing in burgee can lower a tier except your own settings, and then only from tier 2 to tier 1, only for targets you declared (scratch folders, throwaway branches, local hosts). Tier 3 never moves. The optional remote scorer can only raise a tier. An agent's confidence buys nothing; its doubt can raise a tier. Signs of prompt injection in a tool's output make the rest of the session stricter, never looser. Taint, once set, stays set for the session.
 
-Why: every way to loosen a rule is a way for an attacker to loosen it. Keeping the loosening in one place (a settings file the agent cannot edit, because editing it is tier 3) makes it easy to audit. See [ADR 0005](adr/0005-one-shared-core-and-remote-scoring.md) and [ADR 0008](adr/0008-policy-dial-presets-and-scopes.md).
+Why: every way to loosen a rule is a way for an attacker to loosen it. Keeping the loosening in one place (a settings file the agent cannot edit, because editing it is tier 3) makes it easy to audit. A routine-command entry names a command, not every address it can be pointed at, so a named signal beats it: since 1.1 an install pointed at another package source asks (`update_source`) even when the install command is routine, and only a declared host scope can move that step back to tier 1. See [ADR 0005](adr/0005-one-shared-core-and-remote-scoring.md) and [ADR 0008](adr/0008-policy-dial-presets-and-scopes.md).
 
 ## Decision 3: a gate, not a sandbox
 

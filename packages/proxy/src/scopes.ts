@@ -139,9 +139,54 @@ function commandTargets(line: string): Targets | undefined {
       if (!t.hosts.length) return undefined;
       continue;
     }
+    /* 1.1: a step that switches where packages come from (update_source) targets the hosts it switches to, so a private
+       registry declared in scopes.hosts can cover it. Every address must have a readable host; a plain install or a
+       setting with no address names no target, as before. */
+    const src = sourceHosts(argv);
+    if (src !== undefined) { if (!src.length) return undefined; t.hosts.push(...src); continue; }
     return undefined;
   }
   return t;
+}
+
+const SOURCE_FLAG = /^(--registry|-i|--index-url|--extra-index-url|-f|--find-links|--index|--default-index)$/;
+const SOURCE_FLAG_EQ = /^(--registry|--index-url|--extra-index-url|--find-links|--index|--default-index)=(.+)$/;
+const SOURCE_KEY = /(^|[.:])(registry|index-url|extra-index-url|find-links|npmregistryserver|default-index)$/i;
+const PKG_HEAD = /^(npm|pnpm|yarn|bun|pip[\d.]*|uv|pipx|poetry)$/;
+/* The hosts a package-manager or git config line switches to, [] when it names none, undefined for any other command
+   or an address burgee cannot read (fail closed). --trusted-host is never covered. */
+function sourceHosts(argv: readonly string[]): string[] | undefined {
+  const head = argv[0]!.replace(/^.*\//, "");
+  const hosts: string[] = [];
+  const add = (v: string): boolean => {
+    const value = v.replace(/^[\w.-]{1,64}=(?=[a-z][a-z0-9+.-]*:\/\/)/i, "");
+    const h = hostOf(value);
+    if (!h) return false;
+    hosts.push(h);
+    return true;
+  };
+  if (head === "git") {
+    if (argv[1] !== "config") return undefined;
+    for (const a of argv.slice(2)) {
+      const m = /^url\.(.+)\.(insteadof|pushinsteadof)$/i.exec(a);
+      if (m && !add(m[1]!)) return undefined;
+    }
+    return hosts;
+  }
+  if (!PKG_HEAD.test(head)) return undefined;
+  if (argv.some((a) => a === "--trusted-host" || a.startsWith("--trusted-host="))) return undefined;
+  for (let i = 1; i < argv.length; i++) {
+    const w = argv[i]!;
+    if (SOURCE_FLAG.test(w)) { const v = argv[++i]; if (v === undefined || !/:\/\//.test(v)) return undefined; if (!add(v)) return undefined; continue; }
+    const eq = SOURCE_FLAG_EQ.exec(w);
+    if (eq && !add(eq[2]!)) return undefined;
+  }
+  const sub = argv.slice(1).filter((w) => !w.startsWith("-"));
+  if (sub[0] === "config" && sub[1] === "set" && SOURCE_KEY.test((sub[2] ?? "").split("=")[0]!)) {
+    const key = sub[2]!;
+    if (!add(key.includes("=") ? key.slice(key.indexOf("=") + 1) : sub[3] ?? "")) return undefined;
+  }
+  return hosts;
 }
 
 /* A path glob from burgee.json, as matched: "./" taken off. Validated by the config schema. */
