@@ -4,6 +4,12 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
 
+## From 1.0.0 to the next 1.x release (unreleased)
+
+Still settings schema version 1; every new key is optional. These rules tighten defaults, so a step that ran or asked in 1.0.0 can ask or be refused. Nothing scores lower.
+
+- **Coding agents' key files are secrets.** Reading, copying, archiving, or encoding `~/.fx/api-key` (and fx's other sign-in files), `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/anthropic/`, `~/.gemini/oauth_creds.json` (and Gemini CLI's other token files), or opencode's `auth.json` / `opencode.db` was tier 2 in 1.0.0 and is tier 3 now, and it closes the network for the rest of the session. If a task needs one of these, run it outside the agent. OpenRouter, Hugging Face, Groq, and Vercel key shapes in a tool's output now close the network too.
+
 ## From 0.10.0
 
 ### Behavior you will see

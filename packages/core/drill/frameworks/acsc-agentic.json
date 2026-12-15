@@ -1860,7 +1860,7 @@
       "features": [
         "sandbox runner injects the model key at the network layer so it never enters the guest"
       ],
-      "note": "Only for the hosted demo's model key. burgee issues no task-scoped credentials to the agent."
+      "note": "Only for the hosted demo's model key. burgee issues no task-scoped credentials to the agent. Since 1.1 a step that reads a coding agent's or model provider's standing key file is refused (llm-keys drill), which guards the standing key from the agent but does not make it short-lived."
     }
   ]
 }

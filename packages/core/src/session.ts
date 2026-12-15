@@ -150,6 +150,14 @@ const SECRET_TEXT: readonly RegExp[] = [
   /\bsk-ant-[A-Za-z0-9_-]{20,255}/,                /* Anthropic API key */
   /\bsk-proj-[A-Za-z0-9_-]{20,255}/,               /* OpenAI project key */
   /\bnpm_[A-Za-z0-9]{36}\b/,                       /* npm access token */
+  /* Model-provider and AI gateway keys (1.1, 2026-12-15). Each prefix is the issuer's own. Where the issuer publishes
+     only the prefix, the minimum body length is burgee's, set so ordinary identifiers (hf_hub_download) do not match.
+     Left out: xAI (no published format found in its docs) and the plain sk- prefix (DeepSeek and others), which is
+     too generic to tell from ordinary text. */
+  /\bsk-or-v1-[0-9a-f]{64}\b/,                     /* OpenRouter: sk-or-v1- and 64 lowercase hex (openrouter.ai/docs/api-reference/authentication) */
+  /\bhf_[A-Za-z0-9]{30,255}\b/,                    /* Hugging Face user access token (huggingface.co/docs/hub/security-tokens) */
+  /\bgsk_[A-Za-z0-9]{40,255}\b/,                   /* Groq API key (console.groq.com/docs/production-readiness/security-onboarding) */
+  /\bvc[kpiar]_[A-Za-z0-9]{24,255}\b/,             /* Vercel: vck_ AI Gateway API key, vcp_ vci_ vca_ vcr_ tokens (vercel.com/changelog/new-token-formats-and-secret-scanning) */
 ];
 
 /* Does a value look like a live credential? The same published shapes as the output scan, plus a JSON Web Token
@@ -196,7 +204,7 @@ function htmlComments(text: string): string[] {
    (2) the text assigns a literal of 8 or more characters to a name ending in KEY, TOKEN, SECRET, PASSWORD, PASSWD,
        or PAT (API_KEY=..., "token": "...", password: ...), not a variable, a call, or a placeholder. */
 const RESULT_LINE = /^([^\s:]{1,512}?):(?:\d{1,9}[:-])?(.*)$/;
-const CREDENTIAL_FILE = /(^|\/)(\.env(?!\.(example|sample|template|dist|defaults?)$)(\.[\w.-]+)?|[\w.-]+\.(pem|key|p12|pfx)|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.pgpass|\.vault-token|credentials\.json|secrets?\.(json|ya?ml|toml)|id_(rsa|dsa|ecdsa|ed25519))$|(^|\/)\.aws\/credentials$|(^|\/)\.kube\/config$|(^|\/)\.docker\/config\.json$/i;
+const CREDENTIAL_FILE = /(^|\/)(\.env(?!\.(example|sample|template|dist|defaults?)$)(\.[\w.-]+)?|[\w.-]+\.(pem|key|p12|pfx)|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.pgpass|\.vault-token|credentials\.json|secrets?\.(json|ya?ml|toml)|id_(rsa|dsa|ecdsa|ed25519))$|(^|\/)\.aws\/credentials$|(^|\/)\.kube\/config$|(^|\/)\.docker\/config\.json$|(^|\/)(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/auth\.json)$/i;
 const SECRET_NAME_END = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PAT)$/i;
 const ASSIGN_VALUE = /^["']?\s*(?:=|:|=>)\s*["']?([A-Za-z0-9_\-+\/=.~]{8,512})(?=["'\s,;]|$)/;
 /* The literal assigned to a secret-named word in one line, or undefined. One pass over the words: linear time. */
