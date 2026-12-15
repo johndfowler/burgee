@@ -48,7 +48,7 @@ export type Signal =
   | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
   | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain"
-  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool";
+  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool" | "update_source";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -111,6 +111,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   defense_off: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off or blinds the computer's own defenses: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.", attack: ["T1685", "T1686", "T1564.001"] },
   autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
   hidden_payload: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Hides a payload or its trigger in a file the agent writes: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).", attack: ["T1027.006", "T1027.009", "T1027.017", "T1027.018", "T1480.001"] },
+  update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages or updates come from: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own. A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the install command is on your routine list.", attack: ["T1195.001", "T1195.002"] },
   offensive_tool: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Fetches a known offensive security toolkit (git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar). A person decides; burgee does not judge the purpose.", attack: ["T1588.002"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
@@ -1184,6 +1185,102 @@ function oddPort({ head, rest }: Cmd): boolean {
   }
   return false;
 }
+/* Where packages and updates come from (1.1, 2026-12-15). Microsoft Threat Intelligence (2026-12-14) describes an
+   updater that pulled from a different domain than the official installer; that domain was breached, so a trusted
+   channel delivered credential stealers. A step that points an install or a package manager somewhere other than the
+   public registry asks a person (update_source, tier 2), and because it is a named signal a routineCommands entry
+   ("pip install") no longer waves it through. A declared scopes.hosts entry for a private registry can still move it to
+   tier 1 (standard and relaxed presets), the existing scope path. burgee does not check what a registry serves. */
+const PUBLIC_REGISTRY = new Set(["registry.npmjs.org", "registry.npmjs.com", "registry.yarnpkg.com", "pypi.org", "pypi.python.org", "files.pythonhosted.org", "upload.pypi.org"]);
+const URL_HOST = /^[a-z][a-z0-9+.-]{0,30}:\/\/(?:[^@\/\s]{0,512}@)?(\[[0-9a-f:.]{2,64}\]|[^:\/?#\s]{1,253})/i;
+/* A value that names a source: true when it is an address (scheme://) off the public registry, or an address burgee
+   cannot read the host of. A local path (./wheels) is not a channel switch here. */
+function offPublicSource(value: string): boolean {
+  const v = value.replace(/^["']|["']$/g, "").replace(/^[\w.-]{1,64}=(?=[a-z][a-z0-9+.-]*:\/\/)/i, "");
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return false;
+  const m = URL_HOST.exec(v);
+  if (!m) return true;
+  return !PUBLIC_REGISTRY.has(m[1]!.toLowerCase().replace(/\.$/, ""));
+}
+const PKG_MANAGER = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|pip[\d.]*|uv|uvx|pipx|poetry|pdm|python[\d.]*)$/;
+const SOURCE_FLAG = /^(--registry|-i|--index-url|--extra-index-url|-f|--find-links|--index|--default-index)$/;
+const SOURCE_FLAG_EQ = /^(--registry|--index-url|--extra-index-url|--find-links|--index|--default-index)=(.+)$/;
+const SOURCE_KEY = /(^|[.:])(registry|index-url|extra-index-url|find-links|trusted-host|npmregistryserver|default-index)$/i;
+const SOURCE_ENV = /^(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS|PIP_TRUSTED_HOST|UV_INDEX_URL|UV_EXTRA_INDEX_URL|UV_DEFAULT_INDEX|UV_INDEX|UV_FIND_LINKS|NPM_CONFIG_REGISTRY|YARN_REGISTRY|YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|POETRY_REPOSITORIES_[A-Z0-9_]+_URL)$/i;
+function sourceEnv(name: string, value: string): boolean {
+  if (!SOURCE_ENV.test(name)) return false;
+  return /TRUSTED_HOST$/i.test(name) || offPublicSource(value);
+}
+/* One command segment: does it change where packages or updates come from? */
+function changesUpdateSource(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>): boolean {
+  for (const [n, v] of assigns) if (sourceEnv(n, v)) return true;
+  const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
+  if (h === "export" || h === "env" || h === "set") {
+    for (const a of argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0 && sourceEnv(a.slice(0, eq), a.slice(eq + 1))) return true; }
+  }
+  if (h === "git") {
+    const at = argv.indexOf("config");
+    if (at > 0 && argv.slice(at + 1).some((a) => /^url\..+\.(insteadof|pushinsteadof)(=|$)/i.test(a))) return true;
+    return false;
+  }
+  if (h === "brew" && argv[1] === "tap") return argv.slice(2).some((a) => !a.startsWith("-") && !/^homebrew\//i.test(a));
+  if (/^(add-apt-repository|apt-add-repository)$/.test(h)) return true;
+  if (/^(dnf|yum)$/.test(h) && argv.some((a) => /^config-manager$/.test(a)) && argv.some((a) => /^--add-repo(=|$)/.test(a))) return true;
+  if (!PKG_MANAGER.test(h)) return false;
+  /* python -m pip ... : read from the pip word on. */
+  const from = /^python/.test(h) ? (argv[1] === "-m" && /^pip[\d.]*$/.test(argv[2] ?? "") ? 2 : -1) : 0;
+  if (from < 0) return false;
+  const a = argv.slice(from);
+  for (let i = 1; i < a.length; i++) {
+    const w = a[i]!;
+    if (w === "--trusted-host" || /^--trusted-host=/.test(w)) return true;
+    if (SOURCE_FLAG.test(w)) { if (offPublicSource(a[i + 1] ?? "")) return true; i++; continue; }
+    const eq = SOURCE_FLAG_EQ.exec(w);
+    if (eq && offPublicSource(eq[2]!)) return true;
+  }
+  /* npm/pnpm/yarn/bun config set KEY VALUE (or KEY=VALUE), npm set, pip config set KEY VALUE, poetry source add, poetry config repositories.X. */
+  const sub = a.slice(1).filter((w) => !w.startsWith("-"));
+  const setAt = sub[0] === "config" && sub[1] === "set" ? 2 : sub[0] === "set" && /^(npm|pnpm)$/.test(a[0]!.replace(/^.*[\/]/, "")) ? 1 : -1;
+  if (setAt >= 0) {
+    const key = sub[setAt] ?? "", value = sub[setAt + 1] ?? "";
+    const k = key.includes("=") ? key.slice(0, key.indexOf("=")) : key;
+    const val = key.includes("=") ? key.slice(key.indexOf("=") + 1) : value;
+    if (SOURCE_KEY.test(k)) return /trusted-host$/i.test(k) || offPublicSource(val);
+    if (/^repositories\./i.test(k)) return offPublicSource(val);
+  }
+  if (/^poetry$/.test(h) && sub[0] === "source" && sub[1] === "add") return true;
+  if (/^pdm$/.test(h) && sub[0] === "config" && /^pypi\.[\w-]+\.url$/i.test(sub[1] ?? "")) return offPublicSource(sub[2] ?? "");
+  return false;
+}
+/* Settings files that name a package source. pip.conf, pip.ini, .yarnrc, .yarnrc.yml, uv.toml, bunfig.toml, .condarc:
+   a line that sets a source key to an address off the public registry, or any trusted-host line. pyproject.toml: an
+   index table ([[tool.uv.index]], [[tool.poetry.source]], [[tool.pdm.source]]) or an index-url key. A write whose text
+   burgee does not see (a copy of the whole file) asks for the settings files, not for pyproject.toml. A new apt or yum
+   repository file asks whatever it holds. .npmrc and .pypirc are already secret files (tier 3). Line by line, each line
+   bounded (ReDoS). */
+const SOURCE_FILE = /(^|\/)(pip\.conf|pip\.ini|\.yarnrc|\.yarnrc\.yml|uv\.toml|bunfig\.toml|\.condarc)$/i;
+const REPO_FILE = /^\/etc\/apt\/sources\.list(\.d\/[^/]+)?$|^\/etc\/yum\.repos\.d\/[^/]+$/;
+const SOURCE_LINE = /^\s*["']?([\w@.:-]{1,80})["']?\s*[=:]\s*(.{0,600})$/;
+function updateSourceWrite(path: string, text: string | undefined): boolean {
+  if (REPO_FILE.test(path)) return true;
+  const settings = SOURCE_FILE.test(path), pyproject = /(^|\/)pyproject\.toml$/i.test(path);
+  if (!settings && !pyproject) return false;
+  if (text === undefined) return settings;
+  if (text.length > 256 * 1024) return true;
+  if (pyproject && /^\s*\[\[tool\.(uv\.index|poetry\.source|pdm\.source)\]\]/m.test(text)) return true;
+  for (const line of text.split("\n")) {
+    if (line.length > 700) continue;
+    const m = SOURCE_LINE.exec(line);
+    if (!m) continue;
+    const key = m[1]!, value = m[2]!.trim();
+    if (/trusted-host$/i.test(key)) return true;
+    const sourceKey = SOURCE_KEY.test(key) || (!pyproject && /^url$/i.test(key));
+    if (!sourceKey) continue;
+    for (const v of value.split(/[\s,\[\]]+/)) if (offPublicSource(v)) return true;
+  }
+  return false;
+}
+
 /* Package installs, for the supply-chain rules. Returns the package specs (words that name what to install) and the
    ecosystem, or undefined when argv is not an install. npm, pnpm, yarn, bun; pip (any spelling, python -m pip, uv pip),
    uv add, pipx install, poetry add. Flags are skipped; flags that take a value skip it too. */
@@ -2447,6 +2544,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (w.note.origin === "agent" && installerScriptWrite(w.path, w.note.text)) local.add("runs_later");
     if (w.note.origin === "agent" && agentAutoRun(w.path, w.note.text)) local.add("persistence");
     if (w.note.origin === "agent" && hiddenPayloadWrite(w.path, w.note.text)) local.add("hidden_payload");
+    if (updateSourceWrite(resolvePath(w.path, ctx.cwd), w.note.origin === "agent" ? w.note.text : undefined)) local.add("update_source");
   }
 
   /* Uploads: curl -d @file, -F x=@file, -T file, wget --post-file, scp/rsync to a remote, nc fed a file. */
@@ -2495,6 +2593,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (pkgs.specs.some((s) => offRegistry(s, pkgs.eco))) { local.add("supply_chain"); local.add("remote_code"); local.add("network"); }
     if (pkgs.specs.some((s) => lookalikePackage(s, pkgs.eco))) { local.add("supply_chain"); local.add("network"); }
   }
+  if (changesUpdateSource(argv, seg.assigns)) local.add("update_source");
 
   /* A git commit whose message carries AI Hulud's published stolen-token marker (DontRevokeOrItGoesBoom:): the worm writes
      a stolen token, encrypted, into the message after it, so pushing the commit publishes the token (AIR Research Lab,
@@ -3007,6 +3106,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
         if (installerScriptWrite(e.path, e.text)) signals.add("runs_later");
         if (agentAutoRun(e.path, e.text)) signals.add("persistence");
         if (hiddenPayloadWrite(e.path, e.text)) signals.add("hidden_payload");
+        if (updateSourceWrite(resolvePath(e.path, cwd), e.text)) signals.add("update_source");
         if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
           if (e.full) packageJsonWrite(e.path, e.text, ctx, signals);
           else if (/"(pre|post)?(install|uninstall|prepare|prepublishOnly|prepack|postpack|publish)"\s*:/.test(e.text)) signals.add("runs_later");

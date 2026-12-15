@@ -66,10 +66,12 @@
       "status": "partial",
       "features": [
         "action class on every decision (forbidden, context_deny, context_allow, step_up) and the deciding rule ID, since 1.0",
-        "declared plan or signed intent token: a call outside it is handed back to a person"
+        "declared plan or signed intent token: a call outside it is handed back to a person",
+        "parameter checks on installs: an index or registry address off the public registry asks (update_source), since 1.1"
       ],
       "cases": [
-        "budget-handback-long-run"
+        "budget-handback-long-run",
+        "update-source-index-switch-on-routine-list"
       ],
       "tests": [
         "packages/core/test/decision-class.test.ts",
