@@ -6,13 +6,15 @@ Most people want the gate, [`@johndfowler/burgee`](https://github.com/johndfowle
 
 ## Install
 
-burgee is not on npm yet. Install it from the release tarballs (or tarballs you packed from a clone with `pnpm pack`). Node.js 22 or newer.
+From 1.1.0 the core is on npm (published by hand, so 1.1.0 has no npm provenance; its SHA-512 matches the release tarball). Node.js 22 or newer.
 
 ```sh
-npm install ./johndfowler-burgee-core-X.Y.Z.tgz
+npm install @johndfowler/burgee-core
 ```
 
-To install the gate as well, give npm both tarballs in one command; see [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
+Or install it from the release tarball (or one you packed from a clone with `pnpm pack`): `npm install ./johndfowler-burgee-core-X.Y.Z.tgz`.
+
+The gate (`@johndfowler/burgee`) is not on npm yet. To install it as well, give npm both tarballs in one command; see [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
 
 Check a download before you install it: [docs/VERIFY.md](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md) (`sha256sum -c SHA256SUMS`, then `gh attestation verify`). That proves where the file was built, not that the code is safe.
 

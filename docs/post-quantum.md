@@ -38,7 +38,7 @@ The ledger's hash chain, the self-check's file pins, and the release `SHA256SUMS
 These protect burgee's releases and sites, but the cryptography belongs to someone else. burgee does not add a signing key or secret of its own to work around them ([ADR 0016](adr/0016-self-check-and-release-provenance.md)).
 
 - **Release provenance.** Release files are attested keylessly through GitHub OIDC and Sigstore ([VERIFY.md](VERIFY.md)). Those signatures use elliptic-curve keys (ECDSA P-256), which are quantum-vulnerable. When GitHub and Sigstore offer a post-quantum or hybrid attestation, the release workflow can switch to it. `SHA256SUMS` itself is a list of hashes and is fine; what a quantum forger could fake is the signed statement of where the files came from.
-- **npm.** burgee is not on npm yet. When it is, `npm publish --provenance` uses the same Sigstore signing, and npm's registry signatures are npm's.
+- **npm.** Only `@johndfowler/burgee-core` is on npm so far (1.1.0, published by hand, so without npm provenance). Once npm trusted publishing is switched on, the release workflow publishes with `npm publish --provenance`, which uses the same Sigstore signing, and npm's registry signatures are npm's.
 - **TLS.** burgee's sites run on Vercel, and its domains use Cloudflare for DNS. Which key exchanges TLS offers is set by those platforms. A hybrid post-quantum key exchange (X25519MLKEM768, which combines X25519 with ML-KEM-768 from FIPS 203) protects traffic against being recorded now and decrypted later.
 
 ## TLS check: which hosts negotiate a hybrid post-quantum key exchange
