@@ -4,7 +4,7 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
 
-## From 1.0.0 to the next 1.x release (unreleased)
+## From 1.0.0 to 1.1.0
 
 Still settings schema version 1; every new key is optional. These rules tighten defaults, so a step that ran or asked in 1.0.0 can ask or be refused. Nothing scores lower.
 

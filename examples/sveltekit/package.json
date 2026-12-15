@@ -1,6 +1,6 @@
 {
   "name": "@johndfowler/burgee-example-sveltekit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Example integration: SvelteKit route and UI calling @johndfowler/burgee-core deterministically.",
   "license": "MIT",
