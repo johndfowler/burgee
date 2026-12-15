@@ -1,6 +1,6 @@
 # Upgrading to 1.0
 
-This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.md](../CHANGELOG.md), which lists every change by release. From 1.0.0 burgee follows Semantic Versioning; [API.md](API.md) says what is public and what counts as breaking.
+This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.md](https://github.com/johndfowler/burgee/blob/main/CHANGELOG.md), which lists every change by release. From 1.0.0 burgee follows Semantic Versioning; [API.md](API.md) says what is public and what counts as breaking.
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
 
@@ -29,7 +29,7 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 
 `burgee.json` is now **settings schema version 1**, frozen for 1.x. Nothing to change: a 0.x file without `"version"` reads as version 1, and every key it can hold still works. Optional:
 
-- Add `"version": 1` and `"$schema": "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json"` for editor completion and checks ([`burgee.schema.json`](../burgee.schema.json)).
+- Add `"version": 1` and `"$schema": "https://raw.githubusercontent.com/johndfowler/burgee/main/burgee.schema.json"` for editor completion and checks ([`burgee.schema.json`](https://github.com/johndfowler/burgee/blob/main/burgee.schema.json)).
 - An unknown key was already an error in 0.x; the message now names the full key path and the closest known key (`"budget.capp" (did you mean "budget.cap"?)`).
 - A `"version"` other than 1 is refused (fail closed).
 

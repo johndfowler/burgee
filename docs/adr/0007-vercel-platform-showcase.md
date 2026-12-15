@@ -11,12 +11,12 @@ When extending `burgee` across Vercel's Agent Stack, Core Platform, Security, To
 
 ## Decision
 
-Keep [`@johndfowler/burgee-core`](../../packages/core/src/index.ts) zero-dependency and purely synchronous, and organize the rest of the repository around it as a Turborepo monorepo (`packages/*` and `examples/*`):
+Keep [`@johndfowler/burgee-core`](https://github.com/johndfowler/burgee/blob/main/packages/core/src/index.ts) zero-dependency and purely synchronous, and organize the rest of the repository around it as a Turborepo monorepo (`packages/*` and `examples/*`):
 
 1. **Deterministic scoring stays model-free.** Neither Vercel AI SDK, Vercel AI Gateway, nor remote scoring may ever lower a tier (`Math.max(localTier, remoteTier)`). Post-hoc explanations (`/api/explain`) validate fixed decision codes and signal arrays with `z.strictObject` before calling AI Gateway, rejecting raw commands or paths.
 2. **Isolation via Vercel Sandbox.** Live `fx` demo runs execute inside `@vercel/sandbox` micro-VMs with SHA-256 binary verification and Layer 7 (L7) network policy header injection so real AI Gateway credentials never enter guest VM memory.
 3. **Durable human approvals and policy controls.** Long-lived tier-2 questions use Vercel Workflow SDK hooks (`workflow`), Chat SDK (`chat`), and scoped Vercel Connect / Hash-based Message Authentication Code (HMAC) credentials, while Flags SDK (`flags`) adjusts non-weakening controls without redeploying and fails closed on timeout or malformed input.
-4. **Honest separation of core vs. example integrations.** Framework showcases (`Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI`, `xmcp`) live strictly under [`examples/`](../../examples/) and are labeled as examples in code and [`COVERAGE.md`](../../COVERAGE.md). Enterprise-only or separate-credit features (`Passport`, `Vercel Agent`, `v0`) are skipped explicitly rather than faked or billed outside Token Pass.
+4. **Honest separation of core vs. example integrations.** Framework showcases (`Nuxt`, `SvelteKit`, `Nitro`, `TanStack Start`, `FastAPI`, `xmcp`) live strictly under [`examples/`](https://github.com/johndfowler/burgee/tree/main/examples) and are labeled as examples in code and [`COVERAGE.md`](https://github.com/johndfowler/burgee/blob/main/COVERAGE.md). Enterprise-only or separate-credit features (`Passport`, `Vercel Agent`, `v0`) are skipped explicitly rather than faked or billed outside Token Pass.
 
 ## Consequences
 
@@ -33,4 +33,4 @@ A review of the Vercel stack found that parts of points 3 and 4 did not serve th
 - **Cut: Chat SDK.** The web adapter trusted a reviewer name from a header anyone could set. A Slack version with signature checks and an approver list may come back later.
 - **Cut: Vercel Connect.** It never proved who the reviewer was.
 - **Cut: the Nuxt, TanStack Start, and xmcp examples.** They duplicated the Nitro example, the other TypeScript examples, and `mcp.johndfowler.com`.
-- **Fluid compute** is listed in [`COVERAGE.md`](../../COVERAGE.md) as a platform default, not a feature burgee wires up. Its many-instance model is why in-memory state here (spend cap, event timeline, reviewer list) is best effort only.
+- **Fluid compute** is listed in [`COVERAGE.md`](https://github.com/johndfowler/burgee/blob/main/COVERAGE.md) as a platform default, not a feature burgee wires up. Its many-instance model is why in-memory state here (spend cap, event timeline, reviewer list) is best effort only.

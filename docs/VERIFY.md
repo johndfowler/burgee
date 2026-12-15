@@ -4,7 +4,7 @@ burgee carries its author's name, so every release can be checked: that the file
 
 ## What a release has
 
-From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.github/workflows/release.yml`](../.github/workflows/release.yml), which attaches these files to the GitHub Release for that tag:
+From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.github/workflows/release.yml`](https://github.com/johndfowler/burgee/blob/main/.github/workflows/release.yml), which attaches these files to the GitHub Release for that tag:
 
 | File | What it is |
 | --- | --- |
@@ -46,7 +46,7 @@ commit="$(gh attestation verify johndfowler-burgee-X.Y.Z.tgz --repo johndfowler/
 gh api "repos/johndfowler/burgee/compare/main...$commit" --jq .status
 ```
 
-All three must pass. `sha256sum -c` prints `OK` per file; `gh attestation verify` prints `✓ Verification succeeded!` and the commit the workflow ran on; step 3 prints `identical` or `behind`. If any fails (step 3 printing `ahead` or `diverged` means the commit is not on `main`), do not use the file, and please report it ([SECURITY.md](../SECURITY.md)).
+All three must pass. `sha256sum -c` prints `OK` per file; `gh attestation verify` prints `✓ Verification succeeded!` and the commit the workflow ran on; step 3 prints `identical` or `behind`. If any fails (step 3 printing `ahead` or `diverged` means the commit is not on `main`), do not use the file, and please report it ([SECURITY.md](https://github.com/johndfowler/burgee/blob/main/SECURITY.md)).
 
 Pin both flags. `--signer-workflow` alone accepts a file built from any ref by a workflow at that path; `--source-ref` ties it to the tag you asked for. Step 3 matters because the release workflow's own "is the tag on `main`" check runs from the tagged commit, so whoever controls that commit controls that check too.
 
@@ -78,7 +78,7 @@ pnpm install && pnpm --filter @johndfowler/burgee-core --filter @johndfowler/bur
 pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination ./burgee-pack
 ```
 
-`pnpm pack` writes the core's real version in place of `workspace:*`, so the packed gate asks for `@johndfowler/burgee-core` at the same version. Tested on 2026-12-11 with 0.4.0 tarballs packed this way, Node.js 22 and npm 10.9: both the project install and `npm install -g` (into a temporary prefix) installed, and `burgee --version` printed `0.4.0`. A packed tarball you built yourself has no attestation; the checks above apply to release files only. [`packages/proxy/test/packaging.test.ts`](../packages/proxy/test/packaging.test.ts) packs both packages in CI and fails if either tarball lacks `README.md` or `LICENSE` or still names a `workspace:` dependency.
+`pnpm pack` writes the core's real version in place of `workspace:*`, so the packed gate asks for `@johndfowler/burgee-core` at the same version. Tested on 2026-12-11 with 0.4.0 tarballs packed this way, Node.js 22 and npm 10.9: both the project install and `npm install -g` (into a temporary prefix) installed, and `burgee --version` printed `0.4.0`. A packed tarball you built yourself has no attestation; the checks above apply to release files only. [`packages/proxy/test/packaging.test.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/test/packaging.test.ts) packs both packages in CI and fails if either tarball lacks `README.md` or `LICENSE` or still names a `workspace:` dependency.
 
 ## What this proves, and what it does not
 
@@ -90,10 +90,10 @@ pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-
 
 **It does not prove:**
 
-- **That the code is safe, correct, or free of bugs.** Provenance says where a file came from, not what it does. burgee's limits are in the [README](../README.md#limits-and-threat-model) and the [threat model](threat-model.md).
+- **That the code is safe, correct, or free of bugs.** Provenance says where a file came from, not what it does. burgee's limits are in the [README](https://github.com/johndfowler/burgee/blob/main/README.md#limits-and-threat-model) and the [threat model](threat-model.md).
 - **That the maintainer's account was not taken over.** Someone holding the maintainer's GitHub session or a token with enough scope can push a tag and run this same workflow, and the result verifies like a real release. Provenance proves where a file was built, not who asked for it.
 - **That the person you trust wrote every line.** It shows which commit was built. Who wrote that commit, and who reviewed it, is in the repository's history, not in the attestation.
-- **That nothing upstream was compromised.** A dependency, a GitHub Action, the runner, GitHub, or Sigstore could in principle be compromised. Every action in the workflow is pinned to a full commit SHA ([DEPENDENCIES.md](../DEPENDENCIES.md)), and the SBOM lists the dependencies, but neither one vouches for them.
+- **That nothing upstream was compromised.** A dependency, a GitHub Action, the runner, GitHub, or Sigstore could in principle be compromised. Every action in the workflow is pinned to a full commit SHA ([DEPENDENCIES.md](https://github.com/johndfowler/burgee/blob/main/DEPENDENCIES.md)), and the SBOM lists the dependencies, but neither one vouches for them.
 - **Anything about a file that has no attestation**, including anything built locally from a clone. Build from source when you want to read what you run.
 
 ## The container image
