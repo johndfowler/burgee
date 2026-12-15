@@ -85,7 +85,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@johndfowler/burgee` | 1.0.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
 | `ai` | 7.1.2 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
-| `eve` | 1.11.0 | Apache-2.0 | MCP server runtime for the scorer package. |
+| `eve` | 1.12.0 | Apache-2.0 | MCP server runtime for the scorer package. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
 ### Development
