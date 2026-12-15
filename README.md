@@ -393,7 +393,8 @@ burgee comes from one place. Anything else using the name is not this project.
 - **Container:** `ghcr.io/johndfowler/burgee` only, published from 0.5.0 on, each version with a build provenance attestation ([docs/VERIFY.md](docs/VERIFY.md#the-container-image)).
 - **Homebrew:** the tap `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only, published from 1.0.0 on.
 - **`npm i burgee` and `npx burgee` install an unrelated project** by another author that also ships a `burgee` command. Do not use them for this gate, and do not let an agent "fix" a missing command by installing them.
-- There is no GitHub Pages site, Discord, app download, or binary anywhere else. Reports go to [SECURITY.md](SECURITY.md); the maintainer never asks you to authorize an app or follow a link outside github.com.
+- **Docs site:** [johndfowler.github.io/burgee](https://johndfowler.github.io/burgee/), published by GitHub Pages from `docs/` on `main` of this repository.
+- There is no Discord, app download, or binary anywhere else. Reports go to [SECURITY.md](SECURITY.md); the maintainer never asks you to authorize an app or follow a link outside github.com and the docs site above.
 
 ### Check a download
 
