@@ -14,6 +14,8 @@ Still settings schema version 1; every new key is optional. These rules tighten 
 
 New records, nothing tighter: the rotate list adds a ledger `context` record with `change: "credential_exposed"` and a `credential` field, and an event-sink notice with `code: "credential_exposed"` and `credential`. A ledger or event reader that rejects unknown codes or fields needs to accept these. `"exposure": {"report": false}` hides the printed list.
 
+New records, nothing tighter by default: the outcome check adds a ledger `turn` record per prompt turn (counts and a stop code; `claim` with `outcomes.claimCheck: "phrases"`), a `context` record with `change: "outcome_mismatch"` and `turn`, an event-sink notice with `code: "outcome_mismatch"`, `turn`, and `unresolved`, and one stderr line for a turn whose failed steps were not retried successfully. With the defaults burgee reads no agent text and the exit code is unchanged; `outcomes.onMismatch: "fail"` makes a mismatch exit 1.
+
 ## From 0.10.0
 
 ### Behavior you will see

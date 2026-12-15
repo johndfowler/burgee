@@ -146,7 +146,7 @@ const { wagClient } = await import("./wag.js");
 const { errorClassOf, runGate } = await import("./proxy.js");
 const { formatDrift } = await import("./core/index.js");
 const { agentEnv, httpEventSink, remoteApprovalHandler } = await import("./event-sink.js");
-const { colorOn, formatDecision, formatExposedNote, formatRotateList, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
+const { colorOn, formatDecision, formatExposedNote, formatMismatchNote, formatRotateList, formatTurnNote, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
 
 const { existsSync } = await import("node:fs");
 const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
@@ -272,6 +272,7 @@ status?.start();
 
 /* Fail closed at the top as well: if the gate itself stops on an exception, print the error's class name only (its
    message and stack can carry the command text), stop the agent, and exit 1. Per-step errors never get here. */
+let mismatches = 0;
 const gateDone = runGate(client, agent, {
   config,
   personAvailable: !values["no-person"],
@@ -286,10 +287,17 @@ const gateDone = runGate(client, agent, {
   ...(ledger ? { ledger, onLedgerError: (e: Error) => process.stderr.write(`burgee: the decision ledger stopped: ${e.message}\n`) } : {}),
   onNotice: status ? (n) => {
     if (n.code === "credential_exposed") { if (config.exposure.report && n.credential) status.note(formatExposedNote(n.credential)); return; }
+    if (n.code === "outcome_mismatch") { status.note(formatMismatchNote(n)); return; }
     status.note(n.code === "cost_pressure"
       ? `burgee: cost pressure: ${n.pressure === "cap_80" ? "80% of the budget is spent" : "this step cost well above the recent steps"} (${n.spent} of ${n.cap} points)`
       : `burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`);
   } : undefined,
+  /* 1.1 outcome check: one line per turn with an unresolved failed step; mismatches decide the exit code under "fail". */
+  onTurn: (t) => {
+    if (t.mismatch) mismatches++;
+    const line = formatTurnNote(t);
+    if (line && status) status.note(line);
+  },
   onExposure: status && config.exposure.report ? (r) => { for (const l of formatRotateList(r)) status.note(l); } : undefined,
   onDecision: status ? (e) => {
     status.note(formatDecision(e, color, { theme }));
@@ -316,4 +324,9 @@ await Promise.allSettled(pendingSinks);
 await remote?.close();
 await provider?.shutdown();
 if (child.exitCode === null) child.kill();
+/* outcomes.onMismatch "fail" (1.1, for CI with --no-person): exit 1 when any turn claimed success over an unresolved failure. */
+if (mismatches > 0 && config.outcomes.onMismatch === "fail") {
+  if (!quiet) process.stderr.write(`burgee: ${mismatches} turn${mismatches === 1 ? "" : "s"} read as done while a failed step stayed unresolved; exit 1 (outcomes.onMismatch "fail")\n`);
+  process.exit(1);
+}
 process.exit(0);

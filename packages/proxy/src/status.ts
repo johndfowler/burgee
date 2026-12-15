@@ -372,3 +372,13 @@ export function formatRotateList(r: { credentials: ReadonlyArray<{ credential: C
 }
 /* The status-line note for a credential class the session saw for the first time. */
 export const formatExposedNote = (c: CredentialClass): string => `burgee: the session saw ${CREDENTIAL_TEXT[c]} (${c}); it is on the rotate list`;
+
+/* The outcome check (1.1, ADR 0020). One line for a turn that ended with a failed step not retried successfully, and
+   one for a turn whose final message read as done while that was so. Counts only. burgee's count is the agent's own
+   report of each step, not a check of the work. */
+export function formatTurnNote(r: { turn: number; steps: number; unresolvedFailed: number }): string | undefined {
+  if (r.unresolvedFailed <= 0) return undefined;
+  return `burgee: turn ${r.turn}: ${r.unresolvedFailed} of ${r.steps} step${r.steps === 1 ? "" : "s"} failed and ${r.unresolvedFailed === 1 ? "was" : "were"} not retried successfully. Check any "done" against the ledger.`;
+}
+export const formatMismatchNote = (r: { turn?: number; unresolved?: number }): string =>
+  `burgee: outcome mismatch: turn ${r.turn ?? "?"}'s final message reads as done while ${r.unresolved ?? 0} failed step${r.unresolved === 1 ? "" : "s"} stayed unresolved (a phrase match, not a check of the work)`;
