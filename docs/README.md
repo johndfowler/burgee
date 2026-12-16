@@ -1,6 +1,10 @@
+<p><img src="assets/burgee-symbol-256.png" width="96" height="96" alt="burgee: a red swallowtail flag on a dark rounded square"></p>
+
 # burgee docs
 
-Start with the [main README](https://github.com/johndfowler/burgee/blob/main/README.md): what burgee is, the proof, the limits, and how to use it with fx.
+burgee is a host-agnostic blast-radius gate for coding agents: an ACP proxy for fx (the most-tested host), `burgee hook` for Claude Code and Codex, and a `burgee acs` Guardian for ACS hosts (experimental). Model-agnostic by design: it judges the command, not the model.
+
+Start with the [main README](https://github.com/johndfowler/burgee/blob/main/README.md): what burgee is, the proof, the limits, and how to use it with each host.
 
 ## Guides
 
