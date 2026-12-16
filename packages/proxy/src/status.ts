@@ -4,6 +4,7 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 import { ATTACK, clipLabel, mcpLabel, CREDENTIAL_TEXT, FACTS, REASON_TEXT, tierOf, type CredentialClass, type PlanCode, type Reason, type Signal } from "./core/index.js";
 import type { Preset } from "./scopes.js";
+import { BUDGET_STATE_TEXT, type BudgetStateProblem } from "./budget-state.js";
 
 export const FLAG = "🚩";
 export const BRAND = `${FLAG} burgee`;
@@ -392,4 +393,13 @@ export function formatMcpNote(n: { mcpChange?: keyof typeof MCP_NOTE_TEXT; serve
   const server = mcpLabel(n.server ?? "other");
   const name = n.mcpChange === "tool_added" ? `${server}/${mcpLabel(n.mcpTool ?? "other")}` : server;
   return `burgee: MCP ${what} changed mid-session (${change}: ${name}); session is now strict`;
+}
+
+/* Budget v2 (1.2, budget.stateFile): the budget state file could not be used, so every call that costs points is
+   refused. One line per problem (again only after the file worked in between). A fixed code and fixed words, never the
+   path or the command.
+   burgee: budget_state: the budget state file could not be used (corrupt: it is not a burgee budget state file); calls that cost points are refused (fail closed) */
+export function formatBudgetStateNote(n: { budgetProblem?: BudgetStateProblem }): string {
+  const p = n.budgetProblem ?? "unreadable";
+  return `burgee: budget_state: the budget state file could not be used (${p}: ${BUDGET_STATE_TEXT[p]}); calls that cost points are refused (fail closed)`;
 }

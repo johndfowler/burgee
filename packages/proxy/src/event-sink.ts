@@ -36,7 +36,7 @@ export const ExportedDecisionSchema = z.strictObject({
 export const ExportedNoticeSchema = z.strictObject({
   type: z.literal("notice"),
   sessionId: SafeLabel,
-  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch", "mcp_changed"]),
+  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch", "mcp_changed", "budget_state"]),
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
@@ -55,6 +55,8 @@ export const ExportedNoticeSchema = z.strictObject({
   mcpChange: z.enum(["server_added", "server_changed", "tool_added"]).optional(),
   server: McpLabel.optional(),
   mcpTool: McpLabel.optional(),
+  /* 1.2: with code budget_state, why the budget state file could not be used. A fixed code, never the path. */
+  budgetProblem: z.enum(["unreadable", "corrupt", "wrong_version", "unwritable", "locked", "missing", "full"]).optional(),
   timestamp: z.string().datetime(),
 });
 

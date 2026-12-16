@@ -18,12 +18,14 @@
 
    Concurrency: a lock file (<store>.lock, created with O_CREAT|O_EXCL) serializes check-then-record across burgee
    processes; the new store is written to a temporary file, flushed, and renamed over the old one, so a reader sees the
-   old store or the new one, never half of either. A lock left by a killed process is not broken automatically (that
-   could let two runs claim the same token); burgee waits briefly, then fails closed and names the lock file.
+   old store or the new one, never half of either (locked-file.ts, shared with the budget state file). A lock left by a
+   killed process is not broken automatically (that could let two runs claim the same token); burgee waits briefly,
+   then fails closed and names the lock file.
 
    Node.js built-ins only (node:fs, node:crypto). No network. No new dependency. */
-import { createHash, randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dropLock, errnoOf, takeLock, writeAtomic } from "./locked-file.js";
 import type { IntentResult } from "./intent-token.js";
 
 export const REPLAY_STORE_VERSION = 1;
@@ -32,7 +34,6 @@ export const REPLAY_STORE_VERSION = 1;
 export const MAX_USED_ENTRIES = 10_000;
 /* How long to wait for another burgee to release the lock before failing closed. */
 export const REPLAY_LOCK_WAIT_MS = 2_000;
-const LOCK_POLL_MS = 20;
 
 export type UsedEntry = { id: string; until: number };
 export type ReplayStore = { version: 1; used: UsedEntry[] };
@@ -78,22 +79,7 @@ export function admit(store: ReplayStore, entry: UsedEntry, nowSeconds: number):
   return { outcome: "claimed", next: { version: REPLAY_STORE_VERSION, used: [...live, entry] } };
 }
 
-const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const code = (e: unknown) => (e as NodeJS.ErrnoException)?.code;
-
-function lock(file: string, waitMs: number): number {
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try {
-      const fd = openSync(file, "wx", 0o600);
-      writeSync(fd, `${process.pid}\n`);
-      return fd;
-    } catch (e) {
-      if (code(e) !== "EEXIST" || Date.now() >= deadline) throw new Error(code(e) === "EEXIST" ? `the lock is held (remove ${file} if no burgee is running)` : `could not create the lock (${code(e) ?? "error"})`);
-      sleep(LOCK_POLL_MS);
-    }
-  }
-}
+const code = errnoOf;
 
 function readStore(file: string): ReplayStore {
   let text: string;
@@ -104,29 +90,19 @@ function readStore(file: string): ReplayStore {
   try { return parseReplayStore(text); } catch (e) { throw new Error(`the store is not a burgee replay store (${(e as Error).message})`); }
 }
 
-function writeStore(file: string, store: ReplayStore): void {
-  const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  const fd = openSync(tmp, "wx", 0o600);
-  try {
-    writeSync(fd, formatReplayStore(store));
-    fsyncSync(fd);
-  } catch (e) { closeSync(fd); try { unlinkSync(tmp); } catch { /* already gone */ } throw e; }
-  closeSync(fd);
-  try { renameSync(tmp, file); } catch (e) { try { unlinkSync(tmp); } catch { /* already gone */ } throw e; }
-}
+function writeStore(file: string, store: ReplayStore): void { writeAtomic(file, formatReplayStore(store)); }
 
 /* Records an id in the store at file, under the lock. Returns claimed, replayed, or full; throws when the store cannot
    be used (the caller fails closed). */
 export function recordUse(file: string, entry: UsedEntry, o: { now: number; lockWaitMs?: number }): Admission["outcome"] {
   const lockFile = replayLockOf(file);
-  const fd = lock(lockFile, o.lockWaitMs ?? REPLAY_LOCK_WAIT_MS);
+  const fd = takeLock(lockFile, o.lockWaitMs ?? REPLAY_LOCK_WAIT_MS);
   try {
     const a = admit(readStore(file), entry, Math.floor(o.now / 1000));
     if (a.outcome === "claimed") writeStore(file, a.next);
     return a.outcome;
   } finally {
-    closeSync(fd);
-    try { unlinkSync(lockFile); } catch { /* removed by hand; nothing to undo */ }
+    dropLock(fd, lockFile);
   }
 }
 

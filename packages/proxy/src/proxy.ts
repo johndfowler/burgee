@@ -27,6 +27,10 @@
    resume) and each server's first tools/list seen over the connection (MCP over ACP, mcp/message) are pinned; a server
    added or changed, or a tool added, later in the session taints it (it runs as if the preset were strict), with a
    signed context record per change (labels only). Names only, never descriptions or behavior.
+   Budget v2 (1.2, opt-in, budget.stateFile; budget-state.ts): the budget lives in a local state file, so it survives a
+   restart. A step that costs points reserves them in the file (re-checked against the cap under the file's lock) before
+   it is allowed or sent to a person, settles when its result arrives, and is released when it never ran. A file burgee
+   cannot use refuses every call that costs points (budget_state). Left out or null: the budget stays in memory.
    An exception while scoring or learning a step also fails closed: that one step is refused (reason internal_error,
    tier 3), the session's taint only goes on, and the gate keeps answering later requests. Only the thrown value's class
    name is reported; its message and stack can carry the command, so they are never printed or recorded. */
@@ -46,6 +50,7 @@ import { approvalText, fullActionOf, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
 import { receiptIdentity, TURN_STOPS, type Ledger, type TurnStop } from "./ledger.js";
 import type { SelfChange } from "./integrity.js";
+import { BudgetStateError, type BudgetStateProblem, type BudgetStore } from "./budget-state.js";
 
 /* Only what the gate reads is checked. Loose objects: agents add fields (fx adds toolCall.name). */
 const PermissionParams = z.looseObject({
@@ -85,7 +90,7 @@ export type GateEvent = {
 /* Something the gate noticed outside a permission request. Fixed codes only. */
 export type GateNotice = {
   sessionId: string;
-  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch" | "mcp_changed";
+  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch" | "mcp_changed" | "budget_state";
   tool?: string;
   kind?: string;
   tier?: 1 | 2 | 3;
@@ -106,6 +111,8 @@ export type GateNotice = {
   mcpChange?: McpTaintingChange;
   server?: string;
   mcpTool?: string;
+  /* For budget_state (1.2, budget v2): why the budget state file could not be used. A fixed code, never the path. */
+  budgetProblem?: BudgetStateProblem;
 };
 
 /* The MCP pinning changes that taint a session, and so get a notice (a removal is recorded only). */
@@ -210,6 +217,9 @@ export type GateOptions = {
   onSelfChanged?: (c: SelfChange) => void;
   /* Called when the gate caught an exception while scoring or learning a step (fail closed). Class name only. */
   onInternalError?: (e: GateInternalError) => void;
+  /* Budget v2 (1.2, budget.stateFile): the budget's state file, already opened (budget-state.ts, budgetStore + open).
+     Left out: the budget is kept in memory, as before. */
+  budgetStore?: BudgetStore;
 };
 
 /* Everything the gate keeps for one session. In memory only. */
@@ -273,7 +283,9 @@ type DecisionMeta = {
 const classOf = (m: { decision: "allow" | "forward" | "deny"; reason: Reason; signals?: readonly Signal[] }) =>
   ({ actionClass: actionClass(m.decision, m.reason, m.signals ?? []), rule: decidingRule(m.reason, m.signals ?? []) });
 /* budgetBack: the request was the budget hand-back; a yes to it means the budget does not ask again (ackHandBack). */
-type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta; budgetBack?: boolean; factsKind: string };
+/* res: with a budget state file, the step's reservation (budget key and reservation id), released on a no. */
+type Reservation = { key: string; id: string };
+type Pending = { sessionId: string; tier: 1 | 2 | 3; options: PermissionOption[]; span: ReturnType<typeof startDecisionSpan>; deleted: boolean; meta: DecisionMeta; budgetBack?: boolean; factsKind: string; res?: Reservation };
 const key = (id: unknown) => JSON.stringify(id);
 
 /* The text a tool call update carries back: text content blocks and a string rawOutput. Anything else is not read. */
@@ -384,8 +396,33 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if (!k) { const a = opts.agent?.(); k = a ? `agent:${a.key}` : `session:${s}`; budgetKeys.set(s, k); }
     return k;
   };
-  const stateOf = (s: string) => budgets.get(budgetKey(s)) ?? newBudget();
+  const stateOf = (s: string) => store ? store.peek(budgetKey(s)) : budgets.get(budgetKey(s)) ?? newBudget();
   const setBudget = (s: string, b: BudgetState) => { budgets.set(budgetKey(s), b); };
+  /* Budget v2 (budget.stateFile). Steps the gate let run, by session and tool call id, until their result settles them. */
+  const store = opts.budgetStore;
+  const ran = new Map<string, Reservation>();
+  const ranKey = (s: string, toolCallId: string) => JSON.stringify([s, toolCallId]);
+  /* One notice per problem: again only after the file worked in between. */
+  let budgetProblemNoted: BudgetStateProblem | undefined;
+  const problemOf = (e: unknown): BudgetStateProblem => e instanceof BudgetStateError ? e.problem : "unwritable";
+  const budgetStateProblem = (s: string, problem: BudgetStateProblem, tool?: string) => {
+    if (budgetProblemNoted === problem) return;
+    budgetProblemNoted = problem;
+    notice({ sessionId: s, code: "budget_state", ...(tool ? { tool } : {}), budgetProblem: problem });
+  };
+  /* A settle, release, or hand-back yes on the file. When it fails, the reservation stays spent (fail closed). */
+  const budgetOp = (s: string, fn: () => void) => {
+    try { fn(); budgetProblemNoted = undefined; } catch (e) { budgetStateProblem(s, problemOf(e)); }
+  };
+  /* A step that never ran gives its points back: in memory, the core's refund; in the file, its reservation. */
+  const refundStep = (s: string, tier: 1 | 2 | 3, res: Reservation | undefined) => {
+    if (!store) { setBudget(s, refund(stateOf(s), tier, budget)); return; }
+    if (res) budgetOp(s, () => store.release(res.key, res.id));
+  };
+  const ackBudget = (s: string) => {
+    if (!store) { setBudget(s, ackHandBack(stateOf(s))); return; }
+    budgetOp(s, () => store.ackHandBack(budgetKey(s)));
+  };
   /* Cost pressure points (1.0 item 15), kept per budget key like the budget. A step reports when it reserves points. */
   const pressures = new Map<string, PressureState>();
   const notePressure = (s: string, tool: string, cost: number, spentAfter: number) => {
@@ -582,6 +619,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(n.mcpChange ? { mcpChange: n.mcpChange } : {}),
       ...(n.server !== undefined ? { server: n.server } : {}),
       ...(n.mcpTool !== undefined ? { mcpTool: n.mcpTool } : {}),
+      ...(n.budgetProblem ? { budgetProblem: n.budgetProblem } : {}),
       timestamp: new Date().toISOString(),
     });
     opts.onNotice?.(n);
@@ -755,6 +793,11 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       notice({ sessionId, code: "unasked_action", ...(audit.tool ? { tool: audit.tool } : {}), kind: audit.kind, tier: audit.tier, signals: audit.signals, action: stop ? "halt" : "warn" });
       if (stop) await halt(sessionId, "session_halted");
     }
+    /* Budget v2: the step's result arrived, so its reservation settles (failed counts too: it ran, or tried to). */
+    if ((status === "completed" || status === "failed") && store) {
+      const r = ran.get(ranKey(sessionId, id));
+      if (r) { ran.delete(ranKey(sessionId, id)); budgetOp(sessionId, () => store.settle(r.key, r.id)); }
+    }
     /* 1.1 outcome check: a step that ended in the open turn, asked or not. A refused step that later reports failed is
        already counted as refused. */
     if (status === "completed" || status === "failed") noteStep(sessionId, id, { kind: typeof facts.kind === "string" ? facts.kind : "other", result: status, ...(!st.asked.has(id) ? { unasked: true } : {}) });
@@ -828,6 +871,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     };
     /* Score the step. Any exception from mapping, learning, the remote scorer, the scopes, the plan, or the policy
        refuses this one step (fail closed) and the gate goes on to the next request. */
+    /* Budget v2: the file's budget, read fresh (other burgee processes may share it). A file that cannot be read refuses
+       every step that costs points below (budget_state); the step is still scored, so the record says what it was. */
+    let budgetProblem: BudgetStateProblem | undefined;
+    const freshState = (): BudgetState => {
+      try { return store!.read(budgetKey(p.sessionId)); } catch (e) { budgetProblem = problemOf(e); return stateOf(p.sessionId); }
+    };
     let scored;
     try {
       const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
@@ -845,7 +894,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
          declared plan. Tier 3 never moves. */
       const tainted = isTainted(st.memory);
       const { planned, ...dialed } = gateStep(tier, facts, mapped.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath, plan: st.plan, now: now(), tainted });
-      const state = stateOf(p.sessionId);
+      const state = store ? freshState() : stateOf(p.sessionId);
       const canAskPerson = personAvailable || Boolean(opts.approvalHandler);
       const decided = decide(dialed.tier, state, policy, canAskPerson, mapped.signals, st.deletesInARow);
       if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
@@ -882,6 +931,24 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       st.retries = a.retries;
       if (a.tripped) { retryTripped = { rule: a.rule!, count: a.count }; decision = "deny"; reason = "retry_tripwire"; cost = 0; }
     }
+    /* Budget v2: reserve the step's points in the state file before it is allowed or sent to a person, re-checked
+       against the cap under the file's lock. No room left (another burgee spent it): budget_exhausted. A file burgee
+       cannot use: budget_state (fail closed). A step that will be refused for want of an allow option reserves nothing. */
+    let reservation: Reservation | undefined;
+    let reservedSpent: number | undefined;
+    if (store && decision !== "deny" && tier !== 3 && !(decision === "allow" && !pick(p.options as PermissionOption[], "allow_once"))) {
+      if (!budgetProblem) {
+        try {
+          const k = budgetKey(p.sessionId);
+          const r = store.reserve(k, tier, budget);
+          budgetProblemNoted = undefined;
+          reservedSpent = r.state.spent;
+          if (r.outcome === "reserved") reservation = { key: k, id: r.id };
+          else { decision = "deny"; reason = "budget_exhausted"; }
+        } catch (e) { budgetProblem = problemOf(e); }
+      }
+      if (budgetProblem) { decision = "deny"; reason = "budget_state"; cost = 0; budgetStateProblem(p.sessionId, budgetProblem, tool); }
+    }
     /* A step that asks a person only because it is outside (or past) the plan says so. */
     if (decision === "forward" && planned.raised && planned.code && planned.code !== "in_plan") reason = planned.code;
     /* A step handed back to a person says why: outside the plan, past it, or a step-up action inside it. */
@@ -902,7 +969,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       chosen = pick(options, "allow_once");
       if (!chosen) { decision = "deny"; reason = "no_option"; }
     }
-    const spent = decision === "deny" ? state.spent : spend(state, tier, budget).spent;
+    const spent = reservedSpent ?? (decision === "deny" ? state.spent : spend(state, tier, budget).spent);
     const planCode = planned.code;
     const hbCode = hb !== "none" && (hb !== "exhausted" || reason === "drift_exhausted") ? hb : undefined;
     /* What the person reads with the approval: the plan's hand-back summary, the budget's, or both. */
@@ -915,15 +982,16 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
     if (decision === "allow") {
-      setBudget(p.sessionId, spend(state, tier, budget));
+      if (!store) setBudget(p.sessionId, spend(state, tier, budget));
+      if (reservation) ran.set(ranKey(p.sessionId, tc.toolCallId), reservation);
       span.end();
       emitDecision(meta, spent);
       notePressure(p.sessionId, tool, cost, spent);
       await answer(msg.id, { outcome: { outcome: "selected", optionId: chosen!.optionId }, _meta: { burgee: { tier, reason, ...(dialed.scoped ? { scoped: true } : {}) } } }, extra);
     } else if (decision === "forward") {
       if (hbCode || budgetBack) noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "handed_back" });
-      /* Reserve the points now; give them back if the person says no. */
-      setBudget(p.sessionId, spend(state, tier, budget));
+      /* Reserve the points now; give them back if the person says no. (With a state file, reserved above.) */
+      if (!store) setBudget(p.sessionId, spend(state, tier, budget));
       notePressure(p.sessionId, tool, cost, spent);
       if (opts.approvalHandler) {
         let outcome: ApprovalOutcome;
@@ -977,12 +1045,13 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         let refusalTrip: { rule: string; count: number } | undefined;
         if (code === "reject" || code === "cancelled") {
           noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "refused" });
-          setBudget(p.sessionId, refund(stateOf(p.sessionId), tier, budget));
+          refundStep(p.sessionId, tier, reservation);
           if (isDelete(mapped.signals) && st.deletesInARow > 0) st.deletesInARow--;
           refusalTrip = retryNoteRefusal(p.sessionId, tier, mapped.signals);
         } else {
           retryNoteYes(p.sessionId, tier, mapped.signals);
-          if (budgetBack) setBudget(p.sessionId, ackHandBack(stateOf(p.sessionId)));
+          if (reservation) ran.set(ranKey(p.sessionId, tc.toolCallId), reservation);
+          if (budgetBack) ackBudget(p.sessionId);
         }
         const finalSpent = stateOf(p.sessionId).spent;
         recordPersonAnswer(span, code, finalSpent);
@@ -991,7 +1060,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         await answer(msg.id, response, extra);
         if (refusalTrip) await retryTrip(p.sessionId, refusalTrip);
       } else {
-        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, factsKind: facts.kind ?? "other", ...(budgetBack ? { budgetBack: true } : {}) });
+        forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, factsKind: facts.kind ?? "other", ...(budgetBack ? { budgetBack: true } : {}), ...(reservation ? { res: reservation } : {}) });
         const full = fullActionOf(facts, cwd);
         await toClient.write(brand ? branded(msg, approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, title: facts.title ?? undefined, ...full, rule: cls.rule, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }), tier, reason) : msg as AnyMessage);
       }
@@ -1029,14 +1098,15 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     } else code = "reject";
     if (code === "reject" || code === "cancelled" || code === "error") {
       noteStep(pending.sessionId, pending.meta.toolCallId, { kind: pending.factsKind, result: "refused" });
-      setBudget(pending.sessionId, refund(stateOf(pending.sessionId), pending.tier, budget));
+      refundStep(pending.sessionId, pending.tier, pending.res);
       const st = sessionOf(pending.sessionId);
       if (pending.deleted && st.deletesInARow > 0) st.deletesInARow--;
       const trip = retryNoteRefusal(pending.sessionId, pending.meta.tier, pending.meta.signals);
       if (trip) pendingTrips.set(pending.sessionId, trip);
     } else {
       retryNoteYes(pending.sessionId, pending.meta.tier, pending.meta.signals);
-      if (pending.budgetBack) setBudget(pending.sessionId, ackHandBack(stateOf(pending.sessionId)));
+      if (pending.res && pending.meta.toolCallId) ran.set(ranKey(pending.sessionId, pending.meta.toolCallId), pending.res);
+      if (pending.budgetBack) ackBudget(pending.sessionId);
     }
     const finalSpent = stateOf(pending.sessionId).spent;
     recordPersonAnswer(pending.span, code, finalSpent);
@@ -1194,12 +1264,17 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   selfCheck();
   /* A forwarded request still open when a side closes never runs: end its span as cancelled. */
   for (const p of forwarded.values()) {
+    /* Budget v2: with a state file, its reservation is released (it never ran). */
+    if (p.res) refundStep(p.sessionId, p.tier, p.res);
     const spent = stateOf(p.sessionId).spent;
     recordPersonAnswer(p.span, "cancelled", spent);
     p.span.end();
     emitDecision(p.meta, spent, "cancelled");
     noteStep(p.sessionId, p.meta.toolCallId, { kind: p.factsKind, result: "refused" });
   }
+  /* Budget v2: a step allowed with no result yet may have run: its reservation settles (its points stay spent). */
+  for (const [k, r] of ran) budgetOp(JSON.parse(k)[0] as string, () => store!.settle(r.key, r.id));
+  ran.clear();
   /* A turn still open when a side closes (1.1 outcome check): recorded as unfinished. */
   for (const sessionId of sessions.keys()) endTurn(sessionId, "unfinished");
   /* The rotate list, once per session that saw a secret (1.1). Classes and counts only. */

@@ -138,7 +138,7 @@ if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
 const { spawn } = await import("node:child_process");
 const { Readable, Writable } = await import("node:stream");
 const { ndJsonStream } = await import("@agentclientprotocol/sdk");
-const { intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
+const { budgetStatePathOf, intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
 const { jktOf, loadIntentKeys, verifyIntentToken } = await import("./intent-token.js");
 const { claimIntentToken, replayLockOf } = await import("./intent-replay.js");
 const { formatSelfChange, ownProgramFiles, pinSelf } = await import("./integrity.js");
@@ -146,7 +146,7 @@ const { wagClient } = await import("./wag.js");
 const { errorClassOf, runGate } = await import("./proxy.js");
 const { formatDrift } = await import("./core/index.js");
 const { agentEnv, httpEventSink, remoteApprovalHandler } = await import("./event-sink.js");
-const { colorOn, formatDecision, formatExposedNote, formatMismatchNote, formatMcpNote, formatRotateList, formatTurnNote, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
+const { colorOn, formatDecision, formatExposedNote, formatMismatchNote, formatMcpNote, formatBudgetStateNote, formatRotateList, formatTurnNote, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
 
 const { existsSync } = await import("node:fs");
 const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
@@ -208,6 +208,19 @@ if (config.selfCheck) {
 let intent: IntentResult | undefined;
 const intentCfg = intentSettingsOf(config);
 const replayStore = replayStorePathOf(config, ledgerPaths);
+/* Budget v2 (budget.stateFile): open the budget state file before the agent starts. A file burgee cannot use stops it
+   here (fail closed, exit 2), never a silent fresh budget. */
+const budgetStatePath = budgetStatePathOf(config);
+let budgetState: import("./budget-state.js").BudgetStore | undefined;
+if (budgetStatePath) {
+  const { budgetStore } = await import("./budget-state.js");
+  try { budgetState = budgetStore(budgetStatePath); budgetState.open(); }
+  catch (e) {
+    const p = (e as { problem?: string }).problem;
+    process.stderr.write(`burgee: refusing to start: the budget state file could not be used (${p ? `${p}: ` : ""}${(e as Error).message}): ${budgetStatePath}\n`);
+    process.exit(2);
+  }
+}
 if (intentCfg) {
   let keys;
   try { keys = loadIntentKeys(intentCfg.keys); } catch (e) { process.stderr.write(`burgee: could not read the intent token keys: ${(e as Error).message}\n`); process.exit(2); }
@@ -227,7 +240,7 @@ if (intentCfg) {
     ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = traceMod && values["trace-file"] ? traceMod.traceToFile(values["trace-file"]) : undefined;
 const remote = remoteMod
   ? remoteMod.remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? remoteMod.PINNED_SCORE_ACTION : config.scoring.pin,
@@ -289,6 +302,7 @@ const gateDone = runGate(client, agent, {
     if (n.code === "credential_exposed") { if (config.exposure.report && n.credential) status.note(formatExposedNote(n.credential)); return; }
     if (n.code === "outcome_mismatch") { status.note(formatMismatchNote(n)); return; }
     if (n.code === "mcp_changed") { status.note(formatMcpNote(n)); return; }
+    if (n.code === "budget_state") { status.note(formatBudgetStateNote(n)); return; }
     status.note(n.code === "cost_pressure"
       ? `burgee: cost pressure: ${n.pressure === "cap_80" ? "80% of the budget is spent" : "this step cost well above the recent steps"} (${n.spent} of ${n.cap} points)`
       : `burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`);
@@ -307,6 +321,7 @@ const gateDone = runGate(client, agent, {
   onAnswer: status ? (a) => status.answer(a.answer) : undefined,
   onDrift: status ? (d) => status.note(`burgee: ${formatDrift(d)}`) : undefined,
   ...(intent ? { intent } : {}),
+  ...(budgetState ? { budgetStore: budgetState } : {}),
   onInternalError: (e) => {
     const line = `burgee: internal error (${e.errorClass}) while scoring a step; ${e.where === "permission" ? "refused it" : "the session is now treated as tainted"} (fail closed)`;
     if (status) status.note(line); else process.stderr.write(line + "\n");

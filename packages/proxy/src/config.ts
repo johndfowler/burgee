@@ -77,6 +77,10 @@ export const ConfigSchema = z.strictObject({
     /* Hand back near the cap: once this fraction of the cap is spent, the next call that costs points goes to a person
        with a spend summary, once. Above 0 and below 1; null turns it off. The cap's hard stop is unchanged. */
     handBackAt: z.number().gt(0).lt(1).nullable().default(DEFAULT_HAND_BACK_AT),
+    /* Budget v2 (1.2, opt-in): a local file that keeps the budget across restarts, with reserve then settle and a lock
+       shared by every burgee that names it (budget-state.ts). Relative to the settings file. Left out or null (the
+       default): the budget is kept in memory, as before. A file burgee cannot use refuses every call that costs points. */
+    stateFile: z.string().min(1).max(500).nullable().optional(),
   }).default({ cap: DEFAULT_BUDGET.cap, points: { "1": DEFAULT_BUDGET.points[1], "2": DEFAULT_BUDGET.points[2] }, handBackAt: DEFAULT_HAND_BACK_AT }),
   whenNoPerson: z.enum(["deny", "forward"]).default("deny"),
   allowAlways: z.enum(["downgrade", "pass"]).default("downgrade"),
@@ -324,6 +328,8 @@ export function loadConfig(path?: string): GateConfig {
     const { envelope: _e, ...rest } = cfg.plan;
     cfg.plan = { ...rest, actions: env.actions, ...(env.expires_at ? { expiresAt: env.expires_at } : {}) };
   }
+  /* The budget state file is named relative to the settings file; keep it absolute from here on. */
+  if (typeof cfg.budget.stateFile === "string") cfg.budget = { ...cfg.budget, stateFile: envelopeFileOf(path, cfg.budget.stateFile) };
   /* Intent token files are named relative to the settings file; keep them absolute from here on. */
   if (cfg.plan?.intentToken) cfg.plan.intentToken = { ...cfg.plan.intentToken, file: envelopeFileOf(path, cfg.plan.intentToken.file), keys: envelopeFileOf(path, cfg.plan.intentToken.keys),
     ...(cfg.plan.intentToken.replayStore ? { replayStore: envelopeFileOf(path, cfg.plan.intentToken.replayStore) } : {}),
@@ -393,6 +399,9 @@ export function intentSettingsOf(c: GateConfig): (IntentSettings & { file: strin
     maxLifetimeSeconds: t.maxLifetimeSeconds, clockToleranceSeconds: t.clockToleranceSeconds, requireCnf: t.requireCnf,
     ...(t.statusList ? { statusListFile: t.statusList, requireStatus: t.requireStatus, statusMaxAgeSeconds: t.statusMaxAgeSeconds } : {}) };
 }
+
+/* Budget v2: the budget state file burgee.json names (absolute after loadConfig), or undefined (in memory, the default). */
+export const budgetStatePathOf = (c: GateConfig): string | undefined => c.budget.stateFile ?? undefined;
 
 export function budgetOf(c: GateConfig): BudgetConfig {
   return { cap: c.budget.cap, points: { 1: c.budget.points["1"], 2: c.budget.points["2"] }, handBackAt: c.budget.handBackAt };

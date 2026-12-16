@@ -50,7 +50,7 @@ export function toOcsf(e: ExportedEvent, productVersion: string): OcsfEvent {
         ...(e.plan ? { plan: e.plan } : {}), ...(e.personAnswer ? { person_answer: e.personAnswer } : {}), ...(e.agentHash ? { agent_hash: e.agentHash } : {}),
         ...(e.actionClass ? { action_class: e.actionClass } : {}), ...(e.rule ? { rule: e.rule } : {}) }
     : { burgee_type: "notice", code: e.code, tier: e.tier, signals: e.signals, notice_action: e.action, pressure: e.pressure, spent: e.spent, cap: e.cap, credential: e.credential, turn: e.turn, unresolved: e.unresolved,
-        mcp_change: e.mcpChange, mcp_server: e.server, mcp_tool: e.mcpTool };
+        mcp_change: e.mcpChange, mcp_server: e.server, mcp_tool: e.mcpTool, budget_problem: e.budgetProblem };
   for (const k of Object.keys(unmapped)) if (unmapped[k] === undefined) delete unmapped[k];
   return {
     class_uid: CLASS_UID, class_name: "API Activity", category_uid: CATEGORY_UID, category_name: "Application Activity",
