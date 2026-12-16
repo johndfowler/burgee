@@ -17,7 +17,7 @@ From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.g
 
 Each tarball, SBOM, and `burgee.rb` also has a build provenance attestation: a signed statement, in the [SLSA provenance](https://slsa.dev/spec/v1.0/provenance) format, that names the file's SHA-256, this repository, the workflow, and the commit it ran on. It is signed without any stored key ("keyless"): GitHub gives the release workflow's publish job a short-lived identity token (that job never checks out or installs anything; it signs the files the read-only build job made, after re-checking `SHA256SUMS`), [Sigstore](https://www.sigstore.dev/) issues a certificate for that one job, and the signature is recorded in Sigstore's public transparency log. No signing key, token, or secret is kept in this repository, its Actions settings, or anywhere else.
 
-Releases made before then (0.4.0 and earlier) have none of these files. From 0.5.0 on, the same tag also pushes a container image to GHCR. Once npm trusted publishing is switched on, it also publishes to npm. Both are checked below. Homebrew is published from 1.0.0 on; nothing is published on npm yet. How each channel is fed: [RELEASING.md](RELEASING.md).
+Releases through 0.4.0 have none of these files. The [container image](#the-container-image) starts at 0.5.0, [Homebrew](#homebrew) at 1.0.0, and [npm](#npm) at 1.1.0. See [RELEASING.md](RELEASING.md) for how each channel works.
 
 ## Check a download
 
@@ -54,31 +54,22 @@ Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place,
 
 ## Install from release tarballs
 
-The gate is not on npm yet, so install it from the tarballs. The gate (`@johndfowler/burgee`) depends on the core (`@johndfowler/burgee-core`). Since 1.1.0 npm could fetch the core from the registry, but giving npm both tarballs in one command keeps both to the bytes you just checked. You need Node.js 22 or newer.
+With Node.js 22 or newer, install both verified tarballs together to use exactly the gate and scoring core you checked. For releases before 1.1.0, npm cannot fetch the matching core from the registry.
 
 ```sh
-# In your project (after the checks above pass):
+# From the parent of burgee-vX.Y.Z, after checking both files
 npm install ./burgee-vX.Y.Z/johndfowler-burgee-core-X.Y.Z.tgz \
             ./burgee-vX.Y.Z/johndfowler-burgee-X.Y.Z.tgz
-npx burgee --version     # prints X.Y.Z
-npx burgee --help
+./node_modules/.bin/burgee --version     # prints X.Y.Z
+./node_modules/.bin/burgee --help
 
-# Or install the command for your user:
+# Or install the command for your user
 npm install -g ./burgee-vX.Y.Z/johndfowler-burgee-core-X.Y.Z.tgz \
                ./burgee-vX.Y.Z/johndfowler-burgee-X.Y.Z.tgz
 burgee --version
 ```
 
-npm records both as `file:` dependencies in your `package.json` and fetches the gate's other dependencies from the registry as usual. Installing the gate's tarball alone fails (`ENOTCACHED` offline, or a 404 for `@johndfowler/burgee-core` online), because npm then looks for the core on the registry.
-
-No release has these tarballs yet (see above). To try the same steps today, pack them from a clone:
-
-```sh
-pnpm install && pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee build
-pnpm --filter @johndfowler/burgee-core --filter @johndfowler/burgee pack --pack-destination ./burgee-pack
-```
-
-`pnpm pack` writes the core's real version in place of `workspace:*`, so the packed gate asks for `@johndfowler/burgee-core` at the same version. Tested on 2026-12-11 with 0.4.0 tarballs packed this way, Node.js 22 and npm 10.9: both the project install and `npm install -g` (into a temporary prefix) installed, and `burgee --version` printed `0.4.0`. A packed tarball you built yourself has no attestation; the checks above apply to release files only. [`packages/proxy/test/packaging.test.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/test/packaging.test.ts) packs both packages in CI and fails if either tarball lacks `README.md` or `LICENSE` or still names a `workspace:` dependency.
+For a project install, npm records both tarballs as `file:` dependencies in `package.json` and fetches the gate's other dependencies from the registry. [The packaging test](https://github.com/johndfowler/burgee/blob/main/packages/proxy/test/packaging.test.ts) checks that each tarball includes a README and license and that its manifest has no `workspace:` references.
 
 ## What this proves, and what it does not
 
@@ -113,15 +104,24 @@ To check a ledger in the current folder: `docker run --rm --network none -v "$PW
 
 ## npm
 
-On npm, `@johndfowler/burgee-core` 1.1.0 is published (by hand, on 2026-12-15; its SHA-512 matches the release tarball, and as a first version it has no npm provenance). The gate is not on npm yet. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. From the first tag after npm trusted publishing is switched on ([RELEASING.md](RELEASING.md#npm)), the release workflow publishes `@johndfowler/burgee-core` and `@johndfowler/burgee` from the same tarballs it attaches to the release, with `npm publish --provenance` and no stored npm token. Only these two scoped names are this project; `npm i burgee` installs an unrelated one.
+Install `@johndfowler/burgee` with Node.js 22 or newer. npm also installs the matching `@johndfowler/burgee-core`. The unscoped name `burgee` belongs to another project.
 
 ```sh
-npm install @johndfowler/burgee        # or: npm install -g @johndfowler/burgee
-npm audit signatures                   # in that project: checks registry signatures and provenance attestations
+npm install @johndfowler/burgee
+./node_modules/.bin/burgee --version
+npm audit signatures
+```
+
+**1.1.0 was the first npm release.** Skip npm’s empty `0.0.0-stage` placeholder. The maintainer published both GitHub release tarballs by hand, so neither package has npm provenance for that version. `npm audit signatures` checks registry signatures and any available attestations. To verify the origin of the 1.1.0 files, [check the GitHub attestations](#check-a-download) for both tarballs and [install the files you checked](#install-from-release-tarballs).
+
+**Trusted publishing is pending.** Once [enabled](RELEASING.md#npm), the release workflow will publish the same tarballs it attaches to GitHub with npm provenance. For a version published by that workflow, replace `X.Y.Z` below and check both provenance records.
+
+```sh
+npm view @johndfowler/burgee-core@X.Y.Z dist.attestations.provenance
 npm view @johndfowler/burgee@X.Y.Z dist.attestations.provenance
 ```
 
-`npm audit signatures` should report verified registry signatures and verified attestations for both packages. The package page on npmjs.com also shows a Provenance section naming this repository, `release.yml`, and the commit. The first version of each package on npm is published by hand once (npm needs a package to exist before trusted publishing can be set up), so that version has no npm provenance; its release tarball still has the attestation above.
+On npmjs.com, check that each package's Provenance section names this repository, `release.yml`, and the release commit.
 
 ## Homebrew
 

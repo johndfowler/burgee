@@ -19,10 +19,11 @@ Session taint makes a session run as if the preset were `strict` (no `routineCom
 
 ## Commands
 
-The `burgee` gate isn't on the npm registry yet (only its core library is, from 1.1.0). Install the gate with Homebrew (from 1.0.0), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are the tested versions):
+Install the gate with npm (from 1.1.0, Node.js 22 or newer) or Homebrew (from 1.0.0). The unscoped npm package `burgee` belongs to another project. Run the installed command over standard input and output (STDIO) in front of `fx` (tested with 0.0.19 and 0.0.20).
 
 ```bash
-brew install johndfowler/tap/burgee
+npm install -g @johndfowler/burgee
+# Or use brew install johndfowler/tap/burgee
 burgee -- fx acp --ask
 ```
 

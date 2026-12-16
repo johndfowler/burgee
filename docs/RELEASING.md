@@ -6,7 +6,7 @@ A version tag (`vX.Y.Z`, on `main`) runs [`.github/workflows/release.yml`](https
 | --- | --- | --- |
 | GitHub Release | Tarballs, SBOMs, `burgee.rb`, and `SHA256SUMS`, with a build provenance attestation, on a draft release. | Nothing. |
 | Container (`ghcr.io/johndfowler/burgee`) | Pushes `ghcr.io/johndfowler/burgee:X.Y.Z` with a build provenance attestation in GitHub's attestation store and beside the image in the registry. For 0.5.0 the attestation is in GitHub's attestation store only. | Check the package is public after the first push (done for 0.5.0: public). |
-| npm (`@johndfowler/burgee`, `@johndfowler/burgee-core`) | Publishes both tarballs with `npm publish --provenance --access public` through npm trusted publishing. Skipped until switched on. | Set up trusted publishing on npm, then switch it on. |
+| npm (`@johndfowler/burgee`, `@johndfowler/burgee-core`) | The workflow will publish both tarballs with provenance once enabled. | [Trusted publishing](#npm) is pending for both packages. |
 | Homebrew (`johndfowler/tap`) | Writes `burgee.rb` for the release's tarballs and attaches it to the release. | Done 2026-12-14: the tap repository exists and its scheduled workflow copies the formula in after each release is published. |
 
 ## Container image
@@ -21,16 +21,15 @@ Only `X.Y.Z` is pushed; there is no `latest` tag. Pin a version or a digest.
 
 The `npm` job holds only `id-token: write`. It takes the tarballs the build job packed (the same bytes attached to the release), re-checks `SHA256SUMS`, and runs `npm publish <tarball> --provenance --access public` for the core and then the gate, with the npm CLI bundled with Node.js 24 (trusted publishing needs npm 11.5.1 or newer; the job checks). npm exchanges the job's OIDC token for a short-lived publish credential, so there is no `NPM_TOKEN`. A version npm already has is skipped, so a rerun finishes a half-done publish.
 
-The job runs only when the repository variable `BURGEE_NPM_TRUSTED_PUBLISHING` is `true`. Until then it shows as skipped and nothing reaches npm.
+**The first npm release was 1.1.0.** The maintainer verified the [GitHub release tarballs](https://github.com/johndfowler/burgee/releases/tag/v1.1.0) using [VERIFY.md](VERIFY.md) and published the core first. The maintainer then staged the gate tarball, checked it against the release, and approved it with two-factor authentication. Both files have GitHub attestations. Neither package has npm provenance for 1.1.0.
 
-**Once, to turn it on** (the maintainer, on npmjs.com and in this repository's settings):
+**Trusted publishing is pending.** In the settings for each package, choose GitHub Actions and enter owner `johndfowler`, repository `burgee`, workflow file `release.yml`, with no environment. In each package's [trusted publisher settings](https://docs.npmjs.com/trusted-publishers/), select **Allow npm publish** because the workflow publishes directly. With only the default staging permission, npm rejects the job's publish command.
 
-1. npm attaches a trusted publisher to a package that already exists, so publish each package once by hand: after the first release with tarballs is out and its files pass [VERIFY.md](VERIFY.md), run `npm publish johndfowler-burgee-core-X.Y.Z.tgz --access public`, then the same for `johndfowler-burgee-X.Y.Z.tgz`, from your own machine with two-factor authentication. Those two versions have no npm provenance; their release tarballs still have the GitHub attestation.
-2. On npmjs.com, for each of `@johndfowler/burgee-core` and `@johndfowler/burgee`: Settings, Trusted publishing, GitHub Actions, with owner `johndfowler`, repository `burgee`, workflow file `release.yml`, and no environment.
-3. Optional and recommended, on the same page: set publishing access to require two-factor authentication and disallow tokens, so only the trusted publisher and you (with 2FA) can publish.
-4. In this repository: Settings, Secrets and variables, Actions, Variables, add `BURGEE_NPM_TRUSTED_PUBLISHING` with the value `true`. It is a plain variable, not a secret.
+After configuring both packages, set the repository variable `BURGEE_NPM_TRUSTED_PUBLISHING` to `true`. Until then, the workflow skips the npm job. Later tags will publish both tarballs with npm provenance once the job is enabled.
 
-Once step 4 is done, every later tag's `npm` job publishes with provenance. Never publish under the unscoped name `burgee`; it belongs to an unrelated project.
+For extra protection, each package can require two-factor authentication and disallow tokens for manual publishing.
+
+Never publish under the unscoped name `burgee`. It belongs to an unrelated project.
 
 ## Homebrew
 

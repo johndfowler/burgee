@@ -3,7 +3,7 @@
 # preset, scope, routine command, or plan in burgee.json would lower a tier 3 step. Offline: no model, no network for
 # the check itself (the install step downloads burgee's release files from GitHub and its dependencies from npm).
 # Copy to .github/workflows/burgee-drill-check.yml. Pinned actions, read-only token, no repository secrets.
-# Uses the release files until burgee is on npm; set BURGEE_VERSION to a published release.
+# Set BURGEE_VERSION to a published release to check and install its tarballs.
 name: burgee drill check
 on:
   pull_request:

@@ -68,8 +68,7 @@ describe("release tarball contents (pnpm pack)", () => {
         expect(listing, `${pkg.name} tarball`).toContain("package/LICENSE");
 
         const readme = execFileSync("tar", ["-xzOf", tarball, "package/README.md"], { encoding: "utf8" });
-        expect(readme).toContain(pkg.name);
-        expect(readme).toContain("not on npm");
+        expect(readme.split("\n")).toContain(`npm install ${pkg.name}`);
         expect(readme).toContain("docs/VERIFY.md");
 
         const manifest = execFileSync("tar", ["-xzOf", tarball, "package/package.json"], { encoding: "utf8" });
