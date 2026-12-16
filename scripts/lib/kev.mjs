@@ -52,15 +52,32 @@ export function compareVersions(a, b) {
 }
 
 /** Whether a version is inside a GitHub advisory range such as ">= 4.0.0, <= 6.4.5", "< 8.0.0", or "= 1.2.3". Every
- * comparator must hold. Throws on a range it cannot read, so the caller can fail instead of guessing. */
+ * comparator must hold. A project's own advisory is sometimes written loosely, and these spellings are read too:
+ * "=>" and "=<" for ">=" and "<=", comparators separated by spaces instead of commas ("=> 11.1.4 < 12.3.5"), and a
+ * version with one or two parts ("14.0" is 14.0.0). Throws on any other range it cannot read ("~> 1.0", "^1.0.0"), so
+ * the caller can fail instead of guessing. */
 export function inGithubRange(version, range) {
-  const parts = String(range).split(",").map((s) => s.trim()).filter(Boolean);
-  if (parts.length === 0) throw new Error(`empty range: ${JSON.stringify(range)}`);
-  return parts.every((part) => {
-    const m = /^(<=|>=|<|>|=)?\s*(\S+)$/.exec(part);
-    if (!m || !parseVersion(m[2])) throw new Error(`unreadable range: ${JSON.stringify(range)}`);
-    const c = compareVersions(version, m[2]);
-    switch (m[1] ?? "=") {
+  const text = String(range).trim();
+  if (text === "") throw new Error(`empty range: ${JSON.stringify(range)}`);
+  const comparators = [];
+  for (const part of text.split(",").map((s) => s.trim())) {
+    if (part === "") throw new Error(`unreadable range: ${JSON.stringify(range)}`);
+    const re = /\s*(<=|>=|=>|=<|<|>|=)?\s*([0-9A-Za-z.+-]+)\s*/y;
+    let at = 0;
+    while (at < part.length) {
+      re.lastIndex = at;
+      const m = re.exec(part);
+      if (!m || m[0].length === 0) throw new Error(`unreadable range: ${JSON.stringify(range)}`);
+      at = re.lastIndex;
+      const op = { "=>": ">=", "=<": "<=" }[m[1]] ?? m[1] ?? "=";
+      const bound = /^v?\d+(\.\d+)?$/.test(m[2]) ? `${m[2]}${m[2].split(".").length === 1 ? ".0.0" : ".0"}` : m[2];
+      if (!parseVersion(bound)) throw new Error(`unreadable range: ${JSON.stringify(range)}`);
+      comparators.push([op, bound]);
+    }
+  }
+  return comparators.every(([op, bound]) => {
+    const c = compareVersions(version, bound);
+    switch (op) {
       case "<": return c < 0;
       case "<=": return c <= 0;
       case ">": return c > 0;

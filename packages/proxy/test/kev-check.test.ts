@@ -124,10 +124,25 @@ describe("KEV lockfile check: versions and GitHub advisory ranges", () => {
     expect(kev.inGithubRange("2.0.1", "> 2.0.0")).toBe(true);
   });
 
+  it("reads the loose spellings a project's own advisory sometimes uses", () => {
+    // Next.js GHSA-f82v-jwr5-mffw (CVE-2025-29927), repository copy, as read on 2026-12-16.
+    expect(kev.inGithubRange("12.0.0", "=> 11.1.4 < 12.3.5")).toBe(true);
+    expect(kev.inGithubRange("12.3.5", "=> 11.1.4 < 12.3.5")).toBe(false);
+    expect(kev.inGithubRange("11.1.3", "=> 11.1.4 < 12.3.5")).toBe(false);
+    expect(kev.inGithubRange("14.2.24", "=>14.0 <14.2.25")).toBe(true);
+    expect(kev.inGithubRange("13.9.9", "=>14.0 <14.2.25")).toBe(false);
+    expect(kev.inGithubRange("16.5.1", "=>15.0 <15.2.3")).toBe(false);
+    expect(kev.inGithubRange("2.0.0", "=< 2")).toBe(true);
+    expect(kev.inGithubRange("2.0.1", "=< 2")).toBe(false);
+  });
+
   it("throws on a range it cannot read instead of guessing", () => {
     expect(() => kev.inGithubRange("1.0.0", "")).toThrow(/empty range/);
     expect(() => kev.inGithubRange("1.0.0", "~> 1.0")).toThrow(/unreadable range/);
     expect(() => kev.inGithubRange("1.0.0", "^1.0.0")).toThrow(/unreadable range/);
+    expect(() => kev.inGithubRange("1.0.0", ">= 1.0.0,")).toThrow(/unreadable range/);
+    expect(() => kev.inGithubRange("1.0.0", ">= 1.0.0 || < 0.5.0")).toThrow(/unreadable range/);
+    expect(() => kev.inGithubRange("1.0.0", ">= 1.x")).toThrow(/unreadable range/);
   });
 });
 
