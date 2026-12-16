@@ -34,7 +34,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { actionClass, decidingRule, noRetries, retryAttempt, retryRefused, retryAllowed, retryRule, retryRules, type Retries, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts, learnMcpServers, learnMcpTools, mcpToolAdded, type McpChangeRecord } from "./core/index.js";
+import { actionClass, decidingRule, noRetries, retryAttempt, retryRefused, retryAllowed, retryRule, retryRules, type Retries, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts, learnMcpServers, learnMcpTools, mcpToolAdded, MCP_TAINTING, type McpChangeRecord } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -85,7 +85,7 @@ export type GateEvent = {
 /* Something the gate noticed outside a permission request. Fixed codes only. */
 export type GateNotice = {
   sessionId: string;
-  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch";
+  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch" | "mcp_changed";
   tool?: string;
   kind?: string;
   tier?: 1 | 2 | 3;
@@ -101,7 +101,15 @@ export type GateNotice = {
   /* For outcome_mismatch (1.1, the outcome check): the turn's number and its unresolved failed steps. Counts only. */
   turn?: number;
   unresolved?: number;
+  /* For mcp_changed (1.2, MCP pinning): the tainting change and the server's and tool's labels (mcpLabel: a short plain
+     name, else "other"). Never an identity, a command, an environment value, or a header. */
+  mcpChange?: McpTaintingChange;
+  server?: string;
+  mcpTool?: string;
 };
+
+/* The MCP pinning changes that taint a session, and so get a notice (a removal is recorded only). */
+export type McpTaintingChange = "server_added" | "server_changed" | "tool_added";
 
 /* One prompt turn's outcome summary (1.1, ADR 0020): counts of the steps that ended in the turn, how it stopped, and
    with claimCheck "phrases" the claim code. mismatch: the final message read as done while a failed step stayed
@@ -571,6 +579,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       ...(n.credential ? { credential: n.credential } : {}),
       ...(n.turn !== undefined ? { turn: n.turn } : {}),
       ...(n.unresolved !== undefined ? { unresolved: n.unresolved } : {}),
+      ...(n.mcpChange ? { mcpChange: n.mcpChange } : {}),
+      ...(n.server !== undefined ? { server: n.server } : {}),
+      ...(n.mcpTool !== undefined ? { mcpTool: n.mcpTool } : {}),
       timestamp: new Date().toISOString(),
     });
     opts.onNotice?.(n);
@@ -631,6 +642,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
     }
     noteContext(sessionId);
+    /* One notice per tainting change, after the taint is on (the CLI prints one line: the session is now strict). A
+       removal gets none: it does not taint. The same labels as the ledger record. */
+    for (const c of changes) {
+      if (!MCP_TAINTING.has(c.change)) continue;
+      notice({ sessionId, code: "mcp_changed", mcpChange: c.change as McpTaintingChange, server: c.server, ...(c.tool !== undefined ? { mcpTool: c.tool } : {}) });
+    }
   };
   /* The names of the servers a setup request declares, before its answer: a tools/list can come in between. */
   const nameMcp = (servers: readonly unknown[]) => {

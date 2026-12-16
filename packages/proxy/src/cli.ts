@@ -146,7 +146,7 @@ const { wagClient } = await import("./wag.js");
 const { errorClassOf, runGate } = await import("./proxy.js");
 const { formatDrift } = await import("./core/index.js");
 const { agentEnv, httpEventSink, remoteApprovalHandler } = await import("./event-sink.js");
-const { colorOn, formatDecision, formatExposedNote, formatMismatchNote, formatRotateList, formatTurnNote, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
+const { colorOn, formatDecision, formatExposedNote, formatMismatchNote, formatMcpNote, formatRotateList, formatTurnNote, quietFromEnv, statusLineFor, terminalTheme } = await import("./status.js");
 
 const { existsSync } = await import("node:fs");
 const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
@@ -288,6 +288,7 @@ const gateDone = runGate(client, agent, {
   onNotice: status ? (n) => {
     if (n.code === "credential_exposed") { if (config.exposure.report && n.credential) status.note(formatExposedNote(n.credential)); return; }
     if (n.code === "outcome_mismatch") { status.note(formatMismatchNote(n)); return; }
+    if (n.code === "mcp_changed") { status.note(formatMcpNote(n)); return; }
     status.note(n.code === "cost_pressure"
       ? `burgee: cost pressure: ${n.pressure === "cap_80" ? "80% of the budget is spent" : "this step cost well above the recent steps"} (${n.spent} of ${n.cap} points)`
       : `burgee: ${n.code}${n.tool ? ` ${n.tool}` : ""}${n.tier ? ` tier ${n.tier}` : ""}${n.action ? ` (${n.action})` : ""}`);
