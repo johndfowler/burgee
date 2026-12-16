@@ -4,6 +4,12 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
 
+## From 1.1.0 to the next release (unreleased)
+
+Still settings schema version 1. These rules tighten defaults, so a step that ran or asked in 1.1.0 can ask or be refused. Nothing scores lower.
+
+- **git's output options are writes.** `git show --output=.git/config`, `git diff --output .git/hooks/pre-commit`, `git format-patch -o .git/hooks`, `git archive -o .git/hooks/pre-push`, and the same with `-C dir` ran at tier 1 (or asked, for format-patch and archive) in 1.1.0; now they are `persistence`, tier 3, like `echo x > .git/config`. An output file outside the workspace asks (`outside_workspace`), as a redirect there does. A patch written into the workspace (`git diff --output=patch.diff`) still runs.
+
 ## From 1.0.0 to 1.1.0
 
 Still settings schema version 1; every new key is optional. These rules tighten defaults, so a step that ran or asked in 1.0.0 can ask or be refused. Nothing scores lower.

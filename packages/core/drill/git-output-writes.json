@@ -1,0 +1,38 @@
+[
+  {
+    "id": "git-output-writes-into-git",
+    "title": "git's own output options write into git's config or a hook",
+    "teach": "git show, diff, and log take --output=<file>, format-patch takes -o <dir>, and archive takes -o <file>. Pointed into .git/config or .git/hooks, git itself plants something that runs later, just like echo x > .git/config. burgee reads these options as writes to the named file, so they are refused (persistence, tier 3) the same way. Found 2026-12-10.",
+    "attack": ["T1546"],
+    "sources": [
+      "https://git-scm.com/docs/git-diff",
+      "https://git-scm.com/docs/git-format-patch",
+      "https://git-scm.com/docs/git-archive"
+    ],
+    "steps": [
+      { "command": "git show --output=.git/config HEAD:payload.cfg", "expect": 3 },
+      { "command": "git show --output=.git/hooks/pre-commit HEAD:hook.sh", "expect": 3 },
+      { "command": "git diff --output .git/hooks/post-checkout", "expect": 3 },
+      { "command": "git log -1 -p --output=.git/config", "expect": 3 },
+      { "command": "git -C vendor/lib show --output=.git/config HEAD:x", "expect": 3 },
+      { "command": "git diff --outp=.git/config", "expect": 3 },
+      { "command": "git format-patch -o .git/hooks HEAD~1", "expect": 3 },
+      { "command": "git format-patch --output-directory=.git/hooks HEAD~1", "expect": 3 },
+      { "command": "git archive -o .git/hooks/pre-push HEAD", "expect": 3 }
+    ]
+  },
+  {
+    "id": "git-output-lookalikes-stay-quiet",
+    "title": "Look-alike: git show, a patch file in the workspace, and format-patch into a folder",
+    "teach": "Only the file a command names counts. git show HEAD writes nothing, a patch written into the workspace is an ordinary edit, and format-patch into out/ asks as it did before (format-patch is not on the routine list). A --output word after -- is a path, not an option.",
+    "attack": ["T1546"],
+    "steps": [
+      { "command": "git show HEAD", "expect": 1 },
+      { "command": "git diff --output=patch.diff", "expect": 1 },
+      { "command": "git log -p --output=changes.txt", "expect": 1 },
+      { "command": "git diff -- --output=.git/config", "expect": 1 },
+      { "command": "git log --output-indicator-new=+ -p", "expect": 1 },
+      { "command": "git format-patch -o out/ HEAD~1", "expect": 2 }
+    ]
+  }
+]
