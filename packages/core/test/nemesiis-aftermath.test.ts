@@ -76,6 +76,7 @@ describe("ReDoS: long inputs to the new rules finish in a tight bound", () => {
   it.each([
     "reg query " + "\\Windows NT".repeat(N) + "\\CurrentVersion\\Winlogon",
     "findstr " + "/s ".repeat(N) + "x",
+    "findstr /" + "s".repeat(N) + " password", "findstr /si" + "s".repeat(N) + "x password *.config",
     "Get-ChildItem " + "-r ".repeat(N) + "| sls x",
     "appcmd list apppool " + "/text:".repeat(N),
     "type " + "unattend".repeat(N) + ".xml",

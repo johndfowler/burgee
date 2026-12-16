@@ -3202,17 +3202,20 @@ const ANSWER_FILE = /(^|[\/\s"'])(unattend(ed)?|autounattend|sysprep|unattend\/u
 const APPCMD_SECRET = /\bappcmd(\.exe)?\s+list\s+(apppools?|vdirs?)\b[^;&|\n]{0,200}(\/text:\s{0,2}["']?(\*|[^\s"']{0,60}password)|\/config\b)|\bappcmd(\.exe)?\s+list\s+config\b[^;&|\n]{0,200}(applicationpools|virtualdirectory|connectionstrings)\b/i;
 const CONFIG_SWEEP = /\b(findstr|select-string|sls)(\.exe)?\b([^;&|\n]{0,300})/i;
 const SWEEP_WORD = /connection.?strings?|machine.?key|validationkey|decryptionkey/i;
+const RECURSE_PIPE = /\b(get-childitem|gci|dir|ls)\b[^;&|\n]{0,200}\s-r(ecurse)?\b[^;&\n]{0,200}\|\s{0,4}(select-string|sls)\b/i;
 function configSweep(t: string): boolean {
   const m = CONFIG_SWEEP.exec(t);
   if (!m) return false;
   const args = m[3] ?? "";
   const secretWord = SECRET_WORDS_CI.test(args) || SWEEP_WORD.test(args) || /(^|[\s:"'])(vault|pwd|pass)(["'\s]|$)/i.test(args);
   if (!secretWord) return false;
-  const wide = /(^|\s)\/[a-z]*s[a-z]*(\s|$)/i.test(args) || /\s-recurse\b/i.test(args) || /\*/.test(args) || /\b(get-childitem|gci|dir|ls)\b[^;&\n]{0,200}\s-r(ecurse)?\b[^;&\n]{0,200}\|\s{0,4}(select-string|sls)\b/i.test(t);
+  /* A recursive switch (findstr /s, /si, /sim; Select-String -Recurse), a wildcard, or Get-ChildItem -Recurse piped in.
+     The switch is read word by word, not with one pattern, so a long run of letters cannot slow it down (ReDoS). */
+  const wide = args.split(/\s+/).some((w) => /^\/[a-z]+$/i.test(w) && w.toLowerCase().includes("s")) || /\s-recurse\b/i.test(args) || args.includes("*") || RECURSE_PIPE.test(t);
   const configFile = /\.(config|xml|ini|json|ya?ml|properties|ps1|bat|cmd|txt)(["'\s]|$)/i.test(args);
   return wide || configFile;
 }
-const NAMED_ASK_HINT = /winlogon|unattend|sysprep|appcmd|findstr|select-string|sls|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
+const NAMED_ASK_HINT = /winlogon|unattend|sysprep|appcmd|findstr|select-string|\bsls\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
 function namedAskRules(line: string, out: Set<Signal>): void {
   if (!NAMED_ASK_HINT.test(line)) return;
   const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
@@ -3231,7 +3234,7 @@ function namedAskRules(line: string, out: Set<Signal>): void {
 }
 
 function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
-  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install|findstr|select-string|sls|unattend|sysprep/i.test(line)) {
+  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install|findstr|select-string|\bsls\b|unattend|sysprep/i.test(line)) {
     /* A PowerShell writer with nothing else Windows-shaped in the line (Set-Content AGENTS.md x): only the agent-file rule. */
     if (/-content|out-file|-item|tee-object/i.test(line) && agentFileWinWrite(line)) out.add("runs_later");
     return;
