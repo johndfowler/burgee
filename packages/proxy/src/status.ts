@@ -2,7 +2,7 @@
    Pure and deterministic: no clocks, no timers, no spinners. Same inputs, same bytes.
    stdout carries the Agent Client Protocol (ACP) messages, so nothing here ever writes to it. */
 import { isAbsolute, resolve as resolvePath } from "node:path";
-import { ATTACK, clipLabel, CREDENTIAL_TEXT, FACTS, REASON_TEXT, tierOf, type CredentialClass, type PlanCode, type Reason, type Signal } from "./core/index.js";
+import { ATTACK, clipLabel, mcpLabel, CREDENTIAL_TEXT, FACTS, REASON_TEXT, tierOf, type CredentialClass, type PlanCode, type Reason, type Signal } from "./core/index.js";
 import type { Preset } from "./scopes.js";
 
 export const FLAG = "🚩";
@@ -382,3 +382,14 @@ export function formatTurnNote(r: { turn: number; steps: number; unresolvedFaile
 }
 export const formatMismatchNote = (r: { turn?: number; unresolved?: number }): string =>
   `burgee: outcome mismatch: turn ${r.turn ?? "?"}'s final message reads as done while ${r.unresolved ?? 0} failed step${r.unresolved === 1 ? "" : "s"} stayed unresolved (a phrase match, not a check of the work)`;
+
+/* MCP pinning (1.2): one line per tainting change, labels only (mcpLabel: a name that is not short and plain shows as
+   "other"). Never the server's command, address, environment, or headers. A removal gets no line: it does not taint.
+   burgee: MCP tools changed mid-session (tool added: notes/wipe_all); session is now strict */
+const MCP_NOTE_TEXT = { server_added: ["servers", "server added"], server_changed: ["servers", "server changed"], tool_added: ["tools", "tool added"] } as const;
+export function formatMcpNote(n: { mcpChange?: keyof typeof MCP_NOTE_TEXT; server?: string; mcpTool?: string }): string {
+  const [what, change] = MCP_NOTE_TEXT[n.mcpChange ?? "server_changed"];
+  const server = mcpLabel(n.server ?? "other");
+  const name = n.mcpChange === "tool_added" ? `${server}/${mcpLabel(n.mcpTool ?? "other")}` : server;
+  return `burgee: MCP ${what} changed mid-session (${change}: ${name}); session is now strict`;
+}

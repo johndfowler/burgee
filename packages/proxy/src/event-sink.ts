@@ -6,6 +6,8 @@ import { CREDENTIAL_CLASSES, type CredentialClass, type Signal } from "./core/in
 import { toOcsf } from "./ocsf.js";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
+/* An MCP server or tool label (mcpLabel in the core): the same set as the ledger's, which also allows "@" and "/". */
+const McpLabel = z.string().regex(/^[A-Za-z0-9_.:@/-]{1,64}$/);
 const AgentHash = z.string().regex(/^[0-9a-f]{16}$/);
 
 export const ExportedDecisionSchema = z.strictObject({
@@ -34,7 +36,7 @@ export const ExportedDecisionSchema = z.strictObject({
 export const ExportedNoticeSchema = z.strictObject({
   type: z.literal("notice"),
   sessionId: SafeLabel,
-  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch"]),
+  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch", "mcp_changed"]),
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
@@ -49,6 +51,10 @@ export const ExportedNoticeSchema = z.strictObject({
   /* 1.1: with code outcome_mismatch, the turn's number and its unresolved failed steps. Counts only. */
   turn: z.number().int().min(1).optional(),
   unresolved: z.number().int().min(0).optional(),
+  /* 1.2: with code mcp_changed, the tainting change and the server's and tool's labels. Labels only. */
+  mcpChange: z.enum(["server_added", "server_changed", "tool_added"]).optional(),
+  server: McpLabel.optional(),
+  mcpTool: McpLabel.optional(),
   timestamp: z.string().datetime(),
 });
 

@@ -112,7 +112,10 @@ export function recordNotice(n: GateNotice): void {
   if (n.credential) span.setAttribute("burgee.credential", n.credential);
   if (n.turn !== undefined) span.setAttribute("burgee.turn", n.turn);
   if (n.unresolved !== undefined) span.setAttribute("burgee.turn.unresolved_failed", n.unresolved);
-  if (n.code !== "unasked_action" && n.code !== "cost_pressure" && n.code !== "credential_exposed" && n.code !== "outcome_mismatch" || n.action === "halt" || (n.tier ?? 0) >= 3) {
+  if (n.mcpChange) span.setAttribute("burgee.mcp.change", n.mcpChange);
+  if (n.server !== undefined) span.setAttribute("burgee.mcp.server", n.server);
+  if (n.mcpTool !== undefined) span.setAttribute("burgee.mcp.tool", n.mcpTool);
+  if (n.code !== "unasked_action" && n.code !== "cost_pressure" && n.code !== "credential_exposed" && n.code !== "outcome_mismatch" && n.code !== "mcp_changed" || n.action === "halt" || (n.tier ?? 0) >= 3) {
     span.setAttribute("error.type", n.code);
     span.setStatus({ code: SpanStatusCode.ERROR });
   }

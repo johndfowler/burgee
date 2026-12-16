@@ -106,7 +106,9 @@ describe("a rug pull at the gate", () => {
     const first = recs.findIndex((r) => r.change === "mcp_changed");
     expect(recs.findIndex((r) => r.change === "taint_on")).toBeGreaterThan(first);
     const spans = exporter.getFinishedSpans().map((s) => s.attributes);
-    expect(spans.filter((a) => a["burgee.mcp.change"] === "tool_added")).toHaveLength(4);
+    /* Four decision spans, plus the one mcp_changed notice span. */
+    expect(spans.filter((a) => a["burgee.mcp.change"] === "tool_added" && a["burgee.notice"] === undefined)).toHaveLength(4);
+    expect(spans.filter((a) => a["burgee.notice"] === "mcp_changed")).toHaveLength(1);
     expect(spans.filter((a) => a["burgee.mcp.tool_added"] === true)).toHaveLength(2);
     expect(spans.slice(0, 2).every((a) => a["burgee.mcp.change"] === undefined)).toBe(true);
     const all = text + JSON.stringify(spans);
