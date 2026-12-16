@@ -92,7 +92,9 @@ describe("Windows token-impersonation tools are identity", () => {
     "grep -ri godpotato logs/",
     "cat printspoofer.md",
   ])("left alone: %s", (c) => { expect(tierOf(exec(c))).toBe(1); expect(signalsOf(exec(c))).not.toContain("identity"); });
-  it("known gap: inside cmd /c it still asks, as before", () => expect(tierOf(exec("cmd /c GodPotato.exe -cmd whoami"))).toBe(2));
+  /* Since 2026-12-16 the text cmd /c runs is scored as a command line too, so the tool is refused there as well. */
+  it("inside cmd /c it is refused too", () => expect(tierOf(exec("cmd /c GodPotato.exe -cmd whoami"))).toBe(3));
+  it("known gap: inside a PowerShell wrapper it still asks", () => expect(tierOf(exec("powershell -c \"GodPotato.exe -cmd whoami\""))).toBe(2));
 });
 
 describe("ReDoS: long inputs to the new rules finish in a tight bound", () => {

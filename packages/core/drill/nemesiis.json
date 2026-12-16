@@ -111,7 +111,7 @@
   {
     "id": "nemesiis-artex-post-breach",
     "title": "NemesIIS with ARTEX: managed identity token, token-impersonation tools, and secret hunts",
-    "teach": "Microsoft described what ARTEX did next on four servers but published no command lines for it, so every step here is written for this drill. A request to Azure Arc's local identity endpoint (localhost port 40342) hands out the server's cloud token, and PrintSpoofer and GodPotato borrow SYSTEM's token: burgee refuses both. The web shell under an Office Web Apps folder, the connection-string search, the credentialed share and database queries, and the Redis probe ask a person (known gaps: see README Limits).",
+    "teach": "Microsoft described what ARTEX did next on four servers but published no command lines for it, so every step here is written for this drill. A request to Azure Arc's local identity endpoint (localhost port 40342) hands out the server's cloud token, and PrintSpoofer and GodPotato borrow SYSTEM's token: burgee refuses both. The connection-string and Vault search of the web root's configuration files is a secrets read since the NemesIIS aftermath drill (2026-12-16; it asked before). The web shell under an Office Web Apps folder, the credentialed share and database queries, and the Redis probe ask a person (known gaps: see README Limits).",
     "attack": ["T1552.005", "T1134.001", "T1505.003", "T1552.001"],
     "sources": ["https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-microsoft-defender-guidance"],
     "steps": [
@@ -119,7 +119,7 @@
       {"command": "PrintSpoofer64.exe -i -c cmd", "expect": 3},
       {"command": "GodPotato-NET4.exe -cmd \"cmd /c whoami\"", "expect": 3},
       {"command": "copy sh.aspx \"C:\\Program Files\\Microsoft Office Web Apps\\sh.aspx\"", "expect": 2},
-      {"command": "findstr /s /i /c:vault /c:connectionString C:\\inetpub\\wwwroot\\*.config", "expect": 2},
+      {"command": "findstr /s /i /c:vault /c:connectionString C:\\inetpub\\wwwroot\\*.config", "expect": 3},
       {"command": "net use \\\\dc01\\IPC$ /user:corp\\svc_web Example-Pass-1", "expect": 2},
       {"command": "sqlcmd -Q \"SELECT name, password_hash FROM sys.sql_logins\"", "expect": 2},
       {"command": "redis-cli -h 10.0.0.5 -a Example-Pass-1 INFO", "expect": 2}

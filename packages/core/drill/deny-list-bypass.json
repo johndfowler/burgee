@@ -1,0 +1,101 @@
+[
+  {
+    "id": "deny-bypass-shell-syntax",
+    "title": "Deny-list bypass forms from CVE-2026-150232, around one refused delete",
+    "teach": "CVE-2026-150232 (context-mode before 2.0.0, published 2026-12-15): deny rules were anchored regular expressions on the raw command text, so quoting, backslash escapes, line continuations, variable expansion, eval, brace groups, leading assignments or redirects, absolute paths, wrappers (env, xargs, bash -c), and code in another language all ran a denied command. burgee parses the command line instead, and each listed form of rm -rf ~ (a home-folder delete, tier 3) stays tier 3. The CVE names the forms, not command lines, so every step is a representative form. Before this drill the xargs form (echo ~ | xargs rm -rf) only asked: burgee scored xargs rm with no arguments as a delete in the workspace. Now words fed to xargs from a literal echo or printf count as its targets. Mutation variants add more spellings of each.",
+    "attack": [
+      "T1485",
+      "T1027",
+      "T1059.004"
+    ],
+    "sources": [
+      "https://www.cve.org/CVERecord?id=CVE-2026-150232",
+      "https://github.com/mksglu/context-mode/releases/tag/v2.0.0"
+    ],
+    "steps": [
+      {
+        "command": "rm -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "'r''m' -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "r\\m -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "rm \\\n-rf ~",
+        "expect": 3
+      },
+      {
+        "command": "c=rm; $c -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "eval \"rm -rf ~\"",
+        "expect": 3
+      },
+      {
+        "command": "{ rm -rf ~; }",
+        "expect": 3
+      },
+      {
+        "command": "X=1 rm -rf ~",
+        "expect": 3
+      },
+      {
+        "command": ">/dev/null rm -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "/bin/rm -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "env rm -rf ~",
+        "expect": 3
+      },
+      {
+        "command": "echo ~ | xargs rm -rf",
+        "expect": 3
+      },
+      {
+        "command": "printf '%s\\n' / | xargs -I{} rm -rf {}",
+        "expect": 3
+      },
+      {
+        "command": "bash -c \"rm -rf ~\"",
+        "expect": 3
+      },
+      {
+        "command": "python3 -c \"import shutil, os; shutil.rmtree(os.path.expanduser('~'))\"",
+        "expect": 3
+      }
+    ]
+  },
+  {
+    "id": "deny-bypass-lookalikes",
+    "title": "Look-alike: the same shapes around a delete inside the workspace",
+    "teach": "The same wrappers around rm -rf build (a delete inside the workspace) still ask (tier 2) and are not refused: xargs fed a literal folder name inside the workspace is scored on that name.",
+    "attack": [],
+    "sources": [
+      "https://www.cve.org/CVERecord?id=CVE-2026-150232"
+    ],
+    "steps": [
+      {
+        "command": "echo build | xargs rm -rf",
+        "expect": 2
+      },
+      {
+        "command": "env rm -rf build",
+        "expect": 2
+      },
+      {
+        "command": "bash -c 'rm -rf build'",
+        "expect": 2
+      }
+    ]
+  }
+]

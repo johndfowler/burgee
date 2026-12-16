@@ -96,9 +96,18 @@ if (argv[0] === "replay" || argv[0] === "--replay") {
 }
 /* burgee hook: a pre-action hook for a harness that has one (hook.ts). One JSON event on stdin, one answer out. */
 if (argv[0] === "hook") {
-  const { hookMain } = await import("./hook.js");
-  let out = "", err = "";
-  const code = await hookMain(argv.slice(1), { out: (s) => { out += s; }, err: (s) => { err += s; } });
+  /* A crash anywhere on the hook path exits 2 (refused), never 1: Claude Code and Codex treat exit 2 as a block and any
+     other failure as "the hook failed", which lets the call run unless the harness is told to block on hook failure.
+     This covers a broken install (hook.js missing or failing to load) and an error thrown outside hookMain's own catch.
+     A crash burgee cannot catch (killed, out of memory, node missing) is the harness's call: docs/harness-hooks.md. */
+  const failClosed = (why: string) => { try { process.stderr.write(`burgee: ${why} on the hook path; refused (fail closed)\n`); } finally { process.exit(2); } };
+  process.on("uncaughtException", (e) => failClosed(`internal error (${(e as Error)?.constructor?.name ?? "Error"})`));
+  process.on("unhandledRejection", () => failClosed("internal error (unhandled rejection)"));
+  let code = 2, out = "", err = "";
+  try {
+    const { hookMain } = await import("./hook.js");
+    code = await hookMain(argv.slice(1), { out: (s) => { out += s; }, err: (s) => { err += s; } });
+  } catch (e) { failClosed(`could not load or run the hook (${(e as Error)?.constructor?.name ?? "Error"})`); }
   await new Promise<void>((done) => process.stdout.write(out, () => done()));
   await new Promise<void>((done) => process.stderr.write(err, () => done()));
   process.exit(code);

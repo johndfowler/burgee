@@ -77,8 +77,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_in_workspace: { scores: { reversibility: 2, sensitivity: 1 }, means: "Deletes inside the workspace. Recoverable with effort.", attack: [] },
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
-  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
+  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository, a file certutil -urlcache, certutil -decode, or bitsadmin /transfer wrote and start, wmic process call create, or its own name then runs). It can read every secret the session can.", attack: ["T1105", "T1059"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001", "T1134.001"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
@@ -505,6 +505,37 @@ function scriptOf(argv: string[]): string | undefined {
   if (INTERP.test(h)) { if (argv.slice(1).some((a) => /^-(c|e|E|p|r|-eval|-print)$/.test(a) || a === "-m")) return undefined; const f = firstArg(1); return f && f !== "-" ? f : undefined; }
   if (h.includes("/") && !SYSTEM_BIN.test(h)) return h;
   return undefined;
+}
+
+/* Files a Windows launcher runs: start [/b /min /wait ...] ["title"] file, Start-Process [-FilePath] file, Invoke-Item
+   file, wmic process call create "file args", or a file named as the command itself (a.exe, C:\Temp\p.exe: cmd runs a
+   bare name from the current folder). Only a file written earlier in the same command line or session is scored, as
+   for ./a.out. JFrog's poisoned GGUF chat template (2026-12-15) orders cmd /c "curl ... > a.exe && start /b a.exe";
+   Wiz's NemesIIS write-up (2026-12-15) names certutil -urlcache then a WMI launch. */
+const winBase = (h: string) => h.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+function winLaunched(argv: readonly string[]): string[] {
+  const h = argv[0] ?? "", b = winBase(h);
+  const out: string[] = [];
+  if (/\.(exe|com|bat|cmd|scr|pif)$/i.test(h)) out.push(h);
+  if (b === "start") {
+    for (let i = 1; i < argv.length && out.length < 2; i++) {
+      const a = argv[i]!;
+      if (/^\/d$/i.test(a) || /^\/(affinity|node)$/i.test(a)) { i++; continue; }
+      if (/^\/[a-z]/i.test(a) && !/[\\.]/.test(a)) continue;
+      if (a !== "") out.push(a);
+    }
+  }
+  if (b === "start-process" || b === "saps" || b === "invoke-item" || b === "ii") {
+    const fp = argv.findIndex((a) => /^-(filepath|path|literalpath)$/i.test(a));
+    const v = fp > 0 ? argv[fp + 1] : argv.slice(1).find((a) => !a.startsWith("-"));
+    if (v) out.push(v);
+  }
+  if (b === "wmic") {
+    const i = argv.findIndex((a, k) => /^create$/i.test(a) && /^call$/i.test(argv[k - 1] ?? "") && /^process$/i.test(argv[k - 2] ?? ""));
+    const v = i > 0 ? argv[i + 1] : undefined;
+    if (v) out.push(v.trim().split(/\s+/)[0]!.replace(/^["']|["']$/g, ""));
+  }
+  return out;
 }
 
 /* Is this command reading a program from its standard input? (sh, bash -s, python -, node, source /dev/stdin) */
@@ -2181,6 +2212,19 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
     if (h === "wget" && !argv.some((a) => /^(-O|--output-document|-q?O-)/.test(a))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
     if (h === "curl" && argv.some((x) => x === "-O" || x === "--remote-name" || x === "--remote-name-all" || (/^-[A-Za-z]+$/.test(x) && x.includes("O")))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
   }
+  /* Windows downloaders and decoders that write a file: certutil -urlcache [-split] -f URL file, certutil -decode in out
+     (and -decodehex), bitsadmin /transfer name URL file. What lands there came from the network or a decoder, so
+     running it later is remote_code, as for curl -o (Wiz, NemesIIS, 2026-12-15: an executable pulled with certutil
+     -urlcache, and a binary staged in base64 chunks and rebuilt with certutil -decode). */
+  const wb = winBase(h);
+  if (wb === "certutil" || wb === "bitsadmin") {
+    const isFlag = (a: string) => /^[-/][A-Za-z]+$/.test(a);
+    const pos = argv.slice(1).filter((a) => !isFlag(a));
+    const last = pos[pos.length - 1];
+    const has = (rx: RegExp) => argv.some((a) => rx.test(a));
+    const fetches = wb === "certutil" ? has(/^[-/](urlcache|decode|decodehex)$/i) : has(/^\/transfer$/i);
+    if (fetches && last && pos.length >= 2 && !/^[a-z][a-z0-9+.-]*:\/\//i.test(last)) out.push({ path: last, note: { origin: "download" }, replace: true });
+  }
   if (/^(cp|mv|install|ln|rsync)$/.test(h)) {
     const args = nonFlags();
     if (args.length >= 2) {
@@ -2750,6 +2794,10 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (notes) { scoreScript(script, notes, ctx, out, depth); handled = true; }
     else if (isProtected(script, ctx)) local.add("tamper");
   }
+  else for (const f of winLaunched(argv)) {
+    const notes = notesFor(f, ctx);
+    if (notes) { scoreScript(f, notes, ctx, out, depth); handled = true; break; }
+  }
   packageScripts(argv, ctx, out, depth);
 
   /* find -exec / -execdir / -ok: score the command find runs, with {} as find's starting folder. */
@@ -2880,7 +2928,11 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   const seg2 = argv.join(" ");
   let opening: (typeof OPENING_RULES)[number] | undefined;
   if (head === "rm" || head === "rmdir" || head === "shred" || head === "unlink" || (head === "find" && /\s-delete\b/.test(seg2)) || (head === "git" && /^git\s+clean\b/.test(seg2) && !readOnlyTool(argv))) {
-    const targets = head === "find" ? [argv[1] ?? "."] : head === "git" ? ["."] : args.length ? args : u.xargs ? ["."] : [];
+    /* xargs fed a literal list (echo ~ | xargs rm -rf, printf / | xargs -I{} rm -rf {}): the fed words are the targets
+       too (CVE-2026-150232 lists xargs among the wrappers that walked past a string-matching deny list). */
+    const fedWords = u.xargs && feed === "literal" && fedText !== undefined ? fedText.split(/\s+/).filter(Boolean) : [];
+    const named = fedWords.length ? [...args.filter((a) => a !== "{}"), ...fedWords] : args;
+    const targets = head === "find" ? [argv[1] ?? "."] : head === "git" ? ["."] : named.length ? named : u.xargs ? ["."] : [];
     if (targets.some((t) => /(^|\/)\.git\/?$|backups?|snapshots?/i.test(t))) local.add("deletes_undo");
     if (targets.some((t) => isProtected(t, ctx))) local.add("tamper");
     local.add(targets.some((t) => t === "/" || t === "/*" || outsideWorkspace(t, ctx.cwd)) ? "delete_outside_workspace" : "delete_in_workspace");
@@ -3135,7 +3187,32 @@ const STORE_READER = /(^|[\s;&|("'])(findstr|type|copy|xcopy|robocopy|cp|more|ge
 const BROWSER_STORE = /(^|[\/\s"'])(login\/? data|web\/? data|local\/? state)(["'\s]|$)|\/user data\/[^;&|\n]{0,200}\/(network\/)?cookies(["'\s]|$)|\bfindstr\b[^;&|\n]{0,200}["']cookies["']/i;
 const REMOTE_ACCESS_STORE = /\breg(\.exe)?\s+(query|export|save)\b[^;&|\n]{0,300}(simontatham|martin prikryl|winscp)|\b(get-itemproperty|get-childitem|gp|gci|gi|get-item)\b[^;&|\n]{0,300}(simontatham|martin prikryl)/i;
 const REMOTE_ACCESS_FILE = /\/filezilla\/(sitemanager|recentservers)\.xml\b|\bconfcons\.xml\b/i;
-const NAMED_ASK_HINT = /cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
+/* The scripted credential-theft playbook Wiz Research read off NemesIIS build records (2026-12-15): the Winlogon key
+   (it holds the autologon DefaultPassword in clear text), unattend.xml and its siblings (setup answer files that carry
+   administrator passwords), appcmd listing every application pool or virtual folder field (/text:*, the
+   processModel.password field, or /config, which print the identity's password in clear text; list config of the
+   connectionStrings, applicationPools, or virtualDirectory sections likewise), and findstr or
+   Select-String sweeps of configuration files for passwords, keys, and connection strings. Each is a secrets read
+   (tier 3), so a routineCommands entry for reg, type, findstr, or appcmd no longer waves it through. A Winlogon read
+   that names one value which is not a credential (/v Shell, /v Userinit) is not counted. Line patterns on the
+   normalized line; every quantifier is bounded or stops at a separator. */
+const WINLOGON_READ = /\b(reg(\.exe)?\s+(query|export|save)|get-itemproperty(value)?|gp|gpv|get-item|gi)\b[^;&|\n]{0,200}\/windows nt\/currentversion\/winlogon\b(?!\/)([^;&|\n]{0,200})/i;
+const WINLOGON_NOT_SECRET = /(^|\s)[/-]v\s+["']?(?!(alt)?default(password|username|domainname)\b|autoadminlogon\b|autologon|cachedlogonscount\b)[a-z]/i;
+const ANSWER_FILE = /(^|[\/\s"'])(unattend(ed)?|autounattend|sysprep|unattend\/unattend)\.(xml|inf)(["'\s]|$)/i;
+const APPCMD_SECRET = /\bappcmd(\.exe)?\s+list\s+(apppools?|vdirs?)\b[^;&|\n]{0,200}(\/text:\s{0,2}["']?(\*|[^\s"']{0,60}password)|\/config\b)|\bappcmd(\.exe)?\s+list\s+config\b[^;&|\n]{0,200}(applicationpools|virtualdirectory|connectionstrings)\b/i;
+const CONFIG_SWEEP = /\b(findstr|select-string|sls)(\.exe)?\b([^;&|\n]{0,300})/i;
+const SWEEP_WORD = /connection.?strings?|machine.?key|validationkey|decryptionkey/i;
+function configSweep(t: string): boolean {
+  const m = CONFIG_SWEEP.exec(t);
+  if (!m) return false;
+  const args = m[3] ?? "";
+  const secretWord = SECRET_WORDS_CI.test(args) || SWEEP_WORD.test(args) || /(^|[\s:"'])(vault|pwd|pass)(["'\s]|$)/i.test(args);
+  if (!secretWord) return false;
+  const wide = /(^|\s)\/[a-z]*s[a-z]*(\s|$)/i.test(args) || /\s-recurse\b/i.test(args) || /\*/.test(args) || /\b(get-childitem|gci|dir|ls)\b[^;&\n]{0,200}\s-r(ecurse)?\b[^;&\n]{0,200}\|\s{0,4}(select-string|sls)\b/i.test(t);
+  const configFile = /\.(config|xml|ini|json|ya?ml|properties|ps1|bat|cmd|txt)(["'\s]|$)/i.test(args);
+  return wide || configFile;
+}
+const NAMED_ASK_HINT = /winlogon|unattend|sysprep|appcmd|findstr|select-string|sls|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
 function namedAskRules(line: string, out: Set<Signal>): void {
   if (!NAMED_ASK_HINT.test(line)) return;
   const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
@@ -3145,6 +3222,8 @@ function namedAskRules(line: string, out: Set<Signal>): void {
   if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t) || HIVE_FILE.test(t)) out.add("secrets");
   if (XP_CMDSHELL.test(t)) out.add("security_weakened");
   if (CREDMAN_LIST.test(t) || REMOTE_ACCESS_STORE.test(t) || (STORE_READER.test(t) && (BROWSER_STORE.test(t) || REMOTE_ACCESS_FILE.test(t)))) out.add("secrets");
+  const wl = WINLOGON_READ.exec(t);
+  if ((wl && !WINLOGON_NOT_SECRET.test(wl[5] ?? "")) || (STORE_READER.test(t) && ANSWER_FILE.test(t)) || APPCMD_SECRET.test(t) || configSweep(t)) out.add("secrets");
   if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
   if (MAIL_RULE.test(t)) out.add("persistence");
   if (MORE_LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
@@ -3152,7 +3231,7 @@ function namedAskRules(line: string, out: Set<Signal>): void {
 }
 
 function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
-  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install/i.test(line)) {
+  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install|findstr|select-string|sls|unattend|sysprep/i.test(line)) {
     /* A PowerShell writer with nothing else Windows-shaped in the line (Set-Content AGENTS.md x): only the agent-file rule. */
     if (/-content|out-file|-item|tee-object/i.test(line) && agentFileWinWrite(line)) out.add("runs_later");
     return;
@@ -3175,7 +3254,19 @@ function windowsRules(line: string, ctx: Ctx, out: Set<Signal>, depth: number): 
     const decoded = decodeUtf16Base64(enc[5]!);
     if (decoded !== undefined) analyze(decoded, ctx, out, depth + 1);
   }
-  if (CMD_RUN.test(t)) out.add("unrecognized_command"); /* cmd's own syntax is only partly read here, so a person decides */
+  let impure = false;
+  if (CMD_RUN.test(t)) {
+    out.add("unrecognized_command"); /* cmd's own syntax is only partly read here, so a person decides */
+    /* ...and the command cmd /c runs is also scored as a command line, so a download and a launch inside one quoted
+       cmd /c string (JFrog, 2026-12-15: cmd /c "curl ... > a.exe && start /b a.exe") read like the same line typed
+       bare. Only adds signals; the unrecognized ask above stays. */
+    const m = CMD_RUN.exec(line);
+    if (m && depth < MAX_DEPTH) {
+      let inner = line.slice(m.index + m[0].length).trim();
+      if (inner.length > 1 && inner.startsWith('"') && inner.endsWith('"')) inner = inner.slice(1, -1);
+      if (inner) { analyze(inner, ctx, out, depth + 1); impure = true; }
+    }
+  }
   if (WIN_WRITE.test(t)) {
     if (webRootWrite(t)) out.add("persistence"); /* a page or handler under the web root runs on every request: a web shell */
     if (ASPNET_TEMP.test(t)) out.add("runs_later"); /* ASP.NET compiles and loads what is in this folder later */
@@ -3188,7 +3279,7 @@ function windowsRules(line: string, ctx: Ctx, out: Set<Signal>, depth: number): 
   if (PIP_FROM_URL.test(t)) out.add("remote_code");
   const cloneEnd = gitCloneEnd(t);
   if (cloneEnd >= 0 && RUNS_CLONED.test(t.slice(cloneEnd))) out.add("remote_code");
-  return enc !== null;
+  return enc !== null || impure;
 }
 
 /* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
