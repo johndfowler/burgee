@@ -171,6 +171,10 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   try { input = JSON.parse(raw); } catch { return refuseLine("the hook input is not JSON"); }
   if (!isObj(input)) return refuseLine("the hook input is not a JSON object");
   const event = str(input.hook_event_name);
+  /* An event with no name, a name that is not a string, or a pre-action name in the wrong case (pretooluse) is not a
+     hook event burgee can place, so it is refused rather than passed: before 2026-12-16 it got no answer, which let the
+     call run (a fail-open on malformed input, after arXiv:2612.22175's fail-open patterns). */
+  if (event === undefined || /^(pretooluse|permissionrequest)$/i.test(event) && event !== "PreToolUse" && event !== "PermissionRequest") return refuseLine("the hook input has no hook_event_name burgee can read");
   /* Only the pre-action events decide anything. Any other event wired to burgee gets no answer (it changes nothing). */
   if (event !== "PreToolUse" && !(harness === "codex" && event === "PermissionRequest")) return { code: 0, stdout: "", stderr: "", action: "ignore" };
   const toolName = str(input.tool_name);

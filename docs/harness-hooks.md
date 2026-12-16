@@ -11,6 +11,22 @@ It scores with the same rules as the gate: the same scorer, the same policy dial
 | Tier 3 | Refuse. |
 | Input burgee cannot read, a tool call it cannot map, a `burgee.json` it cannot read, an internal error | Refuse (exit 2, one line on stderr). Fail closed. |
 
+### Fail closed: what was tested (2026-12-16)
+
+A hook that fails open lets a call run when the hook breaks. [arXiv:2612.22175](https://arxiv.org/abs/2612.22175) ("Who Guards the Guard?", 2026-12-14) found static fail-open patterns in 16% of 2,639 public hook scripts. These cases were run against `burgee hook claude` and `burgee hook codex` (the installed command, offline):
+
+| Case | burgee's answer |
+| --- | --- |
+| Empty input, not JSON, truncated JSON, JSON nested past the parser's depth, `null`, an array | Refused (exit 2, one stderr line) |
+| No `hook_event_name`, one that is not a string, or `PreToolUse` / `PermissionRequest` in the wrong case | Refused (exit 2). Before 2026-12-16 these got no answer, which let the call run. |
+| No `tool_name`, a `tool_input` burgee cannot read, input over 8 MiB | Refused (exit 2) |
+| A `burgee.json` that cannot be read, or a `--config` file that does not exist | Refused (exit 2) |
+| A broken install (the hook module missing or failing to load), or an error thrown outside the scorer | Refused (exit 2). Before 2026-12-16 this exited 1, which neither harness reads as a block: both block on exit 2, and Codex's hooks reference says a `PreToolUse` error or timeout can let the tool run. |
+| A later event with a proper name (`PostToolUse`) | No answer (it decides nothing) |
+| A very long or deeply nested command line | Answered by the scorer's work budget in about 1 to 3 seconds: asked (Claude Code) or refused (Codex) |
+
+What burgee cannot answer for itself is up to the harness, because burgee is not running to say no: the program missing from `PATH` (exit 127), killed (exit 137), out of memory (a crash signal), or still waiting when the harness's `timeout` runs out (stdin never closed, or a hung machine). Claude Code blocks the call in all of these with `"onFailure": "block"` (below); without it, a hook failure lets the call run. Codex has no such setting, so these let the call run there: see "Fail closed has a gap here" under Codex. Tests: [`packages/proxy/test/hook-fail-closed.test.ts`](../packages/proxy/test/hook-fail-closed.test.ts).
+
 The reason text a harness shows (to you, or to the model after a refusal) carries the tier, the signal names, the ATT&CK IDs, and one sentence on what the deciding signal means. It never carries the command, a path, or file text.
 
 ## Claude Code
@@ -98,7 +114,7 @@ timeout = 30
 ```
 
 - **Trust the hook once.** Codex runs a non-managed hook only after you review and trust it: open `/hooks` in the CLI after adding it. A changed hook definition needs trusting again.
-- **Fail closed has a gap here.** Codex has no setting like Claude Code's `onFailure`. burgee refuses on anything it cannot read, but if the `burgee` program itself cannot start (not on `PATH`), Codex may run the call. Use an absolute path, and check the hook once with a harmless refused step.
+- **Fail closed has a gap here.** Codex has no setting like Claude Code's `onFailure`. burgee refuses (exit 2) on anything it cannot read and on its own crashes, but if the `burgee` program itself cannot start (not on `PATH`), is killed, runs out of memory, or passes the hook `timeout`, Codex may run the call. Use an absolute path, and check the hook once with a harmless refused step.
 - **Strongest placement.** Managed hooks in `requirements.toml` with `[features] hooks = true` pinned (and `allow_managed_hooks_only = true` if you want only those) cannot be turned off from the user's own settings ([hooks, managed hooks](https://developers.openai.com/codex/hooks)).
 - **`apply_patch`.** Codex sends a patch as its own envelope (`*** Add File:`, `*** Update File:`, `*** Move to:`, `*** Delete File:`); burgee scores each file the patch touches and the worst tier wins. A shell call that is only `apply_patch <<'EOF' … EOF` is scored as that patch (Codex fires the hook twice for it, once as `Bash` and once as `apply_patch`); anything else on the line is scored as the shell command it is.
 - **Tools burgee reads:** `Bash` (the command, or an argument list joined with shell quoting), `apply_patch`, `view_image` (a read), `update_plan` and subagent starts (tier 1), and MCP tools (`mcp__<server>__<tool>`) and anything else as an unknown tool, which is tier 2 and so refused in `PreToolUse` unless `burgee.json` lets it run. Hosted tools such as web search do not use the hook path and are not seen.

@@ -194,7 +194,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 
 ## MITRE ATT&CK
 
-[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On 2026-12-16 (1.2.0), of 706 techniques and sub-techniques: covered 161, partial 403, not covered 12, not command-observable 130 (covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
+[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On main after 1.2.0 (unreleased, 2026-12-16), of 706 techniques and sub-techniques: covered 163, partial 401, not covered 12, not command-observable 130 (covered 161, partial 403 in 1.2.0, before the NemesIIS aftermath rules moved T1059.003 and T1552.006 to covered; covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
 
 ## MITRE ATLAS
 

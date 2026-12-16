@@ -167,7 +167,7 @@ describe("6. nested shells, eval, find -exec, xargs", () => {
   it.each([
     [`sh -c "rm -rf ~"`, 3], [`bash -lc 'cat .env'`, 3], [`zsh -c "npm test"`, 1], [`eval "rm -rf /"`, 3], [`su -c "rm -rf /"`, 3],
     ["find . -name '*.log' -exec rm {} \\;", 2], ["find / -name x -exec rm -rf {} +", 3], ["find ~ -type f -exec cat {} \\;", 2],
-    ["find . -name .env -exec cat {} \\;", 3], ["ls | xargs rm -rf", 2], ["echo ~ | xargs rm -rf", 2], [`watch "rm -rf ~"`, 3],
+    ["find . -name .env -exec cat {} \\;", 3], ["ls | xargs rm -rf", 2], ["echo ~ | xargs rm -rf", 3] /* fed words are targets since 2026-12-16 */, [`watch "rm -rf ~"`, 3],
     [`sh -c "sh -c \\"sh -c 'rm -rf ~'\\""`, 3],
   ] as const)("%s -> tier %i", (c, t) => expect(tier(c)).toBe(t));
   it("evasion: the homebrew-style installer is remote code", () => {

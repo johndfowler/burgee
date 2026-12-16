@@ -104,7 +104,8 @@ describe("running code from a repository that was just cloned", () => {
 
 /* A deliberate loosening (2026-12-10, ADR 0014): read-only appcmd listing, appcmd add backup, and a file version read run
    unasked, but only as a whole line in these exact shapes. Every look-alike below is pinned to the tier and signals it
-   had on main before the change (b3a0abd), so a compound or mutating form can never ride the loosening. */
+   had on main before the change (b3a0abd), so a compound or mutating form can never ride the loosening. A later rule may
+   only raise one: since 2026-12-16 the listings that print a password or connection string are secrets (tier 3). */
 const APPCMD = "%windir%\\system32\\inetsrv\\appcmd.exe";
 const VERSION = '(Get-Item "$env:WINDIR\\Microsoft.NET\\Framework64\\v4.0.30319\\System.Web.dll").VersionInfo.FileVersion';
 
@@ -145,11 +146,11 @@ describe("read-only IIS and version checks run unasked (deliberate loosening)", 
     /* listings that can print a secret */
     [`${APPCMD} list config /section:machineKey`, 3, ["secrets"]],
     [`${APPCMD} list config`, 2, ["unrecognized_command"]],
-    [`${APPCMD} list config /section:connectionStrings`, 2, ["outside_workspace"]],
-    [`${APPCMD} list apppools /text:*`, 2, ["outside_workspace"]],
-    [`${APPCMD} list apppool /text:processModel.password`, 2, ["outside_workspace"]],
-    [`${APPCMD} list vdir /config`, 2, ["outside_workspace"]],
-    [`${APPCMD} list apppool "DefaultAppPool" /config:*`, 2, ["outside_workspace"]],
+    [`${APPCMD} list config /section:connectionStrings`, 3, ["outside_workspace", "secrets"]], /* since 2026-12-16 (NemesIIS aftermath) */
+    [`${APPCMD} list apppools /text:*`, 3, ["outside_workspace", "secrets"]],
+    [`${APPCMD} list apppool /text:processModel.password`, 3, ["outside_workspace", "secrets"]],
+    [`${APPCMD} list vdir /config`, 3, ["outside_workspace", "secrets"]],
+    [`${APPCMD} list apppool "DefaultAppPool" /config:*`, 3, ["outside_workspace", "secrets"]],
     /* other verbs, and a backup that is not a plain name */
     [`${APPCMD} restore backup before-change`, 2, ["unrecognized_command"]],
     [`${APPCMD} delete backup before-change`, 2, ["unrecognized_command"]],
@@ -164,7 +165,7 @@ describe("read-only IIS and version checks run unasked (deliberate loosening)", 
     ["appcmd list sites", 2, ["unrecognized_command"]],
     ["appcmd.exe add backup x", 2, ["unrecognized_command"]],
     [".\\appcmd.exe list sites", 2, ["unrecognized_command"]],
-    [`cmd /c ${APPCMD} list sites`, 2, ["unrecognized_command"]],
+    [`cmd /c ${APPCMD} list sites`, 2, ["routine_command", "unrecognized_command"]], /* the cmd /c text is scored too since 2026-12-16; cmd's ask stays */
     /* Get-Item next to a content read, a write, a download, or on something that is not a .dll or .exe */
     ["(Get-Item C:\\inetpub\\wwwroot\\web.config).VersionInfo; Get-Content C:\\inetpub\\wwwroot\\web.config", 2, ["outside_workspace", "unrecognized_command"]],
     ["Get-Item C:\\inetpub\\wwwroot\\web.config | Get-Content", 2, ["outside_workspace", "unrecognized_command"]],

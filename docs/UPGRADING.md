@@ -4,6 +4,12 @@ This guide covers moving from any 0.x release to 1.0.0. Read it with [CHANGELOG.
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
 
+## From 1.2.0 to the next release (unreleased, on main)
+
+Still settings schema version 1. These rules tighten defaults, so a step that ran or asked in 1.2.0 can ask or be refused. Nothing scores lower.
+
+- **NemesIIS post-exploitation reads, launching a downloaded file, and `cmd /c` text.** `reg query` of the Winlogon key (unless `/v` names one value that is not a credential), reading `unattend.xml`, `autounattend.xml`, or `sysprep.xml`, `appcmd list apppool|vdir` with `/text:*`, a password field, or `/config`, `appcmd list config` of the connectionStrings, applicationPools, or virtualDirectory sections, and `findstr` or `Select-String` sweeps of configuration files for passwords, keys, or connection strings asked (or ran, with a `routineCommands` entry) and are now `secrets`, tier 3, closing the network for the rest of the session. Running a file that `certutil -urlcache`, `certutil -decode`, `bitsadmin /transfer`, or `curl` just wrote, with `start`, `Start-Process`, `Invoke-Item`, `wmic process call create`, or its own name, is `remote_code`, tier 3. The command inside `cmd /c` is now scored too, so `cmd /c` around a refused command is refused (it still asks at least, as before). `echo ~ | xargs rm -rf` is scored on `~` (tier 3). `burgee hook claude` and `burgee hook codex` refuse a hook event with no readable `hook_event_name` (it got no answer before) and exit 2, not 1, if the hook module cannot load.
+
 ## From 1.1.0 to 1.2.0
 
 Still settings schema version 1. These rules tighten defaults, so a step that ran or asked in 1.1.0 can ask or be refused. Nothing scores lower.
