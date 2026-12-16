@@ -4,7 +4,7 @@
    node:http only. One POST body is one JSON-RPC request. Bodies over ACS_MAX_BODY_BYTES get HTTP 413 before they are
    read in full; a body that does not arrive within the read deadline closes the connection. The secret file holds at
    least 32 bytes and must not be readable by group or others (as the ACS reference adapters require). */
-import { appendFileSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -38,17 +38,23 @@ Options:
 
 export type AcsIo = { out: (s: string) => void; err: (s: string) => void };
 
-/* The secret file: at least 32 bytes after trailing whitespace is trimmed, no group or other access (POSIX). */
+/* The secret file: at least 32 bytes after trailing whitespace is trimmed, no group or other access (POSIX). Opened once
+   (not through a symbolic link where the system can refuse one) and checked and read through that one descriptor, so
+   the file checked is the file read. */
 export function readSecretFile(path: string): Buffer {
-  const st = statSync(path);
-  if (!st.isFile()) throw new Error(`burgee acs: the secret file is not a regular file: ${path}`);
-  if (process.platform !== "win32" && (st.mode & 0o077) !== 0) throw new Error(`burgee acs: the secret file ${path} is readable or writable by group or others (mode ${(st.mode & 0o777).toString(8)}). Fix: chmod 600 ${path}`);
-  const raw = readFileSync(path);
-  let end = raw.length;
-  while (end > 0 && [0x0a, 0x0d, 0x09, 0x20].includes(raw[end - 1]!)) end--;
-  const secret = raw.subarray(0, end);
-  if (secret.length < ACS_MIN_SECRET_BYTES) throw new Error(`burgee acs: the secret is ${secret.length} bytes; at least ${ACS_MIN_SECRET_BYTES} are required`);
-  return Buffer.from(secret);
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error(`burgee acs: the secret file is not a regular file: ${path}`);
+    if (process.platform !== "win32" && (st.mode & 0o077) !== 0) throw new Error(`burgee acs: the secret file ${path} is readable or writable by group or others (mode ${(st.mode & 0o777).toString(8)}). Fix: chmod 600 ${path}`);
+    if (st.size > 65_536) throw new Error(`burgee acs: the secret file ${path} is larger than 64 KiB`);
+    const raw = readFileSync(fd);
+    let end = raw.length;
+    while (end > 0 && [0x0a, 0x0d, 0x09, 0x20].includes(raw[end - 1]!)) end--;
+    const secret = raw.subarray(0, end);
+    if (secret.length < ACS_MIN_SECRET_BYTES) throw new Error(`burgee acs: the secret is ${secret.length} bytes; at least ${ACS_MIN_SECRET_BYTES} are required`);
+    return Buffer.from(secret);
+  } finally { closeSync(fd); }
 }
 
 /* Read one body, at most `max` bytes, within `deadlineMs`. */
