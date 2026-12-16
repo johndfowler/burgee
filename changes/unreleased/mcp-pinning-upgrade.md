@@ -1,4 +1,0 @@
----
-section: Read before you upgrade
----
-- **An MCP server or tool that changes mid-session makes the session strict (new default).** With `mcp.pin: "session"`, a `session/load` or `session/resume` that brings a server the session did not start with, or reaches a pinned server name another way, or a later `tools/list` that adds a tool, now turns off `routineCommands` and scopes for the rest of the session and makes "allow for this session" "allow once"; a call to the new tool asks at least like an unknown tool. Sessions whose server and tool lists never change score exactly as in 1.1.0. Ledger and span readers see the new `mcp_changed` context record and `burgee.mcp.*` attributes only after a change. To keep 1.1.0's behavior, set `"mcp": {"pin": "off"}`. See [docs/UPGRADING.md](docs/UPGRADING.md).

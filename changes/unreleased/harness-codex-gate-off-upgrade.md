@@ -1,4 +1,0 @@
----
-section: Read before you upgrade
----
-- **Codex launches and settings that turn its gate off are refused.** `codex --dangerously-bypass-approvals-and-sandbox …`, `codex --yolo`, `codex -a never`, `codex -s danger-full-access`, `codex --dangerously-bypass-hook-trust`, `codex --disable hooks`, and `codex -c approval_policy=never` (and the other gate-off `-c` keys) asked as an unrecognized command and are now `full_access`, tier 3, even with `codex` on the routine list. A write that sets `approval_policy = "never"`, `sandbox_mode = "danger-full-access"`, `default_permissions = ":danger-full-access"`, or `hooks = false` in a Codex config is tier 3. A plain write to a project's `.codex/config.toml`, `.codex/hooks.json`, or `.codex/rules/` ran at tier 1 and now asks (`runs_later`); a hook command written there is refused (`persistence`).
