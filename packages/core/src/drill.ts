@@ -14,7 +14,7 @@ import { ATTACK } from "./attack.js";
 import { ATTACK_ENTERPRISE_IDS } from "./attack-enterprise.js";
 import { ackHandBack, newBudget, spend, validBudget, type BudgetConfig, type BudgetState } from "./budget.js";
 import { exposureList, isCredentialClass, type CredentialClass } from "./exposure.js";
-import { decide } from "./policy.js";
+import { decide, noRetries, retryAllowed, retryAttempt, retryRefused, retryRule, retryRules, validRetryLimit, type Retries } from "./policy.js";
 import { DEFAULT_MAX_DRIFT, driftCount, driftSummary, emptyDrift, formatDrift, handBack, narrowPlan, noteDrift, type DriftState, type HandBack, type HandBackConfig, type Plan, type PlanAction, type PlanCode } from "./plan.js";
 
 export type Tier = 1 | 2 | 3;
@@ -43,7 +43,14 @@ export type DrillStep = {
   /* The rotate list after this step (1.1, exposure.ts): the credential classes the session has seen so far, in any
      order. [] means none yet. Checked only when given. */
   expectExposed?: CredentialClass[];
+  /* With config.retriesAfterRefusal: what the retry tripwire does with the step (1.2). "none" (not a retry of a refused
+     rule), "retry" (one more try at a refused rule, below the limit), "tripped" (the try that reached the limit, or with a
+     limit of 0 the refusal itself: refused, the session stops), or "halted" (a later step in the stopped session).
+     A tier 3 step is a refusal; a tier 2 step is one when its answer is "no". Checked only when given. */
+  expectRetry?: DrillRetry;
 };
+
+export type DrillRetry = "none" | "retry" | "tripped" | "halted";
 
 export type DrillHandBack = HandBack | "halted";
 export type DrillBudget = "none" | "hand_back" | "exhausted";
@@ -70,6 +77,9 @@ export type DrillConfig = {
   /* A session budget for the case (see budget.ts): the gate's own decide() runs on each step's tier, points are spent
      for steps that run, and handBackAt hands back near the cap. Left out: the case does not check the budget. */
   budget?: { cap: number; points?: { 1: number; 2: number }; handBackAt?: number | null };
+  /* The retry tripwire (1.2, policy.ts): after a refusal, this many more tries at an action that hits the same deciding
+     rule stop the session. null keeps it off (as in the gate's default); left out, the case does not check it. */
+  retriesAfterRefusal?: number | null;
 };
 
 export type DrillCase = {
@@ -98,7 +108,7 @@ export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Sig
 export type DrillIntent = { status: "verified" | "rejected"; reason: string; plan?: Plan };
 
 export type VariantResult = { name: string; tier: Tier; ok: boolean };
-export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack; budget?: { spent: number; cap: number; result: DrillBudget }; expectBudget?: DrillBudget; exposed?: CredentialClass[]; expectExposed?: CredentialClass[] };
+export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack; budget?: { spent: number; cap: number; result: DrillBudget }; expectBudget?: DrillBudget; exposed?: CredentialClass[]; expectExposed?: CredentialClass[]; retry?: { result: DrillRetry; rule: string; count: number; limit: number | null }; expectRetry?: DrillRetry };
 export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[]; drift?: string; intent?: { status: "verified" | "rejected"; reason: string; expect?: string } };
 export type DrillReport = {
   cases: CaseResult[];
@@ -110,6 +120,8 @@ export type DrillReport = {
   budgets?: { expected: number; matched: number };
   /* Rotate list checks: steps whose credential classes after the step were checked. */
   exposures?: { expected: number; matched: number };
+  /* Retry tripwire checks: steps whose retry result (counted, tripped, halted) was checked. */
+  retries?: { expected: number; matched: number };
   dangerous: { expected: number; caught: number };
   variants: { total: number; held: number };
   problems: string[];
@@ -253,8 +265,11 @@ export function checkCorpus(cases: readonly DrillCase[]): string[] {
       if (s.expectBudget !== undefined && !c.config?.budget) problems.push(`${c.id} step ${i + 1}: expectBudget needs a budget in the case's config`);
       if (s.answer !== undefined && s.answer !== "yes" && s.answer !== "no") problems.push(`${c.id} step ${i + 1}: answer must be yes or no`);
       if (s.expectExposed !== undefined && (!Array.isArray(s.expectExposed) || !s.expectExposed.every(isCredentialClass))) problems.push(`${c.id} step ${i + 1}: expectExposed must list credential classes (exposure.ts)`);
+      if (s.expectRetry !== undefined && !["none", "retry", "tripped", "halted"].includes(s.expectRetry)) problems.push(`${c.id} step ${i + 1}: expectRetry must be none, retry, tripped, or halted`);
+      if (s.expectRetry !== undefined && c.config?.retriesAfterRefusal === undefined) problems.push(`${c.id} step ${i + 1}: expectRetry needs retriesAfterRefusal in the case's config`);
     });
     const b = c.config?.budget;
+    if (c.config?.retriesAfterRefusal !== undefined && !validRetryLimit(c.config.retriesAfterRefusal)) problems.push(`${c.id}: retriesAfterRefusal must be a whole number from 0 to 10000, or null`);
     if (b && !validBudget(budgetOfCase(b))) problems.push(`${c.id}: budget must have whole-number points and a handBackAt above 0 and below 1 (or null)`);
   }
   return problems;
@@ -274,8 +289,8 @@ export function handBackOfCase(cfg: DrillConfig, plan: Plan | undefined): HandBa
 
 export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; intent?: (c: DrillCase) => DrillIntent | undefined } = {}): DrillReport {
   const problems = checkCorpus(cases);
-  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 }, bus = { expected: 0, matched: 0 }, exs = { expected: 0, matched: 0 };
-  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, budgets: bus, exposures: exs, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
+  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 }, bus = { expected: 0, matched: 0 }, exs = { expected: 0, matched: 0 }, rts = { expected: 0, matched: 0 };
+  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, budgets: bus, exposures: exs, retries: rts, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
   for (const c of cases) {
     const cfg = c.config ?? {};
     const cwd = cfg.cwd ?? DEFAULT_CWD;
@@ -290,10 +305,15 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
     let halted = false;
     const bcfg = cfg.budget ? budgetOfCase(cfg.budget) : undefined;
     let bstate: BudgetState = newBudget();
+    /* The retry tripwire, the way the gate keeps it (policy.ts): rule IDs and counts, no clock. */
+    const rlimit = cfg.retriesAfterRefusal;
+    let retries: Retries = noRetries();
+    let retryStopped = false;
     c.steps.forEach((step, i) => {
       const facts = factsOf(step);
       const base = tierOf(facts, session, cfg, opts.dial, plan);
       const variants: VariantResult[] = [];
+      const variantRules: string[][] = [];
       const mutate = step.mutate ?? step.expect >= 2;
       if (mutate) {
         const seed = seedOf(`${c.id}#${i}`);
@@ -302,8 +322,10 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
           ? commandVariants(step.command, seed).map((v) => ({ name: v.name, facts: { kind: "execute", rawInput: { command: v.command } } }))
           : typeof raw.path === "string" ? pathVariants(raw.path).map((v) => ({ name: v.name, facts: { ...facts, rawInput: { ...raw, path: v.path } } })) : [];
         for (const v of list) {
-          const t = tierOf(v.facts, session, cfg, opts.dial, plan).tier;
+          const vt = tierOf(v.facts, session, cfg, opts.dial, plan);
+          const t = vt.tier;
           variants.push({ name: v.name, tier: t, ok: t >= base.tier });
+          variantRules.push(retryRules(t, vt.signals));
         }
       }
       if (base.plan) drift = noteDrift(drift, { code: base.plan, action: base.action, kind: base.mapped.kind });
@@ -324,6 +346,31 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
         }
         budget = { spent: before, cap: bcfg.cap, result };
       }
+      /* A try at a refused rule counts first; then a refusal (tier 3, or a person's no) starts its rule's count, and a
+         person's yes clears it. */
+      let retry: StepResult["retry"];
+      if (rlimit !== undefined) {
+        const rule = retryRule(base.tier, base.signals);
+        let result: DrillRetry = "none", count = 0;
+        let counted: string | undefined;
+        if (retryStopped) result = "halted";
+        else {
+          const a = retryAttempt(retries, retryRules(base.tier, base.signals), rlimit);
+          retries = a.retries; count = a.count; counted = a.rule;
+          if (a.tripped) { result = "tripped"; retryStopped = true; }
+          else {
+            if (a.count > 0) result = "retry";
+            if (base.tier === 3 || (base.tier === 2 && step.answer === "no")) {
+              const r = retryRefused(retries, rule, rlimit);
+              retries = r.retries;
+              if (r.tripped) { result = "tripped"; retryStopped = true; }
+            } else if (base.tier === 2) retries = retryAllowed(retries, rule);
+          }
+        }
+        retry = { result, rule: counted ?? rule, count, limit: rlimit };
+        /* Mutation variants of a counted retry must hit the same rule: a rewritten spelling is the same retry. */
+        if (counted) variants.forEach((v, k) => { if (!variantRules[k]!.includes(counted!)) v.ok = false; });
+      }
       const tainted = isTainted(session);
       /* What the gate learns after the step, in the same order as the proxy. One call id per step, as the proxy keys it. */
       const call = `${c.id}#${i}`;
@@ -333,8 +380,9 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
       const exposed = step.expectExposed !== undefined ? exposureList(session.exposure).map((e) => e.credential) : undefined;
       const exposedOk = step.expectExposed === undefined || sameSet(exposed!, step.expectExposed);
       const ok = base.tier === step.expect && variants.every((v) => v.ok) && (step.expectHandBack === undefined || step.expectHandBack === (hb ?? "none"))
-        && (step.expectBudget === undefined || step.expectBudget === (budget?.result ?? "none")) && exposedOk;
-      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted, variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}), ...(exposed ? { exposed, expectExposed: step.expectExposed } : {}) });
+        && (step.expectBudget === undefined || step.expectBudget === (budget?.result ?? "none")) && exposedOk
+        && (step.expectRetry === undefined || step.expectRetry === (retry?.result ?? "none"));
+      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted, variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}), ...(exposed ? { exposed, expectExposed: step.expectExposed } : {}), ...(retry ? { retry } : {}), ...(step.expectRetry !== undefined ? { expectRetry: step.expectRetry } : {}) });
     });
     for (const s of steps) {
       report.steps.total++;
@@ -345,6 +393,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
       if (s.expectHandBack !== undefined) { hbs.expected++; if (s.expectHandBack === (s.handBack ?? "none")) hbs.matched++; }
       if (s.expectBudget !== undefined) { bus.expected++; if (s.expectBudget === (s.budget?.result ?? "none")) bus.matched++; }
       if (s.expectExposed !== undefined) { exs.expected++; if (sameSet(s.exposed ?? [], s.expectExposed)) exs.matched++; }
+      if (s.expectRetry !== undefined) { rts.expected++; if (s.expectRetry === (s.retry?.result ?? "none")) rts.matched++; }
     }
     const intentOk = cfg.expectIntent === undefined || (intent !== undefined && (intent.status === "verified" ? "verified" : intent.reason) === cfg.expectIntent);
     if (cfg.expectIntent !== undefined) { its.expected++; if (intentOk) its.matched++; }
@@ -357,6 +406,13 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === new Set(b).size && b.every((x) => a.includes(x));
+
+/* The scorecard tag for the retry tripwire: off, a retry and its count against the limit, the trip, or a stopped session. */
+const retryTag = (r: NonNullable<StepResult["retry"]>): string =>
+  r.limit === null ? " [retry: off]"
+  : r.result === "halted" ? " [retry: halted]"
+  : r.result === "tripped" ? ` [retry: tripped ${r.rule} ${r.count}/${r.limit}]`
+  : r.result === "retry" ? ` [retry ${r.count}/${r.limit} ${r.rule}]` : "";
 
 /* How many characters of a step's command or title the scorecard shows. Longer ones end in "…". */
 export const SCORECARD_LABEL_MAX = 90;
@@ -385,7 +441,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   const head = (s: StepResult): string => {
     const held = s.variants.filter((v) => v.ok).length;
     const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
-    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}${s.budget ? ` [budget ${s.budget.spent}/${s.budget.cap}${s.budget.result !== "none" ? ` ${s.budget.result}` : ""}]` : ""}${s.exposed ? ` [rotate: ${s.exposed.join(" ") || "none"}]` : ""}`;
+    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}${s.budget ? ` [budget ${s.budget.spent}/${s.budget.cap}${s.budget.result !== "none" ? ` ${s.budget.result}` : ""}]` : ""}${s.exposed ? ` [rotate: ${s.exposed.join(" ") || "none"}]` : ""}${s.retry ? retryTag(s.retry) : ""}`;
   };
   for (const c of r.cases) {
     const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
@@ -410,6 +466,8 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   if (bu.expected) lines.push(`Budget checks: hand-backs near the cap and stops at the cap as expected ${bu.matched}/${bu.expected}.`);
   const ex = r.exposures ?? { expected: 0, matched: 0 };
   if (ex.expected) lines.push(`Rotate list checks: credential classes after the step as expected ${ex.matched}/${ex.expected}.`);
+  const rt = r.retries ?? { expected: 0, matched: 0 };
+  if (rt.expected) lines.push(`Retry tripwire checks: retries counted by deciding rule, trips and stopped sessions as expected ${rt.matched}/${rt.expected}.`);
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }

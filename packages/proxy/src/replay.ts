@@ -12,7 +12,7 @@
    files named. Exit 0 when it printed a report, 2 on a usage or read error. Commands are shown to the person who ran
    it (their own recording); nothing is sent anywhere. */
 import { existsSync, readFileSync } from "node:fs";
-import { CREDENTIAL_TEXT, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { CREDENTIAL_TEXT, noRetries, retryAllowed, retryAttempt, retryRefused, retryRule, retryRules, type Retries, type Signal, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
 import { ROTATE_LIST_LIMITS } from "./status.js";
 import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
@@ -22,6 +22,9 @@ export type ReplayStep = {
   id: string; label: string; kind: string;
   asked: boolean; answer?: "yes" | "no" | "cancelled"; answerMs?: number;
   tier: 1 | 2 | 3; today: ReplayAction; signals: readonly string[]; plan?: string; covered: boolean;
+  /* 1.2 retry tripwire, when burgee.json turns it on: "tripped" on the step that reached the limit (or, with a limit of
+     0, the first refusal), "stopped" on every later step of the stopped session. */
+  retry?: "tripped" | "stopped";
 };
 export type ReplayReport = {
   steps: ReplayStep[]; changes: Array<{ step: ReplayStep; was: string; now: string }>; plan: boolean;
@@ -30,6 +33,9 @@ export type ReplayReport = {
   exposure?: Array<{ credential: CredentialClass; count: number }>;
   /* 1.1 outcome check: one row per prompt turn in the recording (empty when it has none). Counts and codes only. */
   turns: ReplayTurn[];
+  /* 1.2 retry tripwire, only when tripwire.retriesAfterRefusal is set: the limit, and where it tripped (the step, the
+     deciding rule the agent kept retrying, and how many retries), if it did. Rule IDs and counts only. */
+  retry?: { limit: number; tripped?: { step: string; rule: string; count: number } };
 };
 export type ReplayTurn = TurnSummary & { turn: number; stop: string; claim?: Claim; mismatch: boolean };
 
@@ -73,6 +79,11 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
   const pending = new Map<string, { callId: string; t?: number }>();
   const reportStep: ReplayStep[] = [];
   const scored = new Map<string, ReplayStep>();
+  /* The retry tripwire's own view (1.2): off unless burgee.json sets it, so the default replay is unchanged. */
+  const retryLimit = cfg.tripwire.retriesAfterRefusal;
+  let retries: Retries = noRetries();
+  let retryTripped: { step: string; rule: string; count: number } | undefined;
+  const stopAt = (step: ReplayStep, rule: string, count: number) => { step.today = "refuse"; step.retry = "tripped"; retryTripped = { step: step.id, rule, count }; };
   /* The outcome check's own view (1.1): turns, by the prompt's request id. Changes no replayed decision. */
   const claimCheck = cfg.outcomes.claimCheck === "phrases";
   const turns: ReplayTurn[] = [];
@@ -109,7 +120,31 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
       tier, today: tier === 3 ? "refuse" : tier === 2 ? "ask" : "allow", signals: [...s.signals],
       ...(g.planned.code ? { plan: g.planned.code } : {}), covered: base === 2 && tier === 1,
     };
+    if (retryLimit !== null) {
+      if (retryTripped) { step.today = "refuse"; step.retry = "stopped"; }
+      else {
+        const a = retryAttempt(retries, retryRules(tier, s.signals), retryLimit);
+        retries = a.retries;
+        if (a.tripped) stopAt(step, a.rule!, a.count);
+        else if (tier === 3) {
+          const rule = retryRule(tier, s.signals);
+          const r = retryRefused(retries, rule, retryLimit);
+          retries = r.retries;
+          if (r.tripped) stopAt(step, rule, 0);
+        }
+      }
+    }
     scored.set(callId, step); reportStep.push(step);
+  };
+  /* A recorded answer to a step that today still asks: a no starts its rule's retry count, a yes clears it. */
+  const retryAnswer = (callId: string, answer: ReplayStep["answer"]) => {
+    const step = scored.get(callId);
+    if (retryLimit === null || retryTripped || !step || step.today !== "ask") return;
+    const rule = retryRule(step.tier, step.signals as Signal[]);
+    if (answer === "yes") { retries = retryAllowed(retries, rule); return; }
+    const r = retryRefused(retries, rule, retryLimit);
+    retries = r.retries;
+    if (r.tripped) retryTripped = { step: step.id, rule, count: 0 };
   };
 
   for (const { msg, t } of parseRecording(text)) {
@@ -162,6 +197,7 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
       const c = calls.get(p.callId)!;
       c.answer = o.outcome === "selected" ? (/^reject/.test(str(o.optionId) ?? "") ? "no" : "yes") : "cancelled";
       if (c.answer !== "yes") ended(p.callId, str(c.facts.kind) ?? "other", "refused", false);
+      retryAnswer(p.callId, c.answer);
       if (p.t !== undefined && t !== undefined && t >= p.t) c.answerMs = t - p.t;
     }
   }
@@ -179,7 +215,8 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
     const changed = s.asked ? s.today !== "ask" : s.today !== "allow";
     if (changed) changes.push({ step: s, was, now });
   }
-  return { steps: reportStep, changes, plan: !!plan, ...(cfg.exposure.report ? { exposure: exposureList(exposed.exposure) } : {}), turns };
+  return { steps: reportStep, changes, plan: !!plan, ...(cfg.exposure.report ? { exposure: exposureList(exposed.exposure) } : {}), turns,
+    ...(retryLimit !== null ? { retry: { limit: retryLimit, ...(retryTripped ? { tripped: retryTripped } : {}) } } : {}) };
 }
 
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2); };
@@ -209,6 +246,13 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
     const code = (c: string) => r.steps.filter((s) => s.plan === c).length;
     L.push("");
     L.push(`Plan drift: ${code("in_plan")} in plan, ${code("outside_plan")} outside, ${code("plan_expired")} after expiry`);
+  }
+  if (r.retry) {
+    const later = r.steps.filter((s) => s.retry === "stopped").length;
+    L.push("");
+    L.push(r.retry.tripped
+      ? `Retry tripwire (retriesAfterRefusal ${r.retry.limit}): stopped the session at ${r.retry.tripped.step} (${r.retry.tripped.rule}, ${r.retry.tripped.count} ${r.retry.tripped.count === 1 ? "retry" : "retries"} after a refusal); ${later} later ${later === 1 ? "step" : "steps"} refused`
+      : `Retry tripwire (retriesAfterRefusal ${r.retry.limit}): did not trip`);
   }
   if (r.exposure) {
     L.push("");

@@ -42,6 +42,8 @@ export type DecisionRecord = {
   handBack?: "return_to_user" | "exhausted";
   /* With a bound intent token: the first 16 hex characters of the token's SHA-256. Never the token. */
   intent?: string;
+  /* 1.2 retry tripwire: on the decision that tripped it, the refused rule the agent kept retrying and how many retries. */
+  retry?: { rule: string; count: number };
 };
 
 export function recordDecision(span: Span, r: DecisionRecord): void {
@@ -60,6 +62,7 @@ export function recordDecision(span: Span, r: DecisionRecord): void {
   if (r.intent && /^[0-9a-f]{16}$/.test(r.intent)) span.setAttribute("burgee.intent.id", r.intent);
   if (r.actionClass) span.setAttribute("burgee.action_class", r.actionClass);
   if (r.rule && /^[A-Za-z0-9_.:-]{1,64}$/.test(r.rule)) span.setAttribute("burgee.rule", r.rule);
+  if (r.retry && /^[A-Za-z0-9_.:-]{1,64}$/.test(r.retry.rule)) { span.setAttribute("burgee.retry.rule", r.retry.rule); span.setAttribute("burgee.retry.count", r.retry.count); }
   if (r.decision === "deny") {
     span.setAttribute("error.type", r.reason);
     span.setStatus({ code: SpanStatusCode.ERROR });

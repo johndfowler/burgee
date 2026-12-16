@@ -54,6 +54,7 @@ type DrillHandBack
 type DrillIntent
 type DrillIntentConfig
 type DrillReport
+type DrillRetry
 type DrillStep
 type DrillTokenFixtures
 type EventSink
@@ -113,6 +114,8 @@ value MAX_EXPOSURE_CALLS
 value MAX_FILES
 value MAX_NOTES
 value MAX_REFS
+value MAX_RETRIES_AFTER_REFUSAL
+value MAX_RETRY_RULES
 value MAX_SCAN
 value MAX_TEXT
 value MAX_USED_ENTRIES
@@ -154,6 +157,7 @@ type Redirect
 type RemoteApprovalOptions
 type RemoteScorer
 type ReplayStore
+type Retries
 value SCOPABLE_RELAXED
 value SCOPABLE_STANDARD
 value SCORECARD_LABEL_MAX
@@ -300,6 +304,7 @@ value newBudget
 value newPressure
 value newTurn
 value noColor
+value noRetries
 value nobleBackend
 value nodeBackend
 value nodeHasMlDsa
@@ -347,6 +352,11 @@ value replayLockOf
 value replayStoreNextTo
 value replayStorePathOf
 value resolvePath
+value retryAllowed
+value retryAttempt
+value retryRefused
+value retryRule
+value retryRules
 value runDrill
 value runFramework
 value runGate
@@ -373,6 +383,7 @@ value tripped
 value turnSummary
 value urlTarget
 value validBudget
+value validRetryLimit
 value verifyIntentToken
 value verifyLedger
 value wagClient

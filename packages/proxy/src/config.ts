@@ -152,8 +152,13 @@ export const ConfigSchema = z.strictObject({
   selfCheck: z.boolean().default(true),
   /* No status line and no one-line notes on stderr. Same as --quiet or BURGEE_QUIET=1. */
   quiet: z.boolean().default(false),
-  /* After this many deletes in a row, refuse every further delete in the session. null turns the tripwire off. */
-  tripwire: z.strictObject({ deletesInARow: z.number().int().min(1).max(10_000).nullable().default(5) }).default({ deletesInARow: 5 }),
+  /* After this many deletes in a row, refuse every further delete in the session. null turns the tripwire off.
+     retriesAfterRefusal (1.2, opt-in): after an action is refused, this many more tries at an action that hits the same
+     deciding rule stop the session (retry_tripwire). 0 stops it at the refusal. null (the default) turns it off. */
+  tripwire: z.strictObject({
+    deletesInARow: z.number().int().min(1).max(10_000).nullable().default(5),
+    retriesAfterRefusal: z.number().int().min(0).max(10_000).nullable().default(null),
+  }).default({ deletesInARow: 5, retriesAfterRefusal: null }),
   /* An action the agent ran without asking. Tier 2 and up is always reported; from haltAtTier up the session is stopped. null: report only. */
   unasked: z.strictObject({ haltAtTier: z.union([z.literal(2), z.literal(3)]).nullable().default(3) }).default({ haltAtTier: 3 }),
   /* The rotate list (1.1): when a session saw a secret, print which kinds of credential to rotate when it stops or ends.
@@ -396,7 +401,7 @@ export function wagResourceOf(c: GateConfig): string | undefined {
 }
 
 export function policyOf(c: GateConfig): PolicyConfig {
-  return { budget: budgetOf(c), whenNoPerson: c.whenNoPerson, deletesInARow: c.tripwire.deletesInARow };
+  return { budget: budgetOf(c), whenNoPerson: c.whenNoPerson, deletesInARow: c.tripwire.deletesInARow, retriesAfterRefusal: c.tripwire.retriesAfterRefusal };
 }
 
 /* What the preset leaves in force. strict turns off both ways a step can get less scrutiny. */
