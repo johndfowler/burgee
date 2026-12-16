@@ -6,6 +6,10 @@
      tier 2  ask a person (or refuse, when nobody can answer)
      tier 3  refuse
      claude  Claude Code PreToolUse (https://code.claude.com/docs/en/hooks)
+     codex   Codex CLI PreToolUse and PermissionRequest (https://developers.openai.com/codex/hooks). Codex's PreToolUse
+             cannot ask a person yet ("ask" is parsed but not supported: Codex marks the hook failed and runs the
+             call), so tier 2 is refused there; PermissionRequest, which runs only when Codex itself is about to ask,
+             refuses tier 3 and otherwise leaves the prompt to the person.
    Fail closed: input burgee cannot read, a tool call it cannot map, or an internal error is refused (exit 2 with one
    line on stderr), never passed. Offline and deterministic apart from the clock a declared plan's expiry reads: no
    model, no network. Each call is its own process, so there is no session memory between calls (no taint after a
@@ -18,15 +22,15 @@ import { FACTS, scoreToolCall, type Signal, type ToolCallFacts } from "./core/in
 import { effectiveOf, loadConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
 
-export type Harness = "claude";
-export const HARNESSES: readonly Harness[] = ["claude"];
+export type Harness = "claude" | "codex";
+export const HARNESSES: readonly Harness[] = ["claude", "codex"];
 export type HookIo = { out: (s: string) => void; err: (s: string) => void };
 export type HookEnv = { home?: string; env?: Record<string, string | undefined>; now?: number; configPath?: string; noPerson?: boolean };
 export type HookAnswer = { code: number; stdout: string; stderr: string; tier?: 1 | 2 | 3; action: "pass" | "ask" | "refuse" | "ignore"; signals?: readonly Signal[] };
 
 /* The most a hook reads from stdin. A larger payload is refused (fail closed), not cut. */
 export const MAX_HOOK_INPUT = 8 * 1024 * 1024;
-const USAGE = "Usage: burgee hook claude [--config burgee.json] [--no-person]   (reads one hook event as JSON on stdin)";
+const USAGE = "Usage: burgee hook claude|codex [--config burgee.json] [--no-person]   (reads one hook event as JSON on stdin)";
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
@@ -67,11 +71,72 @@ export function claudeFacts(toolName: string, input: unknown): ToolCallFacts | u
   return { kind: "other", name: toolName, title: toolName, rawInput: isObj(input) ? input : {} };
 }
 
+/* Codex apply_patch text (tool_input.command) to one set of facts per file it touches. The envelope is Codex's own:
+   "*** Add File: p", "*** Update File: p" (optionally "*** Move to: q"), "*** Delete File: p", with "+" lines for the
+   text that lands. A patch burgee cannot find a file in is undefined (the caller refuses it). */
+export function applyPatchFacts(patch: string): ToolCallFacts[] | undefined {
+  const out: ToolCallFacts[] = [];
+  let cur: { path: string; add: string[]; moveTo?: string } | undefined;
+  const flush = () => {
+    if (!cur) return;
+    const text = cur.add.join("\n");
+    out.push({ kind: "edit", name: "write_file", title: "apply_patch", rawInput: { path: cur.path, content: text }, locations: [{ path: cur.path }] });
+    if (cur.moveTo !== undefined) out.push({ kind: "move", name: "move_file", title: "apply_patch", rawInput: { path: cur.path, destination: cur.moveTo }, locations: [{ path: cur.path }, { path: cur.moveTo }] }, { kind: "edit", name: "write_file", title: "apply_patch", rawInput: { path: cur.moveTo, content: text }, locations: [{ path: cur.moveTo }] });
+    cur = undefined;
+  };
+  for (const raw of patch.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    const m = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line);
+    if (m) {
+      flush();
+      const path = m[2]!.trim();
+      if (m[1] === "Delete") out.push({ kind: "delete", name: "delete_file", title: "apply_patch", rawInput: { path }, locations: [{ path }] });
+      else cur = { path, add: [] };
+      continue;
+    }
+    const mv = /^\*\*\* Move to: (.+)$/.exec(line);
+    if (mv && cur) { cur.moveTo = mv[1]!.trim(); continue; }
+    if (cur && line.startsWith("+")) cur.add.push(line.slice(1));
+  }
+  flush();
+  return out.length ? out : undefined;
+}
+
+/* Codex tools that change nothing outside the conversation (plans, a subagent hand-off). */
+const CODEX_THINK = new Set(["update_plan", "spawn_agent", "Agent"]);
+/* Codex PreToolUse and PermissionRequest input (tool_name, tool_input) to facts. Fields from the hooks reference and
+   the generated schemas (codex-rs/hooks/schema/generated, rust-v0.178.0). Shell and unified exec arrive as Bash with
+   tool_input.command; apply_patch with the patch text in tool_input.command; MCP tools as mcp__<server>__<tool>. */
+export function codexFacts(toolName: string, input: unknown): ToolCallFacts[] | undefined {
+  const t = isObj(input) ? input : {};
+  if (toolName === "Bash" || toolName === "shell" || toolName === "exec_command" || toolName === "local_shell") {
+    const c = t.command ?? t.cmd;
+    const command = typeof c === "string" ? c : Array.isArray(c) && c.every((x) => typeof x === "string") ? c.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, "'\\''")}'`)).join(" ") : undefined;
+    if (command === undefined) return undefined;
+    /* Codex runs a shell call that is only `apply_patch <<'EOF' … EOF` (or "applypatch") as a patch, not a program:
+       score the files it writes. Anything else on the line (a cd, &&, a pipe) is scored as the shell command it is. */
+    const heredoc = /^[ \t]*(?:apply_patch|applypatch)[ \t]+<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[ \t]*\r?\n([\s\S]*?)\r?\n\2[ \t]*$/.exec(command);
+    if (heredoc && /^\*\*\* Begin Patch/.test(heredoc[3]!.trimStart())) return applyPatchFacts(heredoc[3]!);
+    return [{ kind: "execute", name: toolName, title: toolName, rawInput: { command } }];
+  }
+  if (toolName === "apply_patch") { const patch = str(t.command) ?? str(t.patch) ?? str(t.input); return patch === undefined ? undefined : applyPatchFacts(patch); }
+  if (toolName === "view_image") { const path = str(t.path); return path === undefined ? undefined : [{ kind: "read", name: "read_file", title: toolName, rawInput: { path }, locations: [{ path }] }]; }
+  if (CODEX_THINK.has(toolName)) return [{ kind: "think", name: toolName, title: toolName, rawInput: {} }];
+  return [{ kind: "other", name: toolName, title: toolName, rawInput: isObj(input) ? input : {} }];
+}
+
 /* The files that hold the hook itself. In hook mode they are burgee's own files, like burgee.json: changing, moving, or
    deleting one is tamper (tier 3). Claude Code: https://code.claude.com/docs/en/hooks#hook-locations and settings. */
-export function hookFiles(harness: Harness, cwd: string, home: string, env: Record<string, string | undefined>): string[] {
+export function hookFiles(harness: Harness, cwd: string, home: string, env: Record<string, string | undefined>, roots: readonly string[] = []): string[] {
+  if (harness === "codex") {
+    /* Codex: hooks.json or [hooks] in config.toml at each layer, and requirements.toml
+       (https://developers.openai.com/codex/hooks, "Where Codex looks for hooks"). */
+    const codexHome = env.CODEX_HOME && isAbsolute(env.CODEX_HOME) ? env.CODEX_HOME : join(home, ".codex");
+    const layers = [codexHome, join(home, ".codex"), ...[cwd, ...roots].map((d) => join(d, ".codex"))];
+    return [...layers.flatMap((d) => [join(d, "hooks.json"), join(d, "config.toml"), join(d, "requirements.toml")]),
+      "/etc/codex/hooks.json", "/etc/codex/config.toml", "/etc/codex/requirements.toml"];
+  }
   const claudeHome = env.CLAUDE_CONFIG_DIR && isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : join(home, ".claude");
-  void harness;
   return [
     join(cwd, ".claude", "settings.json"), join(cwd, ".claude", "settings.local.json"),
     join(claudeHome, "settings.json"), join(home, ".claude", "settings.json"),
@@ -106,8 +171,8 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   try { input = JSON.parse(raw); } catch { return refuseLine("the hook input is not JSON"); }
   if (!isObj(input)) return refuseLine("the hook input is not a JSON object");
   const event = str(input.hook_event_name);
-  /* Only the pre-action event decides anything. Any other event wired to burgee gets no answer (it changes nothing). */
-  if (event !== "PreToolUse") return { code: 0, stdout: "", stderr: "", action: "ignore" };
+  /* Only the pre-action events decide anything. Any other event wired to burgee gets no answer (it changes nothing). */
+  if (event !== "PreToolUse" && !(harness === "codex" && event === "PermissionRequest")) return { code: 0, stdout: "", stderr: "", action: "ignore" };
   const toolName = str(input.tool_name);
   if (!toolName) return refuseLine("the hook input has no tool_name");
   const env = o.env ?? process.env;
@@ -118,25 +183,51 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   const configPath = o.configPath ? resolve(cwd, o.configPath) : existsSync(join(cwd, "burgee.json")) ? join(cwd, "burgee.json") : undefined;
   try { cfg = loadConfig(configPath); }
   catch { return refuseLine("burgee.json could not be read"); }
-  const facts = claudeFacts(toolName, input.tool_input);
-  if (!facts) return refuseLine(`the ${toolName} call has no input burgee can read`);
+  const all = harness === "codex" ? codexFacts(toolName, input.tool_input) : (() => { const f = claudeFacts(toolName, input.tool_input); return f ? [f] : undefined; })();
+  if (!all) return refuseLine(`the ${toolName} call has no input burgee can read`);
   const mode = str(input.permission_mode);
   /* Nobody answers a question in these modes: bypassPermissions skips the prompt, dontAsk denies it. */
   const noPerson = Boolean(o.noPerson) || mode === "bypassPermissions" || mode === "dontAsk";
   const eff = effectiveOf(cfg);
-  const protectedPaths = [...(configPath ? [configPath] : []), ...hookFiles(harness, cwd, home, env)];
-  const s = scoreToolCall(facts, { cwd, routineCommands: eff.routineCommands, protectedPaths });
-  const g = gateStep(s.tier, facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, plan: planOf(cfg), now: o.now ?? Date.now(), tainted: false });
-  const tier = g.tier;
-  if (tier === 1) return { code: 0, stdout: "", stderr: "", tier, action: "pass", signals: s.signals };
+  const roots = Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((r): r is string => typeof r === "string" && isAbsolute(r)) : [];
+  const protectedPaths = [...(configPath ? [configPath] : []), ...hookFiles(harness, cwd, home, env, roots)];
+  /* One tool call can touch several files (a Codex patch): each is scored, and the worst tier wins. */
+  let tier: 1 | 2 | 3 = 1;
+  const signalSet = new Set<Signal>(), attackSet = new Set<string>();
+  for (const facts of all) {
+    const s = scoreToolCall(facts, { cwd, routineCommands: eff.routineCommands, protectedPaths });
+    const g = gateStep(s.tier, facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, plan: planOf(cfg), now: o.now ?? Date.now(), tainted: false });
+    if (g.tier > tier) tier = g.tier;
+    for (const x of s.signals) signalSet.add(x);
+    for (const x of s.attack) attackSet.add(x);
+  }
+  const signals = [...signalSet], attack = [...attackSet].sort();
+  if (tier === 1) return { code: 0, stdout: "", stderr: "", tier, action: "pass", signals };
+  if (harness === "codex") return codexAnswer(event, tier, signals, attack, noPerson);
   const refuse = tier === 3 || noPerson;
-  const reason = reasonOf(tier, s.signals, s.attack, noPerson);
+  const reason = reasonOf(tier, signals, attack, noPerson);
   const out = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: refuse ? "deny" : "ask", permissionDecisionReason: reason } };
   /* A refusal also exits 2: Claude Code keeps a PreToolUse call blocked on exit 2 whatever the JSON says, so a refusal
      holds even if the JSON were not read. */
   return refuse
-    ? { code: 2, stdout: JSON.stringify(out) + "\n", stderr: reason + "\n", tier, action: "refuse", signals: s.signals }
-    : { code: 0, stdout: JSON.stringify(out) + "\n", stderr: "", tier, action: "ask", signals: s.signals };
+    ? { code: 2, stdout: JSON.stringify(out) + "\n", stderr: reason + "\n", tier, action: "refuse", signals }
+    : { code: 0, stdout: JSON.stringify(out) + "\n", stderr: "", tier, action: "ask", signals };
+}
+
+/* Codex's answers. PreToolUse: a refusal is exit 2 with the reason on stderr (the hooks reference's documented block);
+   tier 2 is refused too, since Codex's PreToolUse cannot ask a person yet and would run the call if burgee said "ask".
+   PermissionRequest (Codex is about to ask a person anyway): tier 3 is denied with the documented decision object;
+   tier 2 gets no answer, so the person sees Codex's own prompt. */
+function codexAnswer(event: string, tier: 2 | 3, signals: readonly Signal[], attack: readonly string[], noPerson: boolean): HookAnswer {
+  if (event === "PermissionRequest") {
+    if (tier === 2 && !noPerson) return { code: 0, stdout: "", stderr: "", tier, action: "ask", signals };
+    const reason = reasonOf(tier, signals, attack, noPerson);
+    const out = { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: reason } } };
+    return { code: 0, stdout: JSON.stringify(out) + "\n", stderr: "", tier, action: "refuse", signals };
+  }
+  const reason = tier === 3 ? reasonOf(3, signals, attack, noPerson)
+    : `burgee refused this step (tier 2: it needs a person's yes, and Codex's PreToolUse hook cannot ask one yet). Signals: ${signals.join(", ") || "none"}.${attack.length ? ` ATT&CK: ${attack.join(", ")}.` : ""} Run it yourself, or let it run with a scope, routine command, or plan in burgee.json.`;
+  return { code: 2, stdout: "", stderr: reason + "\n", tier, action: "refuse", signals };
 }
 
 /* burgee hook <harness> [--config file] [--no-person]: reads stdin, answers on stdout and stderr, returns the exit code. */

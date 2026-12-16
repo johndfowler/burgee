@@ -1,0 +1,14 @@
+{
+  "session_id": "01a28010-e6ca-76b3-850c-ed4b454b5015",
+  "turn_id": "01a28010-e76d-7303-867b-502807a68549",
+  "transcript_path": "/home/user/.codex/sessions/2026/12/16/rollout-2026-12-16T18-15-21-01a28010-e6ca-76b3-850c-ed4b454b5015.jsonl",
+  "cwd": "/home/user/project",
+  "model": "mock-model",
+  "permission_mode": "default",
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "npm install",
+    "description": "needs network access"
+  }
+}

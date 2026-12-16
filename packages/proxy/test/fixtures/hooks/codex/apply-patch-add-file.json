@@ -1,0 +1,17 @@
+{
+  "session_id": "01a28011-45e6-7492-bfbc-d13222651a9c",
+  "turn_id": "01a28011-463a-7b20-9e28-94b3b93246b0",
+  "transcript_path": "/home/user/.codex/sessions/2026/12/16/rollout-2026-12-16T18-15-45-01a28011-45e6-7492-bfbc-d13222651a9c.jsonl",
+  "cwd": "/home/user/project",
+  "hook_event_name": "PreToolUse",
+  "model": "mock-model",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: notes.txt\n+hello\n*** End Patch"
+  },
+  "tool_use_id": "01a28011-4866-7301-afd4-096db98656b3",
+  "parent_tool_use_id": "call_1",
+  "workspace_cwd": "/home/user/project",
+  "tool_target_is_remote": false
+}

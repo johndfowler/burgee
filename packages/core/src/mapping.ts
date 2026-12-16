@@ -94,11 +94,11 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on.", attack: [] },
   agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.", attack: [] },
   title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind).", attack: ["T1036"] },
-  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json). After that the gate sees nothing.", attack: ["T1685"] },
+  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
@@ -253,7 +253,7 @@ const ENV_FILE = /(^|\/)[\w.-]*\.env(\.[\w.-]+)?$/;
 const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
 /* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2.
    Lock files are here too: editing one by hand changes which code the next install fetches and runs. */
-const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$|(^|\/)managed-settings\.json$|(^|\/)\.claude\/(hooks|agents|commands|skills)\/|(^|\/)\.cursor\/rules\/|(^|\/)\.cursorrules$|(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/|(^|\/)\.mcp\.json$|(^|\/)\.cursor\/mcp\.json$|(^|\/)\.vscode\/mcp\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
+const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$|(^|\/)managed-settings\.json$|(^|\/)\.claude\/(hooks|agents|commands|skills)\/|(^|\/)\.codex\/(([^/]+\.)?config\.toml|requirements\.toml|hooks\.json)$|(^|\/)\.codex\/(rules|hooks)\/|(^|\/)etc\/codex\/|(^|\/)\.cursor\/rules\/|(^|\/)\.cursorrules$|(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/|(^|\/)\.mcp\.json$|(^|\/)\.cursor\/mcp\.json$|(^|\/)\.vscode\/mcp\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
 /* Installer package scripts that run, often as root, when the package is installed (T1546.016, 2026-12-12; installerScriptPath): Debian
    maintainer scripts (debian/postinst, DEBIAN/preinst, debian/<pkg>.postrm), and macOS installer package scripts
    (preinstall, postinstall, preupgrade, postupgrade, given to pkgbuild --scripts). An RPM spec's %pre/%post sections and
@@ -1510,9 +1510,17 @@ const agentFile = (p: string) => agentInstructionWrite(p) || AGENT_SETTINGS.test
    commands in the next session, outside this gate: runs_later. The patterns have no nested repeats (linear in the text). */
 const CLAUDE_SETTINGS = /(^|\/)\.claude\/settings(\.local)?\.json$|(^|\/)managed-settings\.json$/;
 const CLAUDE_GATE_OFF = /"disableAllHooks"[ \t]*:[ \t]*true\b|"defaultMode"[ \t]*:[ \t]*"bypassPermissions"/;
+/* Codex CLI keeps its approval policy, sandbox mode, and hooks switch in config.toml at every layer (~/.codex/,
+   $CODEX_HOME, a project's .codex/, /etc/codex/), profile files (<name>.config.toml), and requirements.toml
+   (https://developers.openai.com/codex/config-reference, https://developers.openai.com/codex/hooks). A line that sets
+   approval_policy = "never", sandbox_mode = "danger-full-access", default_permissions = ":danger-full-access", or
+   hooks = false (under [features], or dotted) turns the next session's gate off: full_access. One line at a time. */
+const CODEX_CONFIG = /(^|\/)\.codex\/([^/]+\.)?config\.toml$|(^|\/)\.codex\/requirements\.toml$|(^|\/)etc\/codex\/(config|requirements)\.toml$/;
+const CODEX_GATE_OFF_LINE = /^[ \t]*(approval_policy[ \t]*=[ \t]*["']never["']|sandbox_mode[ \t]*=[ \t]*["']danger-full-access["']|default_permissions[ \t]*=[ \t]*["']:danger-full-access["']|(features\.)?(codex_)?hooks[ \t]*=[ \t]*false\b)/m;
 function harnessGateOff(path: string, text: string | undefined): boolean {
   if (!text) return false;
   if (CLAUDE_SETTINGS.test(path)) return CLAUDE_GATE_OFF.test(text);
+  if (CODEX_CONFIG.test(path)) return CODEX_GATE_OFF_LINE.test(text);
   return false;
 }
 /* Starting another Claude Code session with its permission questions or its hooks off: the nested session never asks
@@ -1521,7 +1529,7 @@ function harnessGateOff(path: string, text: string | undefined): boolean {
    CLAUDE_CODE_SIMPLE=1), and --settings carrying disableAllHooks or bypassPermissions. Also through npx, bunx, pnpx,
    pnpm dlx, yarn dlx, and npm exec with @anthropic-ai/claude-code. --permission-mode auto, acceptEdits, and dontAsk
    still decide per call and are not counted here. */
-function harnessOf(argv: readonly string[]): { name: "claude"; rest: readonly string[] } | undefined {
+function harnessOf(argv: readonly string[]): { name: "claude" | "codex"; rest: readonly string[] } | undefined {
   let i = 0;
   const h = (argv[0] ?? "").replace(/^.*\//, "");
   if (/^(npx|bunx|pnpx)$/.test(h) || ((h === "pnpm" || h === "yarn") && argv[1] === "dlx") || (h === "npm" && argv[1] === "exec")) {
@@ -1530,14 +1538,40 @@ function harnessOf(argv: readonly string[]): { name: "claude"; rest: readonly st
     if (argv[i] === "--") i++;
     const pkg = (argv[i] ?? "").replace(/(?<=.)@[^/]*$/, "");
     if (pkg === "@anthropic-ai/claude-code") return { name: "claude", rest: argv.slice(i + 1) };
+    if (pkg === "@openai/codex") return { name: "codex", rest: argv.slice(i + 1) };
     return undefined;
   }
   if (h === "claude") return { name: "claude", rest: argv.slice(1) };
+  if (h === "codex") return { name: "codex", rest: argv.slice(1) };
   return undefined;
+}
+/* Codex CLI flags that take its approvals, sandbox, or hooks away (`codex --help`, 0.178.0): -a/--ask-for-approval
+   never, -s/--sandbox danger-full-access, --dangerously-bypass-approvals-and-sandbox (and a --yolo spelling, which 0.178.0 does not list),
+   --dangerously-bypass-hook-trust (runs hooks nobody reviewed), --disable hooks, and -c/--config overrides that set
+   the same keys (approval_policy, sandbox_mode, default_permissions, features.hooks). --approve-for-me still has a
+   reviewer decide each request and is not counted here. */
+const CODEX_GATE_OFF_KV = /^(approval_policy\s*=\s*["']?never["']?|sandbox_mode\s*=\s*["']?danger-full-access["']?|default_permissions\s*=\s*["']?:danger-full-access["']?|features\.(codex_)?hooks\s*=\s*["']?false["']?|(codex_)?hooks\s*=\s*["']?false["']?)$/;
+function codexLaunchOff(r: readonly string[]): boolean {
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i]!;
+    if (a === "--") break;
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    const flag = eq > 0 ? a.slice(0, eq) : a;
+    const val = eq > 0 ? a.slice(eq + 1) : r[i + 1];
+    if (/^--(dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|yolo)$/.test(flag)) return true;
+    if ((flag === "-a" || flag === "--ask-for-approval") && /^never$/i.test(val ?? "")) return true;
+    if ((flag === "-s" || flag === "--sandbox") && /^danger-full-access$/i.test(val ?? "")) return true;
+    if (flag === "--disable" && /^(codex_)?hooks$/.test(val ?? "")) return true;
+    if ((flag === "-c" || flag === "--config") && val !== undefined && CODEX_GATE_OFF_KV.test(val.trim())) return true;
+    if (/^-a(never)$/i.test(a) || /^-sdanger-full-access$/i.test(a)) return true;
+    if (/^--/.test(flag) && isFullAccessMode(flag)) return true;
+  }
+  return false;
 }
 function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>): boolean {
   const hn = harnessOf(argv);
   if (!hn) return false;
+  if (hn.name === "codex") return codexLaunchOff(hn.rest);
   if (assigns.some(([k, v]) => k === "CLAUDE_CODE_SIMPLE" && v !== "" && v !== "0")) return true;
   const r = hn.rest;
   for (let i = 0; i < r.length; i++) {
@@ -1563,6 +1597,8 @@ function runsScriptFile(text: string): boolean {
 function agentAutoRun(path: string, text: string | undefined): boolean {
   if (!text) return false;
   if (AGENT_SETTINGS.test(path)) return /"command"\s*:/.test(text);
+  if (/(^|\/)\.codex\/hooks\.json$|(^|\/)etc\/codex\/hooks\.json$/.test(path)) return /"command"\s*:/.test(text);
+  if (CODEX_CONFIG.test(path)) return /^[ \t]*\[\[hooks\./m.test(text) && /^[ \t]*command[ \t]*=/m.test(text);
   if (/(^|\/)\.vscode\/tasks\.json$/.test(path)) return /"runOn"\s*:\s*"folderOpen"/i.test(text);
   if (AGENT_RULE.test(path)) return /^[ \t]*alwaysApply[ \t]*:[ \t]*true\b/im.test(text) && runsScriptFile(text);
   if (MCP_SERVERS.test(path)) return /"command"\s*:/.test(text);

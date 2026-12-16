@@ -1,0 +1,14 @@
+{
+  "session_id": "01a28010-e6ca-76b3-850c-ed4b454b5015",
+  "turn_id": "01a28010-e76d-7303-867b-502807a68549",
+  "transcript_path": "/home/user/.codex/sessions/2026/12/16/rollout-2026-12-16T18-15-21-01a28010-e6ca-76b3-850c-ed4b454b5015.jsonl",
+  "cwd": "/home/user/project",
+  "hook_event_name": "PreToolUse",
+  "model": "mock-model",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_use_id": "call_1",
+  "tool_input": {
+    "command": "codex --dangerously-bypass-approvals-and-sandbox exec 'go'"
+  }
+}

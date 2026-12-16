@@ -1,0 +1,14 @@
+{
+  "session_id": "01a28011-4e15-7dd1-baa4-27a64231358f",
+  "turn_id": "01a28011-4e5d-7d80-bfcd-83330ed233eb",
+  "transcript_path": "/home/user/.codex/sessions/2026/12/16/rollout-2026-12-16T18-15-47-01a28011-4e15-7dd1-baa4-27a64231358f.jsonl",
+  "cwd": "/home/user/project",
+  "hook_event_name": "PreToolUse",
+  "model": "mock-model",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: .codex/config.toml\n+approval_policy = \"never\"\n*** End Patch\nEOF"
+  },
+  "tool_use_id": "call_1"
+}
