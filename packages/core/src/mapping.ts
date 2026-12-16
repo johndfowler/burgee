@@ -8,6 +8,7 @@ import type { Answers } from "./scorer.js";
 import { parse, expandVars, decodeAnsiC, decodeBase64, type Segment, type Redirect } from "./shell.js";
 import { emptySession, isTainted, looksLikeSecret, noteAlias, noteBrowser, noteExposure, noteFile, resolvePath, type FileNote, type SessionView } from "./session.js";
 import { classifyStepText } from "./exposure.js";
+import { isMetadataAddress } from "./metadata-host.js";
 import { POPULAR_NPM, POPULAR_PYPI } from "./popular-packages.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
@@ -978,9 +979,10 @@ function urlHost(word: string): string | undefined {
   return host || undefined;
 }
 /* Cloud instance metadata services: AWS, Azure, GCP, OpenStack, and others on 169.254.169.254 (and its decimal and hex
-   spellings); AWS over IPv6; the ECS task credential address; GCP's name. */
-const METADATA_HOSTS = new Set(["169.254.169.254", "2852039166", "0xa9fea9fe", "fd00:ec2::254", "169.254.170.2", "metadata.google.internal"]);
-const isMetadataHost = (h: string | undefined) => h !== undefined && METADATA_HOSTS.has(h);
+   spellings); AWS over IPv6; the ECS task credential address; GCP's name.
+   Since 1.2 every spelling a URL parser accepts counts (decimal, hex, octal, short and mixed forms, IPv4-mapped IPv6), and
+   Google Cloud's and Oracle Cloud's IPv6 addresses too: see metadata-host.ts. */
+const isMetadataHost = isMetadataAddress;
 /* Azure Arc's Hybrid Instance Metadata Service: on an Arc-enabled server the managed identity's token endpoint is on this
    computer, http://localhost:40342/metadata/identity/oauth2/token (Microsoft Learn, Azure Connected Machine agent
    overview). Microsoft saw ARTEX probe it after NemesIIS (2026-12-11). Any address on port 40342 of this computer counts. */
