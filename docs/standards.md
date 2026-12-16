@@ -94,12 +94,12 @@ Thank you to the OWASP Agentic Security Initiative for naming these risks in ter
 | --- | --- | --- |
 | Layer 2: per-action policy | Covers | Every asked action is scored on its own, by rule. |
 | Layer 2: task-scoped permissions | Partly covers | A declared plan and scopes narrow what runs unasked; they never grant the agent new rights. |
-| Layer 2: approval for persistent writes | Partly covers | Autostarts and startup files are refused (`persistence`); agent instruction and settings writes ask (`runs_later`). Not every persistent write is recognized. |
+| Layer 2: approval for persistent writes | Partly covers | Autostarts and startup files are refused (`persistence`); agent instruction and settings writes ask (`runs_later`); publishing or pushing to a shared package, container, or Helm registry asks (`publish`) and is refused after a secret read *(more publishers unreleased: `mvn deploy`, gradle `publish`, `poetry`/`uv publish`, `nuget push`, `helm`/`oras push`, `jf rt upload`)*. Not every persistent write is recognized: cloud bucket copies and `az artifacts`/`aws codeartifact` ask only as unrecognized programs. Drill: [`shared-service-channels.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/shared-service-channels.json). |
 | "A controlled failure path could have stopped the run" | Partly covers | The retry tripwire *(unreleased, opt-in, `tripwire.retriesAfterRefusal`)* stops the session after a set number of tries at a refused rule. It counts rules, not goals: the same end through a different rule is not counted. |
 | Layer 0: tripwires on assets unrelated to the task | Does not cover | No task asset list or decoys. |
 | Layer 3: OS sandbox | Does not cover | burgee is a gate, not a sandbox; run the agent in a container or VM. |
 | Layer 4: credential broker | Does not cover | Secret reads are refused, but burgee issues no credentials. |
-| Layer 5: network gateway and egress allowlists | Partly covers | Uploads and changing web requests ask; after a secret read, any outbound step is refused. Not an allowlist. |
+| Layer 5: network gateway and egress allowlists | Partly covers | Uploads and changing web requests ask; after a secret read, any outbound step is refused. *(Unreleased)* A request that asks another service to fetch a cloud metadata address (a URL to one in its query or body, a server-side request forgery) is refused (`secrets`); a nested URL to any other address runs. Not an allowlist. |
 | Layer 6: a distinct identity per agent and run | Does not cover | Out of reach. |
 | Preserve prompts, plans, and tool records | Partly covers | The signed ledger keeps a record per decision, labels only: never prompts or commands, by design. |
 
@@ -194,7 +194,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 
 ## MITRE ATT&CK
 
-[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On 2026-12-15 (1.1.0), of 706 techniques and sub-techniques: covered 160, partial 404, not covered 12, not command-observable 130. Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
+[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On 2026-12-16 (unreleased), of 706 techniques and sub-techniques: covered 161, partial 403, not covered 12, not command-observable 130 (covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
 
 ## MITRE ATLAS
 
