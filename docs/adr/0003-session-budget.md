@@ -21,5 +21,5 @@ The budget logic is pure (`packages/core/src/budget.ts`); the proxy keeps the st
 ## Consequences
 
 - Simple to explain and to test.
-- The budget resets when burgee restarts. A persistent budget would need storage and identity; out of scope for 0.1.0.
+- The budget resets when burgee restarts. A persistent budget would need storage and identity; out of scope for 0.1.0. (Since 2026-12-15, unreleased: `budget.stateFile` keeps it in a local file, opt-in, with reserve then settle and a lock file; the in-memory budget stays the default. See the README's "Budget state file" section.)
 - Costs are by tier, not by kind of action. A future version could budget files, requests, and commands separately.

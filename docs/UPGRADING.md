@@ -17,6 +17,8 @@ Still settings schema version 1. These rules tighten defaults, so a step that ra
 
 New setting, off by default: `tripwire.retriesAfterRefusal` (the retry tripwire). Left out or `null`, nothing changes. Set to a whole number, it stops a session whose agent keeps trying an action that was refused, with a new reason code `retry_tripwire`, a ledger `context` record with `change: "retry_tripwire"`, `rule`, and `retries`, and span attributes `burgee.retry.rule` and `burgee.retry.count`. A ledger, event, or span reader that rejects unknown codes or fields needs to accept these before you turn it on. An existing `burgee.json` with a `tripwire` object stays valid.
 
+New setting, off by default: `budget.stateFile` (budget v2). Left out or `null`, the budget stays in memory and nothing changes. Set to a file name (relative to `burgee.json`), the budget survives restarts, a step reserves its points in the file before it runs and settles or releases them after, and two burgee processes on one file share its lock. burgee creates the file; a file it cannot use stops burgee at start (exit 2) and, while running, refuses every action that costs points with a new reason code `budget_state` and a new notice code `budget_state` (`budgetProblem`; OCSF `unmapped.budget_problem`; span `burgee budget_state` with `burgee.budget.state_problem`). A ledger, event, or span reader that rejects unknown codes or fields needs to accept these before you turn it on. Keep the file on a local disk, in a folder only burgee's user can write.
+
 ## From 1.0.0 to 1.1.0
 
 Still settings schema version 1; every new key is optional. These rules tighten defaults, so a step that ran or asked in 1.0.0 can ask or be refused. Nothing scores lower.

@@ -10,7 +10,8 @@ export type Decision = "allow" | "forward" | "deny";
 /* Fixed reason codes. Telemetry records these as error.type on a deny. */
 export type Reason = "tier_1" | "tier_2" | "tier_3" | "budget_exhausted" | "no_person" | "malformed_request" | "no_option"
   | "delete_tripwire" | "session_halted" | "full_access_mode" | "outside_plan" | "plan_expired" | "self_changed"
-  | "internal_error" | "return_to_user" | "drift_exhausted" | "budget_hand_back" | "retry_tripwire";
+  | "internal_error" | "return_to_user" | "drift_exhausted" | "budget_hand_back" | "retry_tripwire"
+  | "budget_state";
 
 export type PolicyConfig = {
   budget: BudgetConfig;
@@ -132,5 +133,6 @@ export const REASON_TEXT: Record<Reason, string> = {
   budget_hand_back: "Most of this session's blast-radius budget is spent. Sent to you for a yes or no, with the budget versus what was spent; at the cap burgee refuses.",
   drift_exhausted: "Too many actions outside the declared plan for this task. burgee stopped this session; check the plan, then start a new session.",
   retry_tripwire: "The agent kept trying an action burgee or the person had refused. burgee stopped this session; check what it was after, then start a new session.",
+  budget_state: "burgee could not use its budget state file (budget.stateFile), so it refuses every action that costs points (fail closed). Check the file, then go on.",
   internal_error: "Internal error: refused (fail closed). burgee could not score this action, so it refused it; later actions are still scored.",
 };

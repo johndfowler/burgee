@@ -1,7 +1,7 @@
 /* 1.0 item 9: action class and deciding rule on every decision. Labels only: the same inputs always give the same
    labels, and they never change the decision. */
 import { describe, expect, it } from "vitest";
-import { ACTION_CLASSES, actionClass, decidingRule, decidingSignal, mapToolCall } from "../src/index.js";
+import { ACTION_CLASSES, REASON_TEXT, actionClass, decidingRule, decidingSignal, mapToolCall } from "../src/index.js";
 
 describe("action class (AARM R3, self-assessed mapping)", () => {
   it("maps each decision and reason to one of five classes", () => {
@@ -14,6 +14,12 @@ describe("action class (AARM R3, self-assessed mapping)", () => {
     for (const r of ["budget_exhausted", "no_person", "delete_tripwire", "session_halted", "drift_exhausted"] as const) expect(actionClass("deny", r, [])).toBe("context_deny");
     for (const r of ["full_access_mode", "self_changed", "internal_error", "malformed_request", "no_option"] as const) expect(actionClass("deny", r, [])).toBe("forbidden");
     expect(ACTION_CLASSES).toContain("defer");
+  });
+  it("a budget state file burgee cannot use (1.2, budget v2) is forbidden, decided by policy.budget_state, with its own text", () => {
+    expect(actionClass("deny", "budget_state", ["read_only"])).toBe("forbidden");
+    expect(decidingRule("budget_state", ["read_only"])).toBe("policy.budget_state");
+    expect(REASON_TEXT.budget_state).toContain("fail closed");
+    expect(REASON_TEXT.budget_state).not.toMatch(/[\\/]\w/);
   });
 });
 

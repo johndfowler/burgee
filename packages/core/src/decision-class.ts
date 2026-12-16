@@ -4,7 +4,7 @@
    Action class, burgee's own conformance mapping (self-assessed) to the five classes in the AARM paper
    (arXiv 2602.09433v1, R3):
      - forbidden: refused by a rule that holds in every context (a tier 3 signal, full-access mode, burgee's own files
-       changed, an unreadable request, an internal error)
+       changed, an unreadable request, an internal error, a budget state file burgee cannot use)
      - context_deny: refused because of what came before in this session (the budget, the delete or retry tripwire, a halted
        session, plan drift, nobody to answer, or a tier 3 step that is tier 3 only because the session saw a secret)
      - context_allow: runs, in this context (tier 1, or tier 1 through a scope or plan)
