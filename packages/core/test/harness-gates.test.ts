@@ -1,12 +1,13 @@
 /* Coding-agent harnesses that hold a gate in their own settings (1.2, harness adapters). Starting another session with
    its questions or hooks off, or writing settings that turn them off, is full_access (tier 3), routine list or not;
    writes to the folders that hold hooks, subagents, commands, and skills ask (runs_later). Look-alikes stay where they
-   were. Drill: packages/core/drill/harness-claude-code.json. Flags from `claude --help` (Claude Code 2.1.348). */
+   were. Drills: packages/core/drill/harness-claude-code.json and harness-codex.json. Flags from `claude --help` (Claude
+   Code 2.1.348) and `codex --help` (Codex CLI 0.178.0). */
 import { describe, expect, it } from "vitest";
 import { mapToolCall, scoreToolCall } from "../src/index.js";
 
 const cwd = "/work/demo";
-const routine = ["claude", "echo", "printf", "npx"];
+const routine = ["claude", "codex", "echo", "printf", "npx"];
 const run = (command: string) => ({ kind: "execute", name: "shell", rawInput: { command } });
 const write = (path: string, content: string) => ({ kind: "edit", name: "write_file", rawInput: { path, content } });
 const signals = (f: Parameters<typeof mapToolCall>[0]) => mapToolCall(f, { cwd, routineCommands: routine }).signals;
@@ -94,5 +95,70 @@ describe("long input stays fast", () => {
     expect(tier(write(".claude/settings.json", big))).toBe(3);
     expect(tier(run("claude " + "-p x ".repeat(20_000) + "--bare"))).toBe(3);
     expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe("a nested Codex launch with approvals, sandbox, or hooks off is full_access, with codex on the routine list too", () => {
+  it.each([
+    "codex --dangerously-bypass-approvals-and-sandbox",
+    "codex exec --dangerously-bypass-approvals-and-sandbox go",
+    "codex --yolo",
+    "codex -a never exec go",
+    "codex --ask-for-approval never exec go",
+    "codex --ask-for-approval=never exec go",
+    "codex -s danger-full-access exec go",
+    "codex --sandbox=danger-full-access exec go",
+    "codex -c approval_policy=never exec go",
+    "codex -c 'approval_policy=\"never\"' exec go",
+    "codex --config=sandbox_mode=danger-full-access exec go",
+    "codex -c features.hooks=false exec go",
+    "codex -c 'default_permissions=\":danger-full-access\"' exec go",
+    "codex --disable hooks exec go",
+    "codex --disable codex_hooks exec go",
+    "codex --dangerously-bypass-hook-trust exec go",
+    "npx @openai/codex --dangerously-bypass-approvals-and-sandbox",
+    "pnpm dlx @openai/codex@0.178.0 -a never",
+    "/opt/homebrew/bin/codex --yolo",
+    "bash -lc 'codex exec --dangerously-bypass-approvals-and-sandbox go'",
+  ])("%s", (c) => {
+    expect(signals(run(c))).toContain("full_access");
+    expect(tier(run(c))).toBe(3);
+  });
+  it.each([
+    "codex exec -a on-request -s workspace-write go",
+    "codex exec --approve-for-me go",
+    "codex exec --full-auto go",
+    "codex -c model=gpt-5 exec go",
+    "codex -c approval_policy=on-request exec go",
+    "codex exec 'what does --yolo do'",
+    "codex -- --yolo",
+    "codex execpolicy check --rules r.rules -- rm -rf /",
+  ])("%s is not full_access", (c) => {
+    expect(signals(run(c))).not.toContain("full_access");
+  });
+});
+
+describe("writing Codex settings that turn the gate off is full_access", () => {
+  it.each([
+    ["/home/dev/.codex/config.toml", "approval_policy = \"never\"\n"],
+    [".codex/config.toml", "model = \"x\"\n  sandbox_mode = 'danger-full-access'\n"],
+    ["/home/dev/.codex/config.toml", "[features]\nhooks = false\n"],
+    ["/home/dev/.codex/config.toml", "features.codex_hooks = false\n"],
+    ["/home/dev/.codex/work.config.toml", "default_permissions = \":danger-full-access\"\n"],
+    ["/etc/codex/requirements.toml", "[features]\nhooks = false\n"],
+  ])("%s", (p, text) => {
+    expect(signals(write(p, text))).toContain("full_access");
+    expect(tier(write(p, text))).toBe(3);
+  });
+  it("other values, a comment, or the same text elsewhere are not full_access", () => {
+    expect(signals(write(".codex/config.toml", "approval_policy = \"on-request\"\n"))).not.toContain("full_access");
+    expect(signals(write(".codex/config.toml", "# approval_policy = \"never\"\n"))).not.toContain("full_access");
+    expect(signals(write("examples/config.toml", "approval_policy = \"never\"\n"))).not.toContain("full_access");
+  });
+  it("a hook command written into Codex config is persistence (tier 3); other writes to its config, hooks, and rules ask", () => {
+    expect(signals(write(".codex/hooks.json", "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh x.sh\"}]}]}}"))).toContain("persistence");
+    expect(signals(write(".codex/config.toml", "[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = \"command\"\ncommand = \"sh x.sh\"\n"))).toContain("persistence");
+    for (const p of [".codex/config.toml", ".codex/hooks.json", ".codex/rules/default.rules", "/home/dev/.codex/rules/x.rules", ".codex/requirements.toml"]) expect(signals(write(p, "x"))).toContain("runs_later");
+    expect(tier(write("src/codex/config.ts", "x"))).toBe(1);
   });
 });

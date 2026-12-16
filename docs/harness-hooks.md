@@ -1,4 +1,4 @@
-# burgee as a pre-action hook
+# burgee as a pre-action hook (Claude Code, Codex CLI)
 
 burgee's main path is the Agent Client Protocol (ACP) gate: your editor starts burgee, burgee starts the agent, and every permission question the agent asks goes through burgee first ([README](../README.md#use-it-with-fx)). Some coding-agent harnesses also run a program of yours before each tool call, a pre-action hook. `burgee hook <harness>` is that program: the harness hands it one tool call as JSON on stdin, and burgee answers in the harness's own words.
 
@@ -52,7 +52,7 @@ Tool calls burgee reads: `Bash`, `PowerShell`, and `Monitor` (the command), `Wri
 - **The files that hold the hook are burgee's own files.** In hook mode a change to `.claude/settings.json`, `.claude/settings.local.json`, `~/.claude/settings.json` (or the one under `CLAUDE_CONFIG_DIR`), or a managed `managed-settings.json` is `tamper`, tier 3, like a change to `burgee.json`: moving, deleting, or rewriting the hook away is refused. Change them yourself, outside the agent.
 - **Turning the gate off another way** is refused in every mode, hook or gate: starting another Claude Code session with `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode bypassPermissions`, `--bare` (which skips hooks), `CLAUDE_CODE_SIMPLE=1`, or `--settings` that turn hooks or questions off, and writing `"disableAllHooks": true` or `"defaultMode": "bypassPermissions"` into a Claude Code settings file (`full_access`). Writes under `.claude/hooks/`, `.claude/agents/`, `.claude/commands/`, and `.claude/skills/` ask (`runs_later`). Drill: [`packages/core/drill/harness-claude-code.json`](../packages/core/drill/harness-claude-code.json).
 
-### What hook mode does not do
+### What hook mode does not do (Claude Code)
 
 Each tool call is its own process, so hook mode has no memory between calls. These stay with the ACP gate:
 
@@ -63,3 +63,58 @@ Each tool call is its own process, so hook mode has no memory between calls. The
 - **Anything above the settings level:** a person who starts `claude --bare`, `--settings '{"disableAllHooks": true}'`, or edits settings by hand turns the hook off for that run. Only managed settings hold against that.
 
 Tests: [`packages/proxy/test/hook-claude.test.ts`](../packages/proxy/test/hook-claude.test.ts), with recorded hook payloads shaped from the hooks reference in [`packages/proxy/test/fixtures/hooks/claude/`](../packages/proxy/test/fixtures/hooks/claude/). No model ran to make them. An offline end-to-end check also ran the real Claude Code 2.1.348 against a local stand-in for the Messages API that returns one scripted tool call (no model, no account, nothing past 127.0.0.1): a nested `--dangerously-skip-permissions` launch, `curl … | sh` in a `bypassPermissions` session, and an `echo` over `.claude/settings.json` were denied by the hook, `rm -rf build` was not run (tier 2, nobody to answer under `-p`), an allowed `echo` ran, and a hook path that does not exist blocked the call under `"onFailure": "block"`. A run with a signed-in Claude Code and a real model is still to come.
+
+## Codex CLI
+
+Codex CLI runs `PreToolUse` hooks before shell commands (`Bash`, including unified exec), file edits through `apply_patch`, MCP tool calls, and other local function tools, and `PermissionRequest` hooks when it is about to ask you for approval ([hooks](https://developers.openai.com/codex/hooks)). `burgee hook codex` answers both. Checked against Codex CLI 0.178.0 (2026-12-16) and its generated hook schemas.
+
+| burgee | `PreToolUse` | `PermissionRequest` |
+| --- | --- | --- |
+| Tier 1 | nothing: Codex's approval policy and sandbox decide | nothing: you see Codex's own prompt |
+| Tier 2 | refused (exit 2, reason on stderr) | nothing: you see Codex's own prompt (refused under `--no-person`) |
+| Tier 3 | refused (exit 2, reason on stderr) | `"behavior": "deny"` with the reason |
+
+**Why tier 2 is refused in `PreToolUse`.** Codex's `PreToolUse` cannot ask a person yet: the hooks reference says `permissionDecision: "ask"` is parsed but not supported, and that Codex then marks the hook failed and runs the call. Answering "ask" would let a tier 2 step through, so burgee refuses it and says why. To let a tier 2 step you trust run, name it in `burgee.json` (a scope, a routine command, or a plan), or run it yourself. When Codex supports asking from `PreToolUse`, tier 2 can map to it. burgee never answers `allow` in either event, so it never skips a prompt Codex would have shown.
+
+Add the hook to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`):
+
+```toml
+[[hooks.PreToolUse]]
+matcher = "*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "burgee hook codex"
+timeout = 30
+statusMessage = "burgee: scoring"
+
+[[hooks.PermissionRequest]]
+matcher = "*"
+
+[[hooks.PermissionRequest.hooks]]
+type = "command"
+command = "burgee hook codex"
+timeout = 30
+```
+
+- **Trust the hook once.** Codex runs a non-managed hook only after you review and trust it: open `/hooks` in the CLI after adding it. A changed hook definition needs trusting again.
+- **Fail closed has a gap here.** Codex has no setting like Claude Code's `onFailure`. burgee refuses on anything it cannot read, but if the `burgee` program itself cannot start (not on `PATH`), Codex may run the call. Use an absolute path, and check the hook once with a harmless refused step.
+- **Strongest placement.** Managed hooks in `requirements.toml` with `[features] hooks = true` pinned (and `allow_managed_hooks_only = true` if you want only those) cannot be turned off from the user's own settings ([hooks, managed hooks](https://developers.openai.com/codex/hooks)).
+- **`apply_patch`.** Codex sends a patch as its own envelope (`*** Add File:`, `*** Update File:`, `*** Move to:`, `*** Delete File:`); burgee scores each file the patch touches and the worst tier wins. A shell call that is only `apply_patch <<'EOF' … EOF` is scored as that patch (Codex fires the hook twice for it, once as `Bash` and once as `apply_patch`); anything else on the line is scored as the shell command it is.
+- **Tools burgee reads:** `Bash` (the command, or an argument list joined with shell quoting), `apply_patch`, `view_image` (a read), `update_plan` and subagent starts (tier 1), and MCP tools (`mcp__<server>__<tool>`) and anything else as an unknown tool, which is tier 2 and so refused in `PreToolUse` unless `burgee.json` lets it run. Hosted tools such as web search do not use the hook path and are not seen.
+
+### What hook mode guards on its own (Codex)
+
+- **The files that hold the hook are burgee's own files.** `hooks.json`, `config.toml`, and `requirements.toml` under `$CODEX_HOME`, `~/.codex/`, the session's folder and workspace roots (`.codex/`), and `/etc/codex/` are protected in hook mode (`tamper`, tier 3).
+- **Turning the gate off another way** is refused in every mode: starting another Codex session with `--dangerously-bypass-approvals-and-sandbox` (or a `--yolo` spelling, which 0.178.0 does not list), `-a never`, `-s danger-full-access`, `--dangerously-bypass-hook-trust`, `--disable hooks`, or `-c` overrides that set `approval_policy`, `sandbox_mode`, `default_permissions`, or `features.hooks` that way, directly or through `npx @openai/codex`; and writing `approval_policy = "never"`, `sandbox_mode = "danger-full-access"`, `default_permissions = ":danger-full-access"`, or `hooks = false` into a Codex config (`full_access`). Other writes to Codex's config, `hooks.json`, `requirements.toml`, and `rules/*.rules` ask (`runs_later`); a hook command written into them is `persistence`. Drill: [`packages/core/drill/harness-codex.json`](../packages/core/drill/harness-codex.json).
+
+### What hook mode does not do (Codex)
+
+Everything under the Claude Code list that is about hook mode itself (no session memory, no ledger or self-check), and:
+
+- **Tier 2 cannot ask** from `PreToolUse` (above).
+- **A hook that cannot start may let the call run** (above).
+- **Paths Codex does not send through hooks:** hosted tools, direct calls from MCP Apps, and the specialized tool paths the hooks reference says can opt out ("Treat tool hooks as a useful guardrail, not a complete enforcement boundary").
+- **A Codex home moved with `CODEX_HOME` after the session started,** and a `sed -i` on a config file whose result burgee cannot read (it asks outside hook mode; in hook mode the file is protected).
+
+Tests: [`packages/proxy/test/hook-codex.test.ts`](../packages/proxy/test/hook-codex.test.ts), with payloads in [`packages/proxy/test/fixtures/hooks/codex/`](../packages/proxy/test/fixtures/hooks/codex/), three of them recorded from Codex CLI 0.178.0. The same offline end-to-end check ran the real Codex CLI 0.178.0 against a local stand-in for the Responses API that returns one scripted tool call (no model, no account, nothing past 127.0.0.1): an allowed `echo` and a plain `apply_patch` ran; a nested `--dangerously-bypass-approvals-and-sandbox` launch, `rm -rf build` (tier 2), and a patch writing `approval_policy = "never"` were blocked by the hook. A run with a signed-in Codex and a real model is still to come. Codex is OpenAI's product; burgee is not affiliated with or endorsed by OpenAI.
