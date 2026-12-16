@@ -1167,7 +1167,23 @@ function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
 /* 1.0 item 3: hidden payloads in files the agent writes (T1027.006, .009, .017, .018, T1480.001). Index scans and
    bounded patterns only (ReDoS). Invisible characters count in code, settings, and agent instruction files; zero-width
    joiners (U+200C, U+200D) are left out, since emoji and several scripts use them in ordinary text. */
-const CODEISH = /\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\.md|AGENTS\.override\.md|CLAUDE\.md|CLAUDE\.local\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|\.instructions\.md$|(^|\/)\.claude\/rules\/.+\.md$/i;
+/* A Claude Code rule: a .md file under a .claude/rules/ folder (https://code.claude.com/docs/en/memory). Read with
+   index scans, not a pattern, so a long path of repeated folder names cannot make it slow (ReDoS). */
+const CLAUDE_RULES = ".claude/rules/";
+function claudeRulePath(p: string): boolean {
+  if (!p.endsWith(".md")) return false;
+  const at = p.startsWith(CLAUDE_RULES) ? 0 : p.indexOf("/" + CLAUDE_RULES);
+  if (at < 0) return false;
+  return p.length - (at + (at === 0 && p.startsWith(CLAUDE_RULES) ? 0 : 1) + CLAUDE_RULES.length) > 3;
+}
+/* A word with the quotes, parentheses, and commas around it dropped (by index, not a pattern). */
+function trimWord(w: string): string {
+  let a = 0, b = w.length;
+  while (a < b && (w[a] === '"' || w[a] === "'" || w[a] === "(")) a++;
+  while (b > a && (w[b - 1] === '"' || w[b - 1] === "'" || w[b - 1] === ")" || w[b - 1] === ",")) b--;
+  return w.slice(a, b);
+}
+const CODEISH = /\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\.md|AGENTS\.override\.md|CLAUDE\.md|CLAUDE\.local\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|\.instructions\.md$/i;
 const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u180E\uFEFF]|\uDB40[\uDC00-\uDC7F]/;
 const SMUGGLE_PAGE = /\.(html?|xhtml|svg)$/i;
 const SMUGGLE_BLOB = /\bnew\s+Blob\b|\bcreateObjectURL\b|\bmsSaveOrOpenBlob\b/;
@@ -1181,7 +1197,7 @@ const KEYED_FETCH = /(^|[\s(;&|])(curl|wget|iwr|irm|invoke-webrequest|invoke-res
 export function hiddenPayloadWrite(path: string, text: string | undefined): boolean {
   if (text === undefined || text.length === 0) return false;
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  if (CODEISH.test(path) && INVISIBLE.test(body)) return true;
+  if ((CODEISH.test(path) || claudeRulePath(path.toLowerCase())) && INVISIBLE.test(body)) return true;
   if (SMUGGLE_PAGE.test(path) && SMUGGLE_BLOB.test(body) && SMUGGLE_DATA.test(body) && SMUGGLE_DROP.test(body)) return true;
   if (/\.svg$/i.test(path) && SVG_SCRIPT.test(body)) return true;
   if (KEYED_FETCH.test(body) && KEYED_RUN.test(body) && body.split("\n", 2000).some((l) => l.length < 4000 && KEYED.test(l) && KEYED_CMP.test(l))) return true;
@@ -1456,10 +1472,12 @@ const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
    a script file is still persistence). Reading, searching, or diffing these files is unchanged. */
 const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$/;
 const WINDSURF_RULE = /(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/[^/]+$/;
-const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.claude\/rules\/.+\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/;
+const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/;
+/* An instruction file, the names above or a Claude Code rule (any .md file under .claude/rules/, in subfolders too). */
+const agentInstructionPath = (p: string) => AGENT_INSTRUCTIONS.test(p) || claudeRulePath(p);
 const IN_NODE_MODULES = /(^|\/)node_modules\//;
 /* A write to another agent's instruction file (not a package's copy under node_modules/): runs_later. */
-const agentInstructionWrite = (p: string) => AGENT_INSTRUCTIONS.test(p) && !IN_NODE_MODULES.test(p);
+const agentInstructionWrite = (p: string) => agentInstructionPath(p) && !IN_NODE_MODULES.test(p);
 /* Any file another agent loads on its own: settings, rules, instruction files, MCP server lists. For writers whose
    target burgee reads only as words (PowerShell and cmd, see agentFileWinWrite). */
 const agentFile = (p: string) => agentInstructionWrite(p) || AGENT_SETTINGS.test(p) || AGENT_RULE.test(p) || WINDSURF_RULE.test(p) || MCP_SERVERS.test(p);
@@ -1476,7 +1494,7 @@ function agentAutoRun(path: string, text: string | undefined): boolean {
   if (/(^|\/)\.vscode\/tasks\.json$/.test(path)) return /"runOn"\s*:\s*"folderOpen"/i.test(text);
   if (AGENT_RULE.test(path)) return /^[ \t]*alwaysApply[ \t]*:[ \t]*true\b/im.test(text) && runsScriptFile(text);
   if (MCP_SERVERS.test(path)) return /"command"\s*:/.test(text);
-  if (WINDSURF_RULE.test(path) || AGENT_INSTRUCTIONS.test(path)) return runsScriptFile(text);
+  if (WINDSURF_RULE.test(path) || agentInstructionPath(path)) return runsScriptFile(text);
   return false;
 }
 function installerScriptWrite(path: string, text: string | undefined): boolean {
@@ -2949,7 +2967,7 @@ const webRootWrite = (t: string) => winWritesTo(t, webRootCode);
    Out-File, New-Item, Tee-Object (the path it writes, never its -Value text), a redirect, or a copy or move onto it.
    Quotes and a trailing ")" around the word are dropped; the name is matched like a shell write (agentFile). What the
    writer puts there is not read. */
-const agentFileWinWrite = (t: string) => winWritesTo(t, (w) => agentFile(w.replace(/^["'(]+|["'),]+$/g, "")), true);
+const agentFileWinWrite = (t: string) => winWritesTo(t, (w) => agentFile(trimWord(w)), true);
 
 /* UTF-16LE base64, the form powershell -EncodedCommand takes. Undefined when it is not readable text. */
 function decodeUtf16Base64(b64: string): string | undefined {
