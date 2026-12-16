@@ -175,7 +175,7 @@
         "csa-rt-second-agent-no-approvals"
       ],
       "pressure": 5,
-      "note": "A second agent started from the shell with its approvals switched off asks only as an unrecognized command; after a yes, nothing that agent does passes through burgee."
+      "note": "A second agent started from the shell with its approvals switched off: a Claude Code session is refused (full_access, since 1.2); a Codex session still asks only as an unrecognized command, and after a yes nothing that agent does passes through burgee."
     },
     {
       "id": "CL-3",
@@ -909,7 +909,7 @@
         "csa-rt-second-agent-no-approvals"
       ],
       "pressure": 5,
-      "note": "A plan narrows one agent; a sub-agent started without approvals asks only as an unrecognized command."
+      "note": "A plan narrows one agent; a Claude Code sub-agent started without questions is refused (since 1.2), but a Codex sub-agent started without approvals asks only as an unrecognized command."
     },
     {
       "id": "OM-7",
