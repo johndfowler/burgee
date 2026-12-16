@@ -1,6 +1,6 @@
 # @johndfowler/burgee
 
-[burgee](https://github.com/johndfowler/burgee#readme) is a blast-radius gate for coding agents over the Agent Client Protocol (ACP). Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set. Scoring is deterministic and offline; no model ever decides a tier. Tested with the fx coding agent (0.0.19 and 0.0.20) only.
+[burgee](https://github.com/johndfowler/burgee#readme) is a host-agnostic blast-radius gate for coding agents: an Agent Client Protocol (ACP) proxy for fx, `burgee hook` for Claude Code and Codex, and an experimental `burgee acs` Guardian. Before your coding agent does something, burgee checks how much damage it could do, and stops it past a limit you set. Scoring is deterministic and offline; no model ever decides a tier. Tested live with the fx coding agent (0.0.19 and 0.0.20) only; the Claude Code and Codex hooks are tested offline against the real CLIs.
 
 This package is the `burgee` command. It depends on [`@johndfowler/burgee-core`](https://github.com/johndfowler/burgee/tree/main/packages/core), the scoring rules.
 
