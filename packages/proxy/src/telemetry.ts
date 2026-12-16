@@ -4,7 +4,7 @@
    What is recorded is a closed set: fixed codes, numbers, and a tool label that must match a short
    identifier pattern. Never the title, the command, paths, arguments, or anything the agent wrote. */
 import { trace, SpanKind, SpanStatusCode, type Span, type Tracer } from "@opentelemetry/api";
-import type { Decision, DriftSummary, PlanCode, Reason, Signal } from "./core/index.js";
+import { isMcpChange, type Decision, type DriftSummary, type McpChange, type PlanCode, type Reason, type Signal } from "./core/index.js";
 import type { GateNotice } from "./proxy.js";
 
 export const TRACER_NAME = "burgee";
@@ -44,6 +44,10 @@ export type DecisionRecord = {
   intent?: string;
   /* 1.2 retry tripwire: on the decision that tripped it, the refused rule the agent kept retrying and how many retries. */
   retry?: { rule: string; count: number };
+  /* 1.2 MCP pinning: the session's first MCP change (a fixed code), on every decision after it; and whether this call is
+     to a tool that appeared mid-session. Codes only, never a server or tool name. */
+  mcpChange?: McpChange;
+  mcpTool?: boolean;
 };
 
 export function recordDecision(span: Span, r: DecisionRecord): void {
@@ -62,6 +66,8 @@ export function recordDecision(span: Span, r: DecisionRecord): void {
   if (r.intent && /^[0-9a-f]{16}$/.test(r.intent)) span.setAttribute("burgee.intent.id", r.intent);
   if (r.actionClass) span.setAttribute("burgee.action_class", r.actionClass);
   if (r.rule && /^[A-Za-z0-9_.:-]{1,64}$/.test(r.rule)) span.setAttribute("burgee.rule", r.rule);
+  if (r.mcpChange && isMcpChange(r.mcpChange)) span.setAttribute("burgee.mcp.change", r.mcpChange);
+  if (r.mcpTool) span.setAttribute("burgee.mcp.tool_added", true);
   if (r.retry && /^[A-Za-z0-9_.:-]{1,64}$/.test(r.retry.rule)) { span.setAttribute("burgee.retry.rule", r.retry.rule); span.setAttribute("burgee.retry.count", r.retry.count); }
   if (r.decision === "deny") {
     span.setAttribute("error.type", r.reason);

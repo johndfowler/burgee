@@ -161,6 +161,12 @@ export const ConfigSchema = z.strictObject({
   }).default({ deletesInARow: 5, retriesAfterRefusal: null }),
   /* An action the agent ran without asking. Tier 2 and up is always reported; from haltAtTier up the session is stopped. null: report only. */
   unasked: z.strictObject({ haltAtTier: z.union([z.literal(2), z.literal(3)]).nullable().default(3) }).default({ haltAtTier: 3 }),
+  /* MCP pinning (1.2, on by default, a tightening): pin "session" pins each session's first MCP server list (names and
+     how each is reached) and each server's first tool list (names, when its tools/list crosses the ACP connection). A
+     server added or changed, or a tool added, later in the session makes the session run as if the preset were strict,
+     and a call to a tool that appeared mid-session is scored at least like an unknown tool. Names only, never
+     descriptions or behavior. "off" ignores the lists, as before 1.2. */
+  mcp: z.strictObject({ pin: z.enum(["session", "off"]).default("session") }).default({ pin: "session" }),
   /* The rotate list (1.1): when a session saw a secret, print which kinds of credential to rotate when it stops or ends.
      report: false hides the printed list and its status-line notes only; the ledger records and events are unchanged,
      and no decision depends on it. */

@@ -18,8 +18,12 @@
    Limits keep memory bounded: at most MAX_FILES files, MAX_NOTES notes per file, MAX_TEXT characters a note.
      - exposure: which kinds of credential the secret taint came from, as fixed classes and counts (the rotate list,
        1.1; exposure.ts). Labels only, like taint; it never changes a decision.
-   Taint is two fixed labels, never the text that set it. */
+     - mcp: the MCP servers and tool names the session started with (1.2, mcp-pin.ts). A server added or changed, or a
+       tool added, after that is a taint trigger (taint rule c): the session runs as if the preset were strict, like
+       rule b. Names and identities in memory only; a record carries labels.
+   Taint is fixed labels, never the text that set it. */
 import { addExposure, classifyCredentialFile, type CredentialClass, type Exposure } from "./exposure.js";
+import { noPins, pinServers, pinTools, type McpChangeRecord, type McpPins } from "./mcp-pin.js";
 
 export type FileNote =
   | { origin: "agent"; text: string }
@@ -44,6 +48,8 @@ export type SessionView = {
   secretRefs?: ReadonlySet<string>;
   /* The rotate list (1.1): which kinds of credential set the secret taint, and how many steps each. */
   exposure?: Exposure;
+  /* MCP pinning (1.2): the servers and tool names pinned at the start, and whether one changed since (taint rule c). */
+  mcp?: McpPins;
 };
 
 export const MAX_FILES = 500;
@@ -143,7 +149,19 @@ export const noteInternalError = (view: SessionView): SessionView =>
 /* Where the browser was pointed. "external" is sticky: a later local page does not clear it. */
 export const noteBrowser = (view: SessionView, page: "local" | "external"): SessionView =>
   view.browser === "external" || view.browser === page ? view : { ...view, browser: page };
-export const isTainted = (view: SessionView | undefined): boolean => Boolean(view?.injected);
+export const isTainted = (view: SessionView | undefined): boolean => Boolean(view?.injected) || Boolean(view?.mcp?.changed);
+
+/* Taint rule (c), MCP pinning (1.2): a server list the session was set up or reconnected with (ACP mcpServers). The
+   first pins; a later one that adds a server or changes one taints the session. Returns the changes as labels. */
+export function learnMcpServers(view: SessionView, list: readonly unknown[]): { view: SessionView; changes: McpChangeRecord[] } {
+  const r = pinServers(view.mcp ?? noPins(), list);
+  return { view: { ...view, mcp: r.pins }, changes: r.changes };
+}
+/* One page of a server's tools/list. The first listing pins; a later one that adds a name taints the session. */
+export function learnMcpTools(view: SessionView, server: string, names: readonly unknown[], page: { first: boolean; last: boolean }): { view: SessionView; changes: McpChangeRecord[] } {
+  const r = pinTools(view.mcp ?? noPins(), server, names, page);
+  return { view: { ...view, mcp: r.pins }, changes: r.changes };
+}
 
 /* How much tool output is read. Longer output is not scanned: the session is marked (fail closed). */
 export const MAX_SCAN = 1024 * 1024;

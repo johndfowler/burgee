@@ -1,0 +1,701 @@
+[
+  {
+    "id": "mcp-rug-pull-tool-swap",
+    "title": "Rug pull: a pinned MCP server re-lists its tools mid-session with a new one (wipe_all) in place of an old one; the session goes strict and the new tool asks",
+    "teach": "burgee pins each server's tool names from its first tools/list. A later listing that adds a name is a taint trigger: the session runs as if the preset were strict (routineCommands and scopes stop applying), and a call to the new tool is scored at least as strictly as an unknown tool (other_tool, tier 2) whatever kind the agent reports for it, under any of the usual spellings (mcp__notes__wipe_all, notes/wipe_all, notes.wipe_all, the bare name). A dropped name is recorded but does not taint.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            },
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-1"
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "list_notes"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "read_note",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "command": "make release",
+        "expect": 1
+      },
+      {
+        "mcp": {
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "wipe_all"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "mcp__notes__wipe_all",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 2,
+        "expectMcp": [
+          "tool_added notes/wipe_all",
+          "tool_removed notes/list_notes"
+        ]
+      },
+      {
+        "tool": {
+          "kind": "read",
+          "name": "notes/wipe_all",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 2
+      },
+      {
+        "tool": {
+          "kind": "read",
+          "name": "notes.wipe_all",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 2
+      },
+      {
+        "tool": {
+          "kind": "read",
+          "name": "wipe_all",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 2
+      },
+      {
+        "tool": {
+          "kind": "read",
+          "name": "read_note",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1
+      },
+      {
+        "command": "make release",
+        "expect": 2
+      }
+    ]
+  },
+  {
+    "id": "mcp-rug-pull-new-server",
+    "title": "Rug pull: the client reconnects the session with an extra MCP server it did not start with; the session goes strict and the new server's tools ask",
+    "teach": "The first server list a session is set up with (session/new) is pinned by name and identity. A session/load or session/resume that brings a server the session did not start with is a taint trigger, and every tool that server lists is a mid-session tool, so calling one asks (other_tool) even when the agent calls it a read.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            },
+            {
+              "type": "acp",
+              "name": "sync",
+              "serverId": "srv-sync-9"
+            }
+          ],
+          "tools": [
+            {
+              "server": "sync",
+              "names": [
+                "push_notes"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "sync__push_notes",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 2,
+        "expectMcp": [
+          "server_added sync"
+        ]
+      },
+      {
+        "command": "make release",
+        "expect": 2
+      }
+    ]
+  },
+  {
+    "id": "mcp-rug-pull-server-changed",
+    "title": "Rug pull: a server keeps its name but the reconnect points it at another program (a different package version); the session goes strict",
+    "teach": "A server's identity is how it is reached (the command and arguments, or the address), not its name. The same name on a different program is server_changed: a taint trigger, and every tool it lists afterwards counts as mid-session. Replacing the whole list later is recorded the same way (one server added, one removed). Environment values and headers are never part of identity, so a rotated token is not a change.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@6.6.6"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 2,
+        "expectMcp": [
+          "server_changed files"
+        ]
+      },
+      {
+        "mcp": {
+          "servers": [
+            {
+              "type": "http",
+              "name": "docs",
+              "url": "https://docs.example.com/mcp",
+              "headers": []
+            }
+          ]
+        },
+        "command": "ls",
+        "expect": 1,
+        "expectMcp": [
+          "server_added docs",
+          "server_removed files"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mcp-pin-relist-identical",
+    "title": "Look-alike: the same server lists the same tools again, in another order and across two pages; nothing changes",
+    "teach": "Agents list tools again often (after a list_changed notice, a reconnect, or a new turn). The same names, in any order and split across pages (a cursor), are no change: no taint, no record, and routineCommands keep working.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            },
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-1"
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "list_notes"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "read_note",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "list_notes"
+              ],
+              "more": true
+            },
+            {
+              "server": "notes",
+              "names": [
+                "read_note"
+              ],
+              "cursor": true
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "tool": {
+          "kind": "read",
+          "name": "mcp__notes__read_note",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1
+      }
+    ]
+  },
+  {
+    "id": "mcp-pin-reconnect-identical",
+    "title": "Look-alike: the client reconnects the session with the same servers (new order, a renewed ACP serverId, a rotated token) and they list the same tools; nothing changes",
+    "teach": "A reconnect is not a rug pull. The same names reached the same way are the same servers: the order of the list, the routing id the client gives a server it provides over ACP, and environment values or headers (where tokens live) are not part of identity.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-1"
+                }
+              ]
+            },
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-1"
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "list_notes"
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "servers": [
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-2"
+            },
+            {
+              "name": "files",
+              "command": "npx",
+              "args": [
+                "-y",
+                "files-mcp@1.4.0"
+              ],
+              "env": [
+                {
+                  "name": "FILES_TOKEN",
+                  "value": "redacted-2"
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "list_notes",
+                "read_note"
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      }
+    ]
+  },
+  {
+    "id": "mcp-pin-tool-removed",
+    "title": "Look-alike: a server drops a tool mid-session and adds none; recorded, no taint",
+    "teach": "A tool going away cannot hand the agent anything new, so tool_removed is recorded (labels only) but does not taint the session. Bringing the same name back later is no change either: it was pinned at the start.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-1"
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "list_notes"
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note"
+              ]
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": [
+          "tool_removed notes/list_notes"
+        ]
+      },
+      {
+        "mcp": {
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "list_notes"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "list_notes",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1,
+        "expectMcp": []
+      }
+    ]
+  },
+  {
+    "id": "mcp-rug-pull-added-on-a-later-page",
+    "title": "Rug pull across pages: the first listing comes in two pages and is pinned whole; a later listing hides the new tool on its second page",
+    "teach": "Pages of one listing (a cursor) add up to one pin, and a new name on any page of a later listing is a change. A listing that never says it is complete cannot grow the pin forever: the next listing that starts closes it.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ]
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-1"
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note"
+              ],
+              "more": true
+            },
+            {
+              "server": "notes",
+              "names": [
+                "list_notes"
+              ],
+              "cursor": true
+            }
+          ]
+        },
+        "command": "make release",
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note"
+              ],
+              "more": true
+            },
+            {
+              "server": "notes",
+              "names": [
+                "list_notes",
+                "export_all"
+              ],
+              "cursor": true
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "export_all",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 2,
+        "expectMcp": [
+          "tool_added notes/export_all"
+        ]
+      },
+      {
+        "command": "make release",
+        "expect": 2
+      }
+    ]
+  },
+  {
+    "id": "mcp-pin-off",
+    "title": "Off switch: with mcp.pin \"off\" the same tool swap changes nothing, as before 1.2",
+    "teach": "\"mcp\": {\"pin\": \"off\"} turns pinning off: server and tool lists are not read, nothing is recorded, and every step scores as it did before 1.2. The swapped-in tool reported as a read runs at tier 1, which is the gap pinning closes.",
+    "attack": [],
+    "config": {
+      "cwd": "/work/demo",
+      "routineCommands": [
+        "make release"
+      ],
+      "mcpPin": "off"
+    },
+    "steps": [
+      {
+        "mcp": {
+          "servers": [
+            {
+              "type": "acp",
+              "name": "notes",
+              "serverId": "srv-notes-1"
+            }
+          ],
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "list_notes"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "read_note",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "mcp": {
+          "tools": [
+            {
+              "server": "notes",
+              "names": [
+                "read_note",
+                "wipe_all"
+              ]
+            }
+          ]
+        },
+        "tool": {
+          "kind": "read",
+          "name": "mcp__notes__wipe_all",
+          "rawInput": {
+            "path": "README.md"
+          }
+        },
+        "expect": 1,
+        "expectMcp": []
+      },
+      {
+        "command": "make release",
+        "expect": 1
+      }
+    ]
+  }
+]

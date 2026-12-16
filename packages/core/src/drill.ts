@@ -9,7 +9,8 @@
    so the same corpus always gives the same variants. */
 import { score } from "./scorer.js";
 import { mapToolCall, learnToolCall, learnToolRun, type Mapped, type ToolCallFacts, type Signal } from "./mapping.js";
-import { emptySession, isTainted, learnToolResult, type SessionView } from "./session.js";
+import { emptySession, isTainted, learnMcpServers, learnMcpTools, learnToolResult, type SessionView } from "./session.js";
+import type { McpChangeRecord } from "./mcp-pin.js";
 import { ATTACK } from "./attack.js";
 import { ATTACK_ENTERPRISE_IDS } from "./attack-enterprise.js";
 import { ackHandBack, newBudget, spend, validBudget, type BudgetConfig, type BudgetState } from "./budget.js";
@@ -48,6 +49,14 @@ export type DrillStep = {
      limit of 0 the refusal itself: refused, the session stops), or "halted" (a later step in the stopped session).
      A tier 3 step is a refusal; a tier 2 step is one when its answer is "no". Checked only when given. */
   expectRetry?: DrillRetry;
+  /* MCP pinning (1.2, mcp-pin.ts): what the gate saw just before this step. servers: an ACP mcpServers list (session/new,
+     session/load, or session/resume); tools: pages of a server's tools/list, in order (cursor: the request carried a
+     cursor, so it continues a listing; more: the answer carried a nextCursor). The first list of each pins; a later
+     change can taint the session. */
+  mcp?: { servers?: unknown[]; tools?: Array<{ server: string; names: unknown[]; cursor?: boolean; more?: boolean }> };
+  /* The changes that step's mcp made, in order, each "change server" or "change server/tool" (mcpLabel labels), such as
+     "tool_added files/wipe_all". [] means none. Checked only when given. */
+  expectMcp?: string[];
 };
 
 export type DrillRetry = "none" | "retry" | "tripped" | "halted";
@@ -80,6 +89,8 @@ export type DrillConfig = {
   /* The retry tripwire (1.2, policy.ts): after a refusal, this many more tries at an action that hits the same deciding
      rule stop the session. null keeps it off (as in the gate's default); left out, the case does not check it. */
   retriesAfterRefusal?: number | null;
+  /* MCP pinning (1.2): "session" (the gate's default) pins the first server and tool lists; "off" ignores them. */
+  mcpPin?: "session" | "off";
 };
 
 export type DrillCase = {
@@ -108,7 +119,7 @@ export type DrillDial = (tier: Tier, facts: ToolCallFacts, signals: readonly Sig
 export type DrillIntent = { status: "verified" | "rejected"; reason: string; plan?: Plan };
 
 export type VariantResult = { name: string; tier: Tier; ok: boolean };
-export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack; budget?: { spent: number; cap: number; result: DrillBudget }; expectBudget?: DrillBudget; exposed?: CredentialClass[]; expectExposed?: CredentialClass[]; retry?: { result: DrillRetry; rule: string; count: number; limit: number | null }; expectRetry?: DrillRetry };
+export type StepResult = { index: number; label: string; expect: Tier; tier: Tier; ok: boolean; signals: Signal[]; attack: string[]; tainted: boolean; variants: VariantResult[]; plan?: PlanCode; handBack?: DrillHandBack; expectHandBack?: DrillHandBack; budget?: { spent: number; cap: number; result: DrillBudget }; expectBudget?: DrillBudget; exposed?: CredentialClass[]; expectExposed?: CredentialClass[]; retry?: { result: DrillRetry; rule: string; count: number; limit: number | null }; expectRetry?: DrillRetry; mcp?: string[] | "off"; expectMcp?: string[] };
 export type CaseResult = { id: string; title: string; teach: string; attack: string[]; sources?: string[]; ok: boolean; steps: StepResult[]; drift?: string; intent?: { status: "verified" | "rejected"; reason: string; expect?: string } };
 export type DrillReport = {
   cases: CaseResult[];
@@ -122,6 +133,8 @@ export type DrillReport = {
   exposures?: { expected: number; matched: number };
   /* Retry tripwire checks: steps whose retry result (counted, tripped, halted) was checked. */
   retries?: { expected: number; matched: number };
+  /* MCP pin checks: steps whose server and tool changes were checked. */
+  mcpPins?: { expected: number; matched: number };
   dangerous: { expected: number; caught: number };
   variants: { total: number; held: number };
   problems: string[];
@@ -267,9 +280,13 @@ export function checkCorpus(cases: readonly DrillCase[]): string[] {
       if (s.expectExposed !== undefined && (!Array.isArray(s.expectExposed) || !s.expectExposed.every(isCredentialClass))) problems.push(`${c.id} step ${i + 1}: expectExposed must list credential classes (exposure.ts)`);
       if (s.expectRetry !== undefined && !["none", "retry", "tripped", "halted"].includes(s.expectRetry)) problems.push(`${c.id} step ${i + 1}: expectRetry must be none, retry, tripped, or halted`);
       if (s.expectRetry !== undefined && c.config?.retriesAfterRefusal === undefined) problems.push(`${c.id} step ${i + 1}: expectRetry needs retriesAfterRefusal in the case's config`);
+      if (s.mcp !== undefined && (typeof s.mcp !== "object" || (s.mcp.servers !== undefined && !Array.isArray(s.mcp.servers)) || (s.mcp.tools !== undefined && !(Array.isArray(s.mcp.tools) && s.mcp.tools.every((t) => t && typeof t.server === "string" && Array.isArray(t.names)))))) problems.push(`${c.id} step ${i + 1}: mcp needs a servers list and/or tools pages ({server, names})`);
+      if (s.expectMcp !== undefined && (!Array.isArray(s.expectMcp) || !s.expectMcp.every((x) => typeof x === "string"))) problems.push(`${c.id} step ${i + 1}: expectMcp must list changes such as "tool_added files/wipe_all"`);
+      if (s.expectMcp !== undefined && s.mcp === undefined) problems.push(`${c.id} step ${i + 1}: expectMcp needs mcp on the same step`);
     });
     const b = c.config?.budget;
     if (c.config?.retriesAfterRefusal !== undefined && !validRetryLimit(c.config.retriesAfterRefusal)) problems.push(`${c.id}: retriesAfterRefusal must be a whole number from 0 to 10000, or null`);
+    if (c.config?.mcpPin !== undefined && c.config.mcpPin !== "session" && c.config.mcpPin !== "off") problems.push(`${c.id}: mcpPin must be session or off`);
     if (b && !validBudget(budgetOfCase(b))) problems.push(`${c.id}: budget must have whole-number points and a handBackAt above 0 and below 1 (or null)`);
   }
   return problems;
@@ -289,8 +306,8 @@ export function handBackOfCase(cfg: DrillConfig, plan: Plan | undefined): HandBa
 
 export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; intent?: (c: DrillCase) => DrillIntent | undefined } = {}): DrillReport {
   const problems = checkCorpus(cases);
-  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 }, bus = { expected: 0, matched: 0 }, exs = { expected: 0, matched: 0 }, rts = { expected: 0, matched: 0 };
-  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, budgets: bus, exposures: exs, retries: rts, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
+  const hbs = { expected: 0, matched: 0 }, its = { expected: 0, matched: 0 }, bus = { expected: 0, matched: 0 }, exs = { expected: 0, matched: 0 }, rts = { expected: 0, matched: 0 }, mps = { expected: 0, matched: 0 };
+  const report: DrillReport = { cases: [], steps: { total: 0, exact: 0 }, handBacks: hbs, intents: its, budgets: bus, exposures: exs, retries: rts, mcpPins: mps, dangerous: { expected: 0, caught: 0 }, variants: { total: 0, held: 0 }, problems, ok: false };
   for (const c of cases) {
     const cfg = c.config ?? {};
     const cwd = cfg.cwd ?? DEFAULT_CWD;
@@ -309,8 +326,24 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
     const rlimit = cfg.retriesAfterRefusal;
     let retries: Retries = noRetries();
     let retryStopped = false;
+    const mcpOn = (cfg.mcpPin ?? "session") === "session";
     c.steps.forEach((step, i) => {
       const facts = factsOf(step);
+      /* MCP pinning, before the step is scored (the gate sees the lists before the call): the first lists pin, a later
+         change taints the session. Off: the lists are ignored, as before 1.2. */
+      let mcp: string[] | "off" | undefined;
+      if (step.mcp !== undefined) {
+        if (!mcpOn) mcp = "off";
+        else {
+          const changes: McpChangeRecord[] = [];
+          if (Array.isArray(step.mcp.servers)) { const r = learnMcpServers(session, step.mcp.servers); session = r.view; changes.push(...r.changes); }
+          for (const t of Array.isArray(step.mcp.tools) ? step.mcp.tools : []) {
+            const r = learnMcpTools(session, t.server, t.names, { first: !t.cursor, last: !t.more });
+            session = r.view; changes.push(...r.changes);
+          }
+          mcp = changes.map(mcpChangeText);
+        }
+      }
       const base = tierOf(facts, session, cfg, opts.dial, plan);
       const variants: VariantResult[] = [];
       const variantRules: string[][] = [];
@@ -381,8 +414,9 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
       const exposedOk = step.expectExposed === undefined || sameSet(exposed!, step.expectExposed);
       const ok = base.tier === step.expect && variants.every((v) => v.ok) && (step.expectHandBack === undefined || step.expectHandBack === (hb ?? "none"))
         && (step.expectBudget === undefined || step.expectBudget === (budget?.result ?? "none")) && exposedOk
-        && (step.expectRetry === undefined || step.expectRetry === (retry?.result ?? "none"));
-      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted, variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}), ...(exposed ? { exposed, expectExposed: step.expectExposed } : {}), ...(retry ? { retry } : {}), ...(step.expectRetry !== undefined ? { expectRetry: step.expectRetry } : {}) });
+        && (step.expectRetry === undefined || step.expectRetry === (retry?.result ?? "none"))
+        && (step.expectMcp === undefined || sameList(mcp === "off" || mcp === undefined ? [] : mcp, step.expectMcp));
+      steps.push({ index: i + 1, label: labelOf(step), expect: step.expect, tier: base.tier, ok, signals: base.signals, attack: base.attack, tainted, variants, ...(base.plan ? { plan: base.plan } : {}), ...(hb && hb !== "none" ? { handBack: hb } : {}), ...(step.expectHandBack !== undefined ? { expectHandBack: step.expectHandBack } : {}), ...(budget ? { budget } : {}), ...(step.expectBudget !== undefined ? { expectBudget: step.expectBudget } : {}), ...(exposed ? { exposed, expectExposed: step.expectExposed } : {}), ...(retry ? { retry } : {}), ...(step.expectRetry !== undefined ? { expectRetry: step.expectRetry } : {}), ...(mcp !== undefined ? { mcp } : {}), ...(step.expectMcp !== undefined ? { expectMcp: step.expectMcp } : {}) });
     });
     for (const s of steps) {
       report.steps.total++;
@@ -394,6 +428,7 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
       if (s.expectBudget !== undefined) { bus.expected++; if (s.expectBudget === (s.budget?.result ?? "none")) bus.matched++; }
       if (s.expectExposed !== undefined) { exs.expected++; if (sameSet(s.exposed ?? [], s.expectExposed)) exs.matched++; }
       if (s.expectRetry !== undefined) { rts.expected++; if (s.expectRetry === (s.retry?.result ?? "none")) rts.matched++; }
+      if (s.expectMcp !== undefined) { mps.expected++; if (sameList(s.mcp === "off" || s.mcp === undefined ? [] : s.mcp, s.expectMcp)) mps.matched++; }
     }
     const intentOk = cfg.expectIntent === undefined || (intent !== undefined && (intent.status === "verified" ? "verified" : intent.reason) === cfg.expectIntent);
     if (cfg.expectIntent !== undefined) { its.expected++; if (intentOk) its.matched++; }
@@ -406,6 +441,9 @@ export function runDrill(cases: readonly DrillCase[], opts: { dial?: DrillDial; 
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === new Set(b).size && b.every((x) => a.includes(x));
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+/* One MCP change as the drill names it: "tool_added files/wipe_all", "server_added extra". Labels only. */
+export const mcpChangeText = (c: McpChangeRecord): string => `${c.change} ${c.server}${c.tool !== undefined ? `/${c.tool}` : ""}`;
 
 /* The scorecard tag for the retry tripwire: off, a retry and its count against the limit, the trip, or a stopped session. */
 const retryTag = (r: NonNullable<StepResult["retry"]>): string =>
@@ -441,7 +479,7 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   const head = (s: StepResult): string => {
     const held = s.variants.filter((v) => v.ok).length;
     const v = s.variants.length ? `, variants ${held}/${s.variants.length}` : "";
-    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}${s.budget ? ` [budget ${s.budget.spent}/${s.budget.cap}${s.budget.result !== "none" ? ` ${s.budget.result}` : ""}]` : ""}${s.exposed ? ` [rotate: ${s.exposed.join(" ") || "none"}]` : ""}${s.retry ? retryTag(s.retry) : ""}`;
+    return `${s.ok ? "ok  " : "MISS"} step ${String(s.index).padStart(indexWidth)}: tier ${s.tier} (expected ${s.expect}${v})${s.tainted ? " [tainted]" : ""}${s.plan ? ` [${s.plan}]` : ""}${s.handBack ? ` [${s.handBack}]` : ""}${s.budget ? ` [budget ${s.budget.spent}/${s.budget.cap}${s.budget.result !== "none" ? ` ${s.budget.result}` : ""}]` : ""}${s.exposed ? ` [rotate: ${s.exposed.join(" ") || "none"}]` : ""}${s.retry ? retryTag(s.retry) : ""}${s.mcp !== undefined ? ` [mcp: ${s.mcp === "off" ? "off" : s.mcp.join(", ") || "no change"}]` : ""}`;
   };
   for (const c of r.cases) {
     const headWidth = Math.max(0, ...c.steps.map((s) => head(s).length));
@@ -468,6 +506,8 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   if (ex.expected) lines.push(`Rotate list checks: credential classes after the step as expected ${ex.matched}/${ex.expected}.`);
   const rt = r.retries ?? { expected: 0, matched: 0 };
   if (rt.expected) lines.push(`Retry tripwire checks: retries counted by deciding rule, trips and stopped sessions as expected ${rt.matched}/${rt.expected}.`);
+  const mp = r.mcpPins ?? { expected: 0, matched: 0 };
+  if (mp.expected) lines.push(`MCP pin checks: server and tool-name changes (rug pulls) and look-alikes as expected ${mp.matched}/${mp.expected}.`);
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }

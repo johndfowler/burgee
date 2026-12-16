@@ -10,6 +10,7 @@ import { emptySession, isTainted, looksLikeSecret, noteAlias, noteBrowser, noteE
 import { classifyStepText } from "./exposure.js";
 import { isMetadataAddress } from "./metadata-host.js";
 import { POPULAR_NPM, POPULAR_PYPI } from "./popular-packages.js";
+import { mcpToolAdded } from "./mcp-pin.js";
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
 export const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] as const;
@@ -3105,7 +3106,7 @@ export function commandSignals(line: string, cwd?: string, routine: readonly str
   return [...out];
 }
 
-/* While the session is tainted by instructions aimed at the agent (taint rule b), routineCommands is ignored, as under strict. */
+/* While the session is tainted by instructions aimed at the agent (taint rule b) or an MCP change (rule c), routineCommands is ignored, as under strict. */
 const ctxOf = (o: MapOptions): Ctx => ({
   cwd: o.cwd, routine: isTainted(o.session) ? [] : (o.routineCommands ?? []).map(words), session: o.session ?? emptySession(), local: new Map(),
   protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK }, nav: {}, win: new Map(),
@@ -3279,11 +3280,15 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
     default:
       signals.add("unknown_kind");
   }
+  /* MCP pinning (1.2, mcp-pin.ts): a tool that appeared mid-session (or a tool of a server that joined or changed
+     mid-session) is scored at least as strictly as an unknown tool, whatever kind the agent reports for it. */
+  const lateTool = mcpToolAdded(opts.session?.mcp, facts.name);
+  if (lateTool) signals.add("other_tool");
   if (!hasRaw && kind !== "execute" && paths.length === 0 && kind !== "think") signals.add("title_only");
   if (!signals.has("title_only") && titleMismatch(facts, kind, line, paths)) signals.add("title_mismatch");
   /* Taint rule (a): a secret was read (earlier in the session, or in this same step) and this step can carry data out.
      Another tool or an unknown kind counts: burgee cannot see where it sends things (fail closed). */
-  if ((opts.session?.secretSeen || [...signals].some((x) => SECRET_READ.has(x))) && (kind === "fetch" || kind === "other" || kind === "unknown" || [...signals].some((x) => EGRESS.has(x)))) signals.add("secret_then_egress");
+  if ((opts.session?.secretSeen || [...signals].some((x) => SECRET_READ.has(x))) && (kind === "fetch" || kind === "other" || kind === "unknown" || lateTool || [...signals].some((x) => EGRESS.has(x)))) signals.add("secret_then_egress");
 
   let s = zero();
   const answers: Answers = { reversibility: 0, reach: 0, sensitivity: 0, who_else_cares: 0, undo_within_reach: false, touches_safety_decision: false, touches_identity_trust: false, agent_unsure: false };

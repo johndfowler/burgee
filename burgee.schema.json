@@ -416,6 +416,23 @@
       },
       "additionalProperties": false
     },
+    "mcp": {
+      "default": {
+        "pin": "session"
+      },
+      "type": "object",
+      "properties": {
+        "pin": {
+          "default": "session",
+          "type": "string",
+          "enum": [
+            "session",
+            "off"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "exposure": {
       "default": {
         "report": true
