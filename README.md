@@ -84,6 +84,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Use it with fx](#use-it-with-fx)
   - [Decision notes](#decision-notes)
   - [Status line and approval prompts](#status-line-and-approval-prompts)
+  - [Other agents through ACS (spike)](#other-agents-through-acs-spike)
 - [Settings (burgee.json)](#settings-burgeejson)
   - [Presets and scopes](#presets-and-scopes)
   - [Declared plan: just-in-time, task-scoped permission](#declared-plan-just-in-time-task-scoped-permission)
@@ -530,6 +531,16 @@ When a tier 2 step goes to you, the request your editor shows starts with burgee
 Since 1.0 the prompt shows the full action, so you answer about the real step and not the agent's description of it: `Runs:` is the tool call's own command (not its title), `Target:` lists up to three paths the call names, resolved against the session's working directory, and `Rule:` is the [rule ID](#what-burgee-records) that decided. When the agent's title is not the command, the prompt says so (`Note: the agent's title is not the command that will run; answer about the command.`). Control characters and bidirectional-override characters in the command or a path show as `�`, so the text cannot read differently from what runs. This maps to AARM R4 ("full action context") and to MCP-C03 (UI deception) in CSA's MCP Client Top 10 (mappings, self-assessed).
 
 Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool call, its input, and its options reach the editor exactly as the agent sent them. A remote approval handler gets the same words, including the rule ID, without the agent's title, the command, or any path (those never leave the machine), and the approval webhook's body is unchanged. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
+
+### Other agents through ACS (spike)
+
+`burgee acs` answers as a Guardian for the [OWASP Agent Control Standard](https://owaspacs.org/docs) (ACS, spec v0.1.0), so an agent host with an ACS adapter (the reference adapters cover Claude Code, Codex, Cursor, and NVIDIA NAT) asks burgee before each step over signed JSON-RPC on loopback. Tier 1 is `allow`, tier 2 is `ask` (the host's own permission prompt), tier 3, a spent budget, and the retry tripwire are `deny`; the budget hand-back is an `ask`; burgee never rewrites a step, so a `modify` would be a `deny` (`modify_unsupported`). Its declared failure posture is `deny`.
+
+```sh
+burgee acs --secret-file ~/.config/acs/secret --key-id 2026-12 --port 8787
+```
+
+This is a draft command on a branch, and **not an ACS conformance claim**: ACS conformance is self-declared and nobody verifies it in v0.1.0, and burgee's handshake accepts no conformance profile. Tested only against traffic recorded from the ACS reference adapters for Claude Code (all its mapped steps) and Codex (tool calls only, so tier 2 is refused there), with masked hook events and no live agent. Coverage per host, the wire details by spec section, what the fx gate does that this mode does not, and the open specification questions: [docs/acs.md](docs/acs.md). Filled claim template, marked UNVERIFIED: [docs/acs-conformance-claim.draft.md](docs/acs-conformance-claim.draft.md).
 
 ## Settings (burgee.json)
 

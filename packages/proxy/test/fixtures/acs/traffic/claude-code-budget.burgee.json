@@ -1,0 +1,1 @@
+{ "budget": { "cap": 12, "points": { "1": 1, "2": 10 }, "handBackAt": 0.75 }, "tripwire": { "deletesInARow": 5, "retriesAfterRefusal": 1 } }
