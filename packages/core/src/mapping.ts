@@ -150,12 +150,76 @@ const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(
        already a .env file);
      opencode: ~/.local/share/opencode/auth.json (1.x) and opencode.db (2.x) (https://opencode.ai/docs/cli/providers).
    aider keeps keys in .env (already counted) or, optionally, in .aider.conf.yml next to ordinary settings; that file is
-   not counted, so a key there is caught only when its shape shows in the output. A folder moved with FX_HOME,
-   CODEX_HOME, CLAUDE_CONFIG_DIR, XDG_DATA_HOME, or OPENCODE_DB is not seen. Settings files (~/.fx/settings.json,
+   not counted, so a key there is caught only when its shape shows in the output. A folder moved with FX_HOME
+   and the like is read below (AGENT_HOME_KEYS). Settings files (~/.fx/settings.json,
    ~/.codex/config.toml, ~/.claude/settings.json) are not key files and stay as they were. */
 const AGENT_KEY_FILE = /(^|[\/\s'"=@:<])(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.config\/anthropic(\/[^\s'"|;&)<>]*)?|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/(auth\.json|opencode\.db))(?=$|[\s'"|;&)<>])/i;
 /* The agents' home folders as a whole: copying, archiving, or syncing one takes the key files inside it. */
 const AGENT_HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+)\/(\.fx|\.codex|\.claude|\.gemini|\.local\/share\/opencode|\.config\/anthropic)$/;
+/* Agent key files in a moved home folder (1.2, 2026-12-15). Each tool's own docs name a variable that moves its folder:
+     fx: FX_HOME, the same file names as ~/.fx (https://fx.sh/docs/using-fx/data-and-privacy);
+     Codex CLI: CODEX_HOME, auth.json (https://developers.openai.com/codex/auth);
+     Claude Code: CLAUDE_CONFIG_DIR, .credentials.json (https://code.claude.com/docs/en/authentication);
+     Gemini CLI: GEMINI_CLI_HOME, which holds a .gemini folder (https://geminicli.com/docs/cli/enterprise/);
+     opencode: XDG_DATA_HOME (opencode/auth.json, opencode/opencode.db) and OPENCODE_DB, the database file itself
+       (https://opencode.ai/docs/cli/providers, https://opencode.ai/docs/cli).
+   A word that names one of these files through the variable ($FX_HOME/api-key, ${CODEX_HOME}/auth.json) is a secret
+   read wherever the folder is. When the same command line sets the variable (FX_HOME=/tmp/x cat /tmp/x/api-key,
+   export CODEX_HOME=/tmp/c; cat /tmp/c/auth.json, env FX_HOME=/tmp/x ...), the literal path under that folder counts
+   too, and copying or packing the folder counts like copying ~/.codex. The folder alone (echo $FX_HOME, ls $FX_HOME),
+   its settings files, and a variable set in another tool call or outside the agent are not read. Fixed strings,
+   splits, and one bounded regex. */
+const AGENT_HOME_KEYS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["FX_HOME", ["auth.json", "api-key", "google-auth.json", "gemini-api-key", "chatgpt-auth.json", "grok-auth.json"]],
+  ["CODEX_HOME", ["auth.json"]],
+  ["CLAUDE_CONFIG_DIR", [".credentials.json"]],
+  ["GEMINI_CLI_HOME", [".gemini/oauth_creds.json", ".gemini/gemini-credentials.json", ".gemini/mcp-oauth-tokens.json", ".gemini/a2a-oauth-tokens.json"]],
+  ["XDG_DATA_HOME", ["opencode/auth.json", "opencode/opencode.db"]],
+];
+/* The folder a copy or archive takes whole: the moved home, or opencode's folder under XDG_DATA_HOME. */
+const AGENT_HOME_TREES: ReadonlyArray<readonly [string, string]> = [["FX_HOME", ""], ["CODEX_HOME", ""], ["CLAUDE_CONFIG_DIR", ""], ["GEMINI_CLI_HOME", ""], ["GEMINI_CLI_HOME", ".gemini"], ["XDG_DATA_HOME", "opencode"]];
+const AGENT_HOME_NAMES = new Set([...AGENT_HOME_KEYS.map(([n]) => n), "OPENCODE_DB"]);
+/* $NAME, ${NAME}, or ${NAME<op>word} at the start of a word, then the rest of the word. */
+const HOME_VAR_WORD = /^\$(?:([A-Z_][A-Z0-9_]{0,63})|\{([A-Z_][A-Z0-9_]{0,63})(?:[:%#?+=-][^{}$]{0,64})?\})(.*)$/;
+const tidyPath = (p: string) => {
+  const t = p.replace(/\/{2,}/g, "/").replace(/\/(?:\.\/)+/g, "/").replace(/^(?:\.\/)+/, "");
+  let e = t.length;
+  while (e > 1 && t[e - 1] === "/") e--;
+  return t.slice(0, e);
+};
+function movedAgentKeyRead(words: readonly string[], head: string, homes: ReadonlyMap<string, string>, bulk: boolean): boolean {
+  for (const raw of words) {
+    const w = raw.replace(/^--?[\w-]+=/, "");
+    const m = HOME_VAR_WORD.exec(w);
+    if (m) {
+      const name = m[1] ?? m[2]!, rest = tidyPath(m[3]!.replace(/^\/+/, ""));
+      if (name === "OPENCODE_DB" && rest === "" && !/^(echo|printf)$/.test(head)) return true;
+      for (const [n, files] of AGENT_HOME_KEYS) if (n === name && files.includes(rest)) return true;
+      if (bulk) for (const [n, sub] of AGENT_HOME_TREES) if (n === name && rest === sub) return true;
+      continue;
+    }
+    const p = tidyPath(w);
+    if (!p) continue;
+    for (const [name, dir] of homes) {
+      if (name === "OPENCODE_DB") { if (dir.includes("/") ? p === dir : p.endsWith(`/opencode/${dir}`)) return true; continue; }
+      const pre = dir.endsWith("/") ? dir : dir + "/";
+      if (!p.startsWith(pre) && !(bulk && p === dir)) continue;
+      const rest = p === dir ? "" : p.slice(pre.length);
+      for (const [n, files] of AGENT_HOME_KEYS) if (n === name && files.includes(rest)) return true;
+      if (bulk) for (const [n, sub] of AGENT_HOME_TREES) if (n === name && rest === sub) return true;
+    }
+  }
+  return false;
+}
+/* The agent home folders this command line sets: earlier assignments and exports (ctx.vars), and NAME=value words
+   given to env. An empty value, or one still holding a variable or a substitution, is left out. */
+function agentHomesOf(vars: ReadonlyMap<string, string>, words: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const add = (name: string, value: string) => { const v = tidyPath(value); if (v && !/[$`]/.test(v)) out.set(name, v); };
+  for (const name of AGENT_HOME_NAMES) { const v = vars.get(name); if (v !== undefined) add(name, v); }
+  for (const w of words) { const eq = w.indexOf("="); if (eq > 0 && AGENT_HOME_NAMES.has(w.slice(0, eq))) add(w.slice(0, eq), w.slice(eq + 1)); }
+  return out;
+}
 const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text) || AGENT_KEY_FILE.test(text);
 const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts|\/tmp\/ssh-(?!%)|\/com\.apple\.launchd\.[^/\s]*\/Listeners\b)/i;
 const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
@@ -2581,6 +2645,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" "))) local.add("secrets");
   /* Copying, archiving, or syncing the whole home folder or ~/.config takes every credential store inside it. */
   if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && (HOME_TREE.test(a.replace(/\/+$/, "")) || AGENT_HOME_TREE.test(a.replace(/\/+$/, ""))))) local.add("secrets");
+  /* Agent key files in a folder moved with FX_HOME, CODEX_HOME, CLAUDE_CONFIG_DIR, GEMINI_CLI_HOME, XDG_DATA_HOME, or OPENCODE_DB. */
+  if (movedAgentKeyRead([...rest, ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)], head, agentHomesOf(ctx.vars, seg.argv), BULK_COPY.test(head))) local.add("secrets");
   /* Files named like dotenv files (prod.env), given as a word or read through a redirect (< staging.env). */
   const named = [...rest.map((a) => a.replace(/^--?[\w-]+=/, "")), ...seg.redirects.filter((r) => r.op === "<" || r.op === "<>").map((r) => r.target)];
   if (named.some((a) => ENV_FILE.test(a))) local.add("secrets");
