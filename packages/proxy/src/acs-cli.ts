@@ -1,4 +1,4 @@
-/* burgee acs: run burgee as an OWASP Agent Control Standard (ACS) Guardian over HTTP on loopback (a spike; acs.ts).
+/* burgee acs: run burgee as an OWASP Agent Control Standard (ACS) Guardian over HTTP on loopback (experimental; acs.ts).
      burgee acs --secret-file <file> --key-id <label> [--config burgee.json] [--host 127.0.0.1] [--port 8787]
                 [--allow-remote-bind] [--no-ask] [--audit-file <file>] [--quiet]
    node:http only. One POST body is one JSON-RPC request. Bodies over ACS_MAX_BODY_BYTES get HTTP 413 before they are
@@ -12,7 +12,7 @@ import { effectiveOf, loadConfig, policyOf, type GateConfig } from "./config.js"
 import { ACS_MAX_BODY_BYTES, ACS_MIN_SECRET_BYTES, createGuardian, isLoopback, type AcsAudit, type AcsGuardian } from "./acs.js";
 import { VERSION } from "./telemetry.js";
 
-export const ACS_HELP = `burgee acs: run burgee as an ACS Guardian (OWASP Agent Control Standard, spec v0.1.0). Spike.
+export const ACS_HELP = `burgee acs: run burgee as an ACS Guardian (OWASP Agent Control Standard, spec v0.1.0). Experimental.
 
 Usage:
   burgee acs --secret-file <file> --key-id <label> [options]

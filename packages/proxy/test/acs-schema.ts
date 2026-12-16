@@ -1,5 +1,5 @@
 /* A minimal JSON Schema (draft 2020-12) checker for the vendored ACS schemas, for tests only. The repository has no JSON
-   Schema validator among its dependencies, and this spike adds none. It covers the keywords the vendored files use:
+   Schema validator among its dependencies, and this command adds none. It covers the keywords the vendored files use:
    $ref (in-file #/$defs/... and sibling files), type, const, enum, required, properties, additionalProperties,
    items, minItems, uniqueItems, minLength, maxLength, minimum, maximum, pattern, oneOf, allOf, if/then, not, and the
    formats uuid, date-time, and uri (shape only). Unknown keywords are ignored, as the schemas' own descriptions say. */

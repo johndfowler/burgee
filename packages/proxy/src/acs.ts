@@ -1,4 +1,4 @@
-/* burgee acs: a Guardian for the OWASP Agent Control Standard (ACS), specification v0.1.0 (release 0.1.6). A spike.
+/* burgee acs: a Guardian for the OWASP Agent Control Standard (ACS), specification v0.1.0 (release 0.1.6). Experimental.
    An agent host with an ACS adapter (the reference adapters cover Claude Code, Codex, Cursor, NVIDIA NAT) asks this
    Guardian before each step over JSON-RPC 2.0 on HTTP; burgee scores the step with the same core it uses for fx and
    answers allow, ask, or deny.

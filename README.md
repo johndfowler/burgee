@@ -84,7 +84,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Use it with fx](#use-it-with-fx)
   - [Decision notes](#decision-notes)
   - [Status line and approval prompts](#status-line-and-approval-prompts)
-  - [Other agents through ACS (spike)](#other-agents-through-acs-spike)
+  - [Other agents through ACS (experimental)](#other-agents-through-acs-experimental)
 - [Settings (burgee.json)](#settings-burgeejson)
   - [Presets and scopes](#presets-and-scopes)
   - [Declared plan: just-in-time, task-scoped permission](#declared-plan-just-in-time-task-scoped-permission)
@@ -532,7 +532,7 @@ Since 1.0 the prompt shows the full action, so you answer about the real step an
 
 Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool call, its input, and its options reach the editor exactly as the agent sent them. A remote approval handler gets the same words, including the rule ID, without the agent's title, the command, or any path (those never leave the machine), and the approval webhook's body is unchanged. Code: [`packages/proxy/src/status.ts`](packages/proxy/src/status.ts).
 
-### Other agents through ACS (spike)
+### Other agents through ACS (experimental)
 
 `burgee acs` answers as a Guardian for the [OWASP Agent Control Standard](https://owaspacs.org/docs) (ACS, spec v0.1.0), so an agent host with an ACS adapter (the reference adapters cover Claude Code, Codex, Cursor, and NVIDIA NAT) asks burgee before each step over signed JSON-RPC on loopback. Tier 1 is `allow`, tier 2 is `ask` (the host's own permission prompt), tier 3, a spent budget, and the retry tripwire are `deny`; the budget hand-back is an `ask`; burgee never rewrites a step, so a `modify` would be a `deny` (`modify_unsupported`). Its declared failure posture is `deny`.
 
@@ -540,7 +540,7 @@ Only the request's `toolCall.title` and `_meta.burgee.prompt` change; the tool c
 burgee acs --secret-file ~/.config/acs/secret --key-id 2026-12 --port 8787
 ```
 
-This is a draft command on a branch, and **not an ACS conformance claim**: ACS conformance is self-declared and nobody verifies it in v0.1.0, and burgee's handshake accepts no conformance profile. Tested only against traffic recorded from the ACS reference adapters for Claude Code (all its mapped steps) and Codex (tool calls only, so tier 2 is refused there), with masked hook events and no live agent. Coverage per host, the wire details by spec section, what the fx gate does that this mode does not, and the open specification questions: [docs/acs.md](docs/acs.md). Filled claim template, marked UNVERIFIED: [docs/acs-conformance-claim.draft.md](docs/acs-conformance-claim.draft.md).
+This command is experimental, and it is **not an ACS conformance claim**: ACS conformance is self-declared and nobody verifies it in v0.1.0, and burgee's handshake accepts no conformance profile. Tested only against traffic recorded from the ACS reference adapters for Claude Code (all its mapped steps) and Codex (tool calls only, so tier 2 is refused there), with masked hook events and no live agent. Coverage per host, the wire details by spec section, what the fx gate does that this mode does not, and the open specification questions: [docs/acs.md](docs/acs.md).
 
 ## Settings (burgee.json)
 

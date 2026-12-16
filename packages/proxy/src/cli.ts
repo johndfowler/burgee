@@ -31,7 +31,7 @@ Usage:
                          Re-score a recorded ACP session through today's rules and settings, offline: what
                          would change, the questions you were asked and which your settings would cover.
   burgee acs --secret-file <file> --key-id <label> [--config burgee.json] [--port 8787]
-                         Spike: answer an OWASP Agent Control Standard (ACS) adapter as its Guardian, over
+                         Experimental: answer an OWASP Agent Control Standard (ACS) adapter as its Guardian, over
                          HTTP on loopback. burgee acs --help for the options. Not a conformance claim.
 
 Options:
@@ -97,7 +97,7 @@ if (argv[0] === "drill" || argv[0] === "--drill") {
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
   process.exit(code);
 }
-/* burgee acs: an ACS Guardian over HTTP on loopback (acs-cli.ts, a spike). Loads nothing of the ACP gate. */
+/* burgee acs: an ACS Guardian over HTTP on loopback (acs-cli.ts, experimental). Loads nothing of the ACP gate. */
 if (argv[0] === "acs") {
   const { acsMain } = await import("./acs-cli.js");
   process.exit(await acsMain(argv.slice(1), { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }));

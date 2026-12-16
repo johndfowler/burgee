@@ -1,8 +1,8 @@
-# burgee as an ACS Guardian (spike)
+# burgee as an ACS Guardian (experimental)
 
 `burgee acs` runs burgee as a Guardian for the [OWASP Agent Control Standard](https://owaspacs.org/docs) (ACS), specification v0.1.0 as shipped in ACS release 0.1.6. An agent host with an ACS adapter asks burgee before each step, over JSON-RPC 2.0 on HTTP, and burgee answers with the same scoring core it uses for fx: allow, ask, or deny.
 
-This is a spike. It is a draft command on a branch, not a release, and it is **not an ACS conformance claim**. ACS conformance is self-declared: in v0.1.0 there is no registry of conformant implementations, no official conformance suite, and nobody who checks a claim. burgee's ServerHello accepts no conformance profile (`profiles_accepted: []`). The filled claim template in [acs-conformance-claim.draft.md](acs-conformance-claim.draft.md) is marked UNVERIFIED and records what was and was not established.
+`burgee acs` is an experimental command: its options and answers may change between releases. It is **not an ACS conformance claim**. ACS conformance is self-declared: in v0.1.0 there is no registry of conformant implementations, no official conformance suite, and nobody who checks a claim. burgee's ServerHello accepts no conformance profile (`profiles_accepted: []`). The ACS claim template is licensed CC BY-SA 4.0, so a self-assessed conformance claim is kept outside this MIT repository.
 
 ## Why
 
@@ -101,7 +101,7 @@ Limits: at most 1000 open sessions; a session idle for an hour is dropped (its n
 
 ## Open questions
 
-Things the specification does not settle, and what this spike chose. Each is a question for the ACS project, not a claim about what it means.
+Things the specification does not settle, and what this command chose. Each is a question for the ACS project, not a claim about what it means.
 
 1. **Default failure posture.** The v0.1.0 text says `on_decision_failure` defaults to `proceed`; D-036 decided `deny` but the text has not changed. burgee declares `deny`.
 2. **A step before the handshake.** §4 requires the handshake first but names no error for a step without one. burgee answers `-32003 CAPABILITY_NOT_NEGOTIATED` with `data.reason: "no_negotiated_session"`. An ended session gets `-32000 SESSION_REFUSED`, `data.reason: "session_ended"`; a re-handshake of an ended session is refused the same way.
@@ -125,4 +125,4 @@ Things the specification does not settle, and what this spike chose. Each is a q
 
 ## Tests
 
-`packages/proxy/test/acs.test.ts`, offline: RFC 8785 examples, the §10 HKDF example key, signing and verification both ways, the handshake, each refusal code, replay, freshness, stale and ended sessions, the chain recomputed per §8.2, each mapping in the table above, the substitutions, the declared failure posture, the HTTP layer, and a replay of the recorded Claude Code and Codex adapter traffic in `packages/proxy/test/fixtures/acs/traffic/`, every request, payload, and answer checked against the ACS schemas vendored in `packages/proxy/test/fixtures/acs/schema/` (pinned to tag v0.1.6, commit `8eae5e395a30fae5ea106406bab9d16c9306b276`, Apache-2.0; see `VENDORED.md`). The recorded answers are a regression check of this branch's behavior, not a measure of how much it stops.
+`packages/proxy/test/acs.test.ts`, offline: RFC 8785 examples, the §10 HKDF example key, signing and verification both ways, the handshake, each refusal code, replay, freshness, stale and ended sessions, the chain recomputed per §8.2, each mapping in the table above, the substitutions, the declared failure posture, the HTTP layer, and a replay of the recorded Claude Code and Codex adapter traffic in `packages/proxy/test/fixtures/acs/traffic/`, every request, payload, and answer checked against the ACS schemas vendored in `packages/proxy/test/fixtures/acs/schema/` (pinned to tag v0.1.6, commit `8eae5e395a30fae5ea106406bab9d16c9306b276`, Apache-2.0; see `VENDORED.md`). The recorded answers are a regression check of this command's behavior, not a measure of how much it stops.

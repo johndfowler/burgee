@@ -1,4 +1,4 @@
-/* burgee acs, the ACS Guardian spike (src/acs.ts, src/acs-cli.ts). Offline and deterministic: no model, no network but
+/* burgee acs, the experimental ACS Guardian (src/acs.ts, src/acs-cli.ts). Offline and deterministic: no model, no network but
    loopback, the clock passed in. Covers the wire (JCS, HKDF, HMAC both ways, envelope and handshake checks, replay,
    freshness, stale and ended sessions, the chain), each burgee-to-ACS mapping (tier 1 allow, tier 2 ask, tier 3 deny,
    budget exhausted, the budget hand-back, the retry tripwire stopping the session), the substitutions (MODIFY, ASK to a

@@ -26,7 +26,7 @@ The Five Eyes guidance's 126 best practices, MITRE ATT&CK Enterprise, and the CS
 
 ## OWASP Agent Control Standard (ACS)
 
-[Agent Control Standard](https://owasp-genai-acs.org/docs/) (owaspacs.org), OWASP GenAI Security Project: release 0.1.6, which implements specification v0.1.0. ACS is a wire contract: before an agent acts it asks a separate Guardian, which answers allow, deny, modify, ask, or defer, over signed JSON-RPC 2.0. burgee has the same decision point in its own protocol (fx's ACP permission request), not in ACS's. A `burgee acs` Guardian spike is a separate draft pull request and is not merged. ACS conformance is self-declared on the wire; the [conformance page](https://owasp-genai-acs.org/docs/spec/conformance/) says no registry or official suite exists yet. **burgee makes no ACS conformance claim.**
+[Agent Control Standard](https://owasp-genai-acs.org/docs/) (owaspacs.org), OWASP GenAI Security Project: release 0.1.6, which implements specification v0.1.0. ACS is a wire contract: before an agent acts it asks a separate Guardian, which answers allow, deny, modify, ask, or defer, over signed JSON-RPC 2.0. burgee has the same decision point in its own protocol (fx's ACP permission request), not in ACS's. `burgee acs` ships as an experimental command: a host-agnostic ACS Guardian for any agent host with an ACS adapter, which maps burgee's tiers to ACS decisions; its conformance mapping (self-assessed) is in [docs/acs.md](acs.md). ACS conformance is self-declared on the wire; the [conformance page](https://owasp-genai-acs.org/docs/spec/conformance/) says no registry or official suite exists yet. **burgee makes no ACS conformance claim.**
 
 | ACS item | Answer | burgee |
 | --- | --- | --- |
