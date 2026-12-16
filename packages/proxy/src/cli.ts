@@ -4,6 +4,7 @@
      burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
      burgee drill [--framework <id>] [--case <prefix>] [--verbose] | burgee drill --check [burgee.json]
      burgee replay <session.jsonl> [--config burgee.json]
+     burgee acs --secret-file <file> --key-id <label> [--config burgee.json] [--port 8787]
    stdout carries protocol messages only. burgee's one-line notes go to stderr.
    --help and --version answer before anything else loads. The rest loads after them; the remote scorer (AI SDK) and
    the trace file (OpenTelemetry SDK) load only when asked for, and all of it before the self-check pins the files. */
@@ -29,6 +30,9 @@ Usage:
   burgee replay <session.jsonl> [--config burgee.json]
                          Re-score a recorded ACP session through today's rules and settings, offline: what
                          would change, the questions you were asked and which your settings would cover.
+  burgee acs --secret-file <file> --key-id <label> [--config burgee.json] [--port 8787]
+                         Experimental: answer an OWASP Agent Control Standard (ACS) adapter as its Guardian, over
+                         HTTP on loopback. burgee acs --help for the options. Not a conformance claim.
 
 Options:
   --config <file>        Settings file (default: ./burgee.json when it exists)
@@ -92,6 +96,11 @@ if (argv[0] === "drill" || argv[0] === "--drill") {
   /* Exit only after a long record piped to another program (| less, | tail) is written out in full. */
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
   process.exit(code);
+}
+/* burgee acs: an ACS Guardian over HTTP on loopback (acs-cli.ts, experimental). Loads nothing of the ACP gate. */
+if (argv[0] === "acs") {
+  const { acsMain } = await import("./acs-cli.js");
+  process.exit(await acsMain(argv.slice(1), { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }));
 }
 const split = argv.indexOf("--");
 const own = split === -1 ? argv : argv.slice(0, split);
