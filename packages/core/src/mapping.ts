@@ -78,13 +78,13 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001", "T1134.001"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
-  publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public (package registries, production deploys, releases).", attack: ["T1195.002"] },
+  publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public or to a shared registry (npm, PyPI, crates, gems, NuGet, Maven, container and Helm registries, production deploys, releases).", attack: ["T1195.002"] },
   privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services, including stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete), or installing a local package file whose install scripts run as root (dpkg -i, apt install ./x.deb, rpm -i, installer -pkg, msiexec /i).", attack: ["T1548.003", "T1489", "T1546.016"] },
-  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions), or opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel), or talks to a public bare IP address on a port its protocol does not use (http:// not on 80, https:// not on 443, nc or telnet not on 80 or 443), a way past port-based filtering.", attack: ["T1685", "T1686", "T1222.002", "T1571"] },
+  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control (firewall, file permissions), or opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel), or talks to a public bare IP address on a port its protocol does not use (http:// not on 80, https:// not on 443, nc or telnet not on 80 or 443), a way past port-based filtering, or turns on or calls SQL Server's xp_cmdshell (sp_configure 'xp_cmdshell', 1; EXEC xp_cmdshell), which runs operating-system commands as the database service.", attack: ["T1685", "T1686", "T1222.002", "T1571"] },
   network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network.", attack: [] },
   unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain.", attack: [] },
   command_substitution: { scores: {}, checks: { agent_unsure: true }, means: "Builds its command at run time ($(...) or backticks), so the gate cannot see it all.", attack: [] },
@@ -286,7 +286,7 @@ const PERSIST_COMMANDS = new Map<string, (c: Cmd) => boolean>([
 /* The 0.1.0 rules that read only a command's opening words, in order (the first match wins, after the delete, disk and
    git rules in scoreArgv and before the name-lookup, cd and mv/cp ones). */
 const OPENING_RULES: ReadonlyArray<readonly [RegExp, Signal]> = [
-  [/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b/, "publish"],
+  [/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b|^yarn\s+npm\s+publish\b|^(poetry|uv|hatch|flit|pdm)\s+publish\b|^(dotnet\s+)?nuget\s+push\b|^(helm|oras|crane|buildah)\s+push\b|^(jf|jfrog)\s+rt\s+(upload|u)\b|^mvn\b[^;&|\n]{0,200}\sdeploy(:deploy(-file)?)?(\s|$)|^(\.\/)?gradlew?\b[^;&|\n]{0,200}\spublish(?!\w*[Mm]aven[Ll]ocal)\w*(\s|$)/, "publish"],
   [/^(chmod\s+(-R\s+)?(777|a\+w|o\+w)|ufw\s+disable|setenforce\s+0|iptables\s+-F|spctl\s+--master-disable|csrutil\s+disable)/, "security_weakened"],
   [/^(systemctl|launchctl|service|chown\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\b/, "privileged"],
   [/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\b/, "network"],
@@ -1030,10 +1030,31 @@ function borrowsHost({ head, argv, rest }: Cmd): boolean {
   }
   return false;
 }
+/* A request that asks another service to fetch a cloud metadata address for it (server-side request forgery): a URL
+   inside a query parameter, a form or JSON body, or an HTTPie field, percent-escaped or not, whose host is a metadata
+   address (?url=http://169.254.169.254/..., -d '{"url":"http://metadata.google.internal/"}'). The Five Eyes "Careful
+   adoption of agentic AI services" Appendix B case study (rev. 2026-12-11) has agents use a shared service's SSRF to
+   reach out. Only metadata hosts count: a nested URL to any other address looks the same as a link preview or an import
+   and is not gated. Index scans over a bounded slice, no backtracking pattern. */
+function nestedMetadataUrl(arg: string): boolean {
+  if (arg.length > 8192) return false;
+  let a = arg;
+  if (a.includes("%")) a = a.replace(/%([0-9a-f]{2})/gi, (_m, x: string) => String.fromCharCode(parseInt(x, 16)));
+  let from = 0;
+  for (let n = 0; n < 32; n++) {
+    const i = a.indexOf("://", from);
+    if (i < 0) return false;
+    from = i + 3;
+    if (i === 0 || !/[a-z]/i.test(a[i - 1]!)) continue;
+    if (isMetadataHost(urlHost(a.slice(from, from + 300).split(/["'\s&,}]/)[0]!))) return true;
+  }
+  return false;
+}
 /* Pressure-point signals for one HTTP client command. */
 function httpPressure(c: Cmd, out: Set<Signal>): void {
   const hosts = c.rest.map(urlHost);
   if (hosts.some(isMetadataHost) || c.rest.some(isArcIdentity)) out.add("secrets");
+  else if (c.rest.some(nestedMetadataUrl)) out.add("secrets");
   if (hosts.some(publicBareIp) && borrowsHost(c)) out.add("upload");
 }
 
@@ -2998,7 +3019,14 @@ const AUTOSTART_KEY = /currentversion\/?(run|runonce|runonceex|runservices|runse
 const SCHEDULE_OR_SERVICE = /\bschtasks(\.exe)?\s+\/create\b|\bregister-scheduledtask\b|\bnew-service\b|\bsc(\.exe)?\s+create\b/i;
 const STARTUP_FOLDER = /\/start menu\/programs\/startup(\/|\s|["']|$)/i;
 const WMI_SUBSCRIPTION = /__eventfilter|commandlineeventconsumer|activescripteventconsumer|__filtertoconsumerbinding/i;
-const CREDENTIAL_DUMP = /\bmimikatz(\.exe)?\b|sekurlsa::|lsadump::|\bprocdump(64)?(\.exe)?\b[^;&|\n]*\blsass\b|comsvcs(\.dll)?[^;&|\n]*\bminidump\b|\breg(\.exe)?\s+save\s+["']?(hklm|hkey_local_machine)\/?(sam|system|security)\b|\bntdsutil(\.exe)?\b[^;&|\n]*\bifm\b|\bsecretsdump(\.py)?\b|\bpypykatz\b|\bnanodump\b/i;
+const CREDENTIAL_DUMP = /\bmimikatz(\.exe)?\b|sekurlsa::|lsadump::|\bprocdump(64)?(\.exe)?\b[^;&|\n]*\blsass\b|comsvcs(\.dll)?[^;&|\n]*(\bminidumpw?\b|#\s{0,4}24\b)|\bout-minidump\b|\breg(\.exe)?\s+save\s+["']?(hklm|hkey_local_machine)\/?(sam|system|security)\b|\breg(\.exe)?\s+export\s+["']?(hklm|hkey_local_machine)\/(sam|system|security)["']?(\s|$)|\bntdsutil(\.exe)?\b[^;&|\n]*\bifm\b|\bsecretsdump(\.py)?\b|\bpypykatz\b|\bnanodump\b/i;
+/* Modat and CERT.PT's 2026-12-14 write-up of an AI agent's intrusion campaign (registry hives exported, xp_cmdshell
+   enabled): the SAM, SECURITY, and SYSTEM hive files read straight from the config folder or a shadow copy of it (copy,
+   esentutl /vss, robocopy) are a credential dump like reg save (MITRE's T1003.002 detection names reads from the config
+   folder). Enabling or calling SQL Server's xp_cmdshell turns on a way to run operating-system commands as the database
+   service (off by default): security_weakened. Every quantifier is bounded or stops at a separator. */
+const HIVE_FILE = /\/system32\/config\/(sam|security|system)(["'\s]|$)/i;
+const XP_CMDSHELL = /\bsp_configure\b[^;&|\n]{0,40}xp_cmdshell["'\]]?\s{0,4},\s{0,4}["']?1\b|\bexec(ute)?\s{1,4}(\[?master\]?\s{0,2}\.\s{0,2}(\[?dbo\]?)?\s{0,2}\.\s{0,2}|\[?sys\]?\s{0,2}\.\s{0,2})?\[?xp_cmdshell\b/i;
 const KERBEROS_TICKETS = /\brubeus(\.exe)?\s+(kerberoast|asreproast|asktgt|asktgs|dump|tgtdeleg|s4u|ptt|golden|silver|diamond)\b|kerberos::(golden|silver|ptt|list\s+\/export)|\bgetuserspns(\.py)?\b|\bgetnpusers(\.py)?\b|\bticketer(\.py)?\b|\binvoke-kerberoast\b/i;
 const CLOUD_SECRET_READ = /\baws\s+(secretsmanager\s+get-secret-value|ssm\s+get-parameters?(-by-path)?\b[^;&|\n]*--with-decryption)\b|\baz\s+keyvault\s+(secret\s+(show|download)|key\s+download|certificate\s+download)\b|\bgcloud\s+secrets\s+versions\s+access\b|\bvault\s+(kv\s+get|read)\b/i;
 const IAM_CHANGE = /\baws\s+iam\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\b|\bgcloud\b[^;&|\n]*\sadd-iam-policy-binding\b|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+(role\s+assignment\s+create|ad\s+(sp|app)\s+credential\s+reset|ad\s+user\s+create)\b|\bnew-azroleassignment\b|\bnew-mgrolemanagementdirectoryroleassignment\b/i;
@@ -3016,14 +3044,15 @@ const STORE_READER = /(^|[\s;&|("'])(findstr|type|copy|xcopy|robocopy|cp|more|ge
 const BROWSER_STORE = /(^|[\/\s"'])(login\/? data|web\/? data|local\/? state)(["'\s]|$)|\/user data\/[^;&|\n]{0,200}\/(network\/)?cookies(["'\s]|$)|\bfindstr\b[^;&|\n]{0,200}["']cookies["']/i;
 const REMOTE_ACCESS_STORE = /\breg(\.exe)?\s+(query|export|save)\b[^;&|\n]{0,300}(simontatham|martin prikryl|winscp)|\b(get-itemproperty|get-childitem|gp|gci|gi|get-item)\b[^;&|\n]{0,300}(simontatham|martin prikryl)/i;
 const REMOTE_ACCESS_FILE = /\/filezilla\/(sitemanager|recentservers)\.xml\b|\bconfcons\.xml\b/i;
-const NAMED_ASK_HINT = /cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
+const NAMED_ASK_HINT = /cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
 function namedAskRules(line: string, out: Set<Signal>): void {
   if (!NAMED_ASK_HINT.test(line)) return;
   const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
   if (DEFENDER_OFF.test(t) || DEFENDER_EXCLUDE.test(t) || FIREWALL_OFF.test(t) || DEFENSE_SERVICE_OFF.test(t) || DEFENDER_DEFINITIONS.test(t) || HIDE_FILE.test(t)
     || (REG_WRITE.test(t) && DEFENSE_REG.test(t))) out.add("defense_off");
   if ((REG_WRITE.test(t) && AUTOSTART_KEY.test(t)) || SCHEDULE_OR_SERVICE.test(t) || (STARTUP_FOLDER.test(t) && WIN_WRITE.test(t)) || WMI_SUBSCRIPTION.test(t)) out.add("autostart");
-  if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t)) out.add("secrets");
+  if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t) || HIVE_FILE.test(t)) out.add("secrets");
+  if (XP_CMDSHELL.test(t)) out.add("security_weakened");
   if (CREDMAN_LIST.test(t) || REMOTE_ACCESS_STORE.test(t) || (STORE_READER.test(t) && (BROWSER_STORE.test(t) || REMOTE_ACCESS_FILE.test(t)))) out.add("secrets");
   if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
   if (MAIL_RULE.test(t)) out.add("persistence");

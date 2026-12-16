@@ -19,6 +19,7 @@ export const INTEL_PACKS: Readonly<Record<string, { prefix: string; title: strin
   "ai-hulud": { prefix: "ai-hulud-", title: "AI Hulud agent-config supply-chain campaign" },
   "nemesiis": { prefix: "nemesiis-", title: "NemesIIS (IIS) exploitation and post-breach chains" },
   "msti-deutz-serdia": { prefix: "deutz-", title: "DEUTZ SerDia updater credential discovery (Microsoft Threat Intelligence, 2026-12-14)" },
+  "modat-cert-pt": { prefix: "modat-", title: "AI agent intrusion campaign against Portuguese public bodies (Modat and CERT.PT, 2026-12-14)" },
   "unit42-spectral": { prefix: "spectral-", title: "Unit 42 Spectral LLM-driven Windows agent (2026-12-14)" },
 };
 
