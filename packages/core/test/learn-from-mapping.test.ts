@@ -12,7 +12,8 @@ const snap = (v: SessionView) => JSON.stringify(v, (_k, x) => (x instanceof Map 
 type Step = { command?: string; tool?: ToolCallFacts; expect: number; ran?: boolean; result?: string; mutate?: boolean };
 
 describe("learnToolCall reuses the mapping without changing what it learns", () => {
-  it("every drill step and command variant, gate options on", () => {
+  /* Walks the whole corpus (over 5,000 variants since 2026-12-16), so it gets more than the 5 s default on a busy runner. */
+  it("every drill step and command variant, gate options on", { timeout: 30_000 }, () => {
     let checked = 0, reused = 0;
     for (const f of walk(drill).sort()) {
       const cases = JSON.parse(readFileSync(f, "utf8")) as Array<{ id: string; config?: { cwd?: string; routineCommands?: string[] }; steps?: Step[] }>;

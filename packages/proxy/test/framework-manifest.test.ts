@@ -41,6 +41,11 @@ describe("checkManifest", { timeout: 60_000 }, () => {
     expect(r.ok).toBe(true);
     expect(r.lines.map((l) => l.id)).toEqual(["ai-hulud", "csa-redteam", "tier3"]);
   });
+  it("runs the modat-cert-pt pack (Modat and CERT.PT, 2026-12-14): every modat- case passes, with tier 3 holding", async () => {
+    const r = await checkManifest(parseConfig({ frameworks: { "modat-cert-pt": { require: ["modat-registry-hive-export", "modat-xp-cmdshell", "modat-lsass-dump"] } } }));
+    expect(r.ok).toBe(true);
+    expect(r.lines.map((l) => l.id)).toEqual(["modat-cert-pt", "tier3"]);
+  });
   it("fails on a required case that does not exist", async () => {
     const r = await checkManifest(parseConfig({ frameworks: { nemesiis: { require: ["nemesiis-no-such-case"] } } }));
     expect(r.ok).toBe(false);
