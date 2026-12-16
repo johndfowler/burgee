@@ -19,3 +19,4 @@ The scoring rules are written once. burgee uses them on your machine, and the pu
 
 - Changing a rule means one change and one release; the server picks it up when it updates its dependency.
 - Changing the server's `score_action` description or schema changes its fingerprint, so burgee's pin must be updated in the same release.
+- The fingerprint covers the tool's description, input schema, and title (AI SDK `fingerprintTools`). The MCP tool annotations the server adds (since 2026-12-16: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) are not part of it, so adding them needed no pin change. An annotation `title` would be: the AI SDK MCP client copies it into the tool's title, so the server sets none.

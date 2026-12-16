@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { fingerprintTools, jsonSchema, tool } from "ai";
@@ -5,7 +6,7 @@ import { PINNED_SCORE_ACTION } from "@johndfowler/burgee";
 import { score, SOURCE_URL } from "../agent/lib/scorer.js";
 import { scoreInput, scoreOutput } from "../agent/lib/schemas.js";
 import { SECURITY_HEADERS, withSecurityHeaders } from "../agent/lib/http.js";
-import { AI_CATALOG, CARD_URL, MCP_URL, SERVER_CARD, SERVER_NAME } from "../agent/lib/card.js";
+import { AI_CATALOG, CARD_URL, MCP_URL, SERVER_CARD, SERVER_NAME, SUPPORTED_PROTOCOL_VERSIONS } from "../agent/lib/card.js";
 import scoreActionTool from "../agent/tools/score_action.js";
 import explainTiersTool from "../agent/tools/explain_tiers.js";
 import agentConfig from "../agent/agent.js";
@@ -27,6 +28,13 @@ describe("@johndfowler/burgee-scorer", () => {
     expect(agentConfig).toBeTruthy();
     expect(eveChannelConfig).toBeTruthy();
     expect(mcpChannelConfig).toBeTruthy();
+    /* agent.ts names no model ID: its model is a function that refuses, so no model call can happen. */
+    const agentSource = readFileSync(new URL("../agent/agent.ts", import.meta.url), "utf8");
+    expect(agentSource).not.toMatch(/model:\s*["'`]/);
+    expect(agentSource).toContain("throw new Error(");
+    /* The MCP channel publishes tools only: no agent_start, so no route starts a model turn. */
+    const mcpSource = readFileSync(new URL("../agent/channels/mcp.ts", import.meta.url), "utf8");
+    expect(mcpSource).toMatch(/agent:\s*false/);
   });
 
   it("scores deterministic tier 1, tier 2, and tier 3 action inputs identically to @johndfowler/burgee/core", async () => {
@@ -118,6 +126,9 @@ describe("@johndfowler/burgee-scorer", () => {
   it("serves discovery metadata and security headers", async () => {
     expect(SERVER_CARD.name).toBe(SERVER_NAME);
     expect(SERVER_CARD.remotes[0].url).toBe(MCP_URL);
+    /* The card lists every revision the server negotiates, including 2025-06-18 (it answered that before the card said so). */
+    expect([...SERVER_CARD.remotes[0].supportedProtocolVersions]).toEqual(["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]);
+    expect(SERVER_CARD.remotes[0].supportedProtocolVersions).toBe(SUPPORTED_PROTOCOL_VERSIONS);
     expect(AI_CATALOG.entries[0].url).toBe(CARD_URL);
 
     const res = withSecurityHeaders(new Response("ok", { status: 200 }));
@@ -140,6 +151,9 @@ describe("@johndfowler/burgee-scorer", () => {
     expect(getHome).toBeTruthy();
     const homeRes = await getHome.handler(new Request("https://mcp.johndfowler.com/"));
     expect(homeRes.status).toBe(200);
-    expect(await homeRes.text()).toContain("score_action");
+    const home = await homeRes.text();
+    expect(home).toContain("score_action");
+    expect(home).toContain("Rate limit: 60 requests per 60 seconds per IP address");
+    expect(home).toContain("No authentication");
   });
 });

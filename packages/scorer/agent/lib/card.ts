@@ -7,6 +7,11 @@ export const SERVER_VERSION = "1.2.0";
 /* serverInfo.name in initialize replies (the short name; SERVER_NAME is the MCP Registry name). */
 export const SERVER_INFO_NAME = "blast-radius-scorer";
 
+/* Every MCP protocol revision this server negotiates, newest first: 2026-07-28 through the modern request
+   envelope, the rest through initialize (eve's MCP SDK, checked against a local build 2026-12-16).
+   An initialize asking for any other revision gets 2025-11-25 back. */
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"] as const;
+
 export const SERVER_CARD = {
   $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
   name: SERVER_NAME,
@@ -15,7 +20,7 @@ export const SERVER_CARD = {
   description: "Scores an AI agent action into three tiers: runs freely, needs a human, refused when fx asks. Same rules as the burgee gate (github.com/johndfowler/burgee).",
   websiteUrl: "https://johndfowler.com/scorer/",
   icons: [{ src: "https://johndfowler.com/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] }],
-  remotes: [{ type: "streamable-http", url: MCP_URL, supportedProtocolVersions: ["2026-07-28", "2025-11-25"] }],
+  remotes: [{ type: "streamable-http", url: MCP_URL, supportedProtocolVersions: SUPPORTED_PROTOCOL_VERSIONS }],
 } as const;
 
 export const AI_CATALOG = {

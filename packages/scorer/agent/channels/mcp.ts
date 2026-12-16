@@ -2,6 +2,7 @@ import { none } from "eve/channels/auth";
 import { mcpChannel } from "eve/channels/mcp";
 import { SERVER_INFO_NAME, SERVER_VERSION } from "../lib/card.js";
 import { withSecurityHeaders } from "../lib/http.js";
+import { addToolAnnotations, guardRoute, type Handler } from "../lib/guard.js";
 
 /* Public, anonymous, tools-only MCP server.
    agent: false -> no agent_start/get/update/cancel, so no model turns, no workflow runs, no AI Gateway spend.
@@ -21,21 +22,25 @@ const channel = mcpChannel({
    Only finite JSON / SSE replies are touched (stateless, tools-only, no long streams). */
 const SERVER_INFO_VERSION = /("(?:io\.modelcontextprotocol\/)?serverInfo"\s*:\s*\{[^{}]*?"version"\s*:\s*")[^"]*(")/g;
 const SERVER_INFO_NAMED = /("(?:io\.modelcontextprotocol\/)?serverInfo"\s*:\s*\{[^{}]*?"name"\s*:\s*")[^"]*(")/g;
+/* The same pass adds the MCP tool annotations to tools/list results (lib/guard.ts). */
 async function withServerVersion(res: Response): Promise<Response> {
   const type = res.headers.get("content-type") ?? "";
   if (res.body === null || !(type.includes("application/json") || type.includes("text/event-stream"))) return res;
   const text = await res.text();
   const headers = new Headers(res.headers);
   headers.delete("content-length");
-  return new Response(text.replace(SERVER_INFO_VERSION, `$1${SERVER_VERSION}$2`).replace(SERVER_INFO_NAMED, `$1${SERVER_INFO_NAME}$2`), {
+  const versioned = text.replace(SERVER_INFO_VERSION, `$1${SERVER_VERSION}$2`).replace(SERVER_INFO_NAMED, `$1${SERVER_INFO_NAME}$2`);
+  return new Response(addToolAnnotations(versioned, type), {
     headers,
     status: res.status,
     statusText: res.statusText,
   });
 }
 
-/* Documented wrap pattern (eve channels: "Wrap an existing channel's routes"): same method and path,
-   plus the server version and the security headers every other route on this server sends. */
+/* Each route also passes through guardRoute (lib/guard.ts): the per-instance rate limit with its RateLimit
+   headers and one structured log line per request. Same method and path (eve channels: "Wrap an existing
+   channel's routes"), plus the server version, tool annotations, and the security headers every other
+   route on this server sends. */
 export default {
   ...channel,
   routes: channel.routes.map((route) =>
@@ -43,8 +48,7 @@ export default {
       ? route
       : {
           ...route,
-          handler: async (request: Request, args: Parameters<typeof route.handler>[1]) =>
-            withSecurityHeaders(await withServerVersion(await route.handler(request, args))),
+          handler: guardRoute(route.handler as Handler, withServerVersion, withSecurityHeaders) as typeof route.handler,
         },
   ),
 } as typeof channel;
