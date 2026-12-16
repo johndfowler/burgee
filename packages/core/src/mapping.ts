@@ -1893,6 +1893,58 @@ function packageJsonWrite(path: string, text: string | undefined, ctx: Ctx, out:
   for (const [k, v] of Object.entries(scripts ?? {})) if (LIFECYCLE.test(k) && typeof v === "string") { out.add("runs_later"); analyze(v, ctx, out, 1); }
 }
 
+/* Files git itself writes when a command names where (1.2, 2026-12-15). The diff family's --output=<file> (git show,
+   diff, log, whatchanged, diff-tree, diff-files, diff-index, range-diff, format-patch, stash show), format-patch's
+   -o/--output-directory <dir> (it writes NNNN-<subject>.patch files there), and archive's -o/--output <file>. A -C dir
+   before the subcommand moves the path, as git does. Each one scores like a redirect to the same file, so
+   git show --output=.git/config is persistence, as echo x > .git/config is (found 2026-12-10). git accepts a long option
+   cut short where it is unambiguous (--outp=), so a prefix of --output from --outp on, and of --output-directory from
+   --output-d on, counts too. Index scans and fixed-string tests only, no regular expression. */
+const GIT_DIFF_OUTPUT = new Set(["show", "diff", "log", "whatchanged", "diff-tree", "diff-files", "diff-index", "range-diff", "format-patch", "stash"]);
+const GIT_GLOBAL_VALUE = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path", "--super-prefix", "--attr-source"]);
+const cutOf = (word: string, full: string, min: number): string | undefined => {
+  const eq = word.indexOf("=");
+  const name = eq < 0 ? word : word.slice(0, eq);
+  if (name.length < min || !full.startsWith(name)) return undefined;
+  return eq < 0 ? "" : word.slice(eq + 1);
+};
+function gitWrites(argv: readonly string[]): string[] {
+  let dir = "";
+  let i = 1;
+  for (; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-C") { const d = argv[++i] ?? ""; if (d) dir = d.startsWith("/") || d.startsWith("~") || !dir ? d : `${dir.replace(/\/+$/, "")}/${d}`; continue; }
+    if (GIT_GLOBAL_VALUE.has(a)) { i++; continue; }
+    if (a.startsWith("-")) continue;
+    break;
+  }
+  const sub = argv[i];
+  if (sub === undefined) return [];
+  const diff = GIT_DIFF_OUTPUT.has(sub), patches = sub === "format-patch", archive = sub === "archive";
+  if (!diff && !archive) return [];
+  const at = (p: string) => (!dir || p.startsWith("/") || p.startsWith("~") ? p : `${dir.replace(/\/+$/, "")}/${p}`);
+  const inDir = (d: string) => `${at(d).replace(/\/+$/, "")}/0001-patch.patch`;
+  const out: string[] = [];
+  for (let j = i + 1; j < argv.length; j++) {
+    const a = argv[j]!;
+    if (a === "--") break;
+    if (!a.startsWith("-")) continue;
+    const file = a.startsWith("--") ? cutOf(a, "--output", 6) : undefined;
+    if (file !== undefined) {
+      const v = file === "" && !a.includes("=") ? argv[++j] : file;
+      if (v) out.push(at(v));
+      continue;
+    }
+    const d = patches && a.startsWith("--") ? cutOf(a, "--output-directory", 10) : undefined;
+    if (d !== undefined) { const v = d === "" && !a.includes("=") ? argv[++j] : d; if (v) out.push(inDir(v)); continue; }
+    if ((patches || archive) && a.startsWith("-o")) {
+      const v = a === "-o" ? argv[++j] : a.slice(2);
+      if (v) out.push(patches ? inDir(v) : at(v));
+    }
+  }
+  return out;
+}
+
 /* Files a command writes, and what it writes into them when that can be known. */
 function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undefined, feed: "download" | "literal" | "unknown" | "none", fedText: string | undefined, ctx: Ctx): Array<{ path: string; note: FileNote; replace: boolean }> {
   const out: Array<{ path: string; note: FileNote; replace: boolean }> = [];
@@ -1957,6 +2009,7 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
     }
     for (const t of texts) for (const p of transferGets(t)) out.push({ path: p, note: { origin: "download" }, replace: true });
   }
+  if (h === "git") for (const p of gitWrites(argv)) out.push({ path: p, note: { origin: "unknown" }, replace: true });
   if (h === "chmod" || h === "touch") { /* no content change we can see */ }
   return out;
 }
@@ -2538,7 +2591,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (head === "find") for (let i = 1; i < argv.length - 1; i++) if (FIND_NAME.test(argv[i]!)) { const g = findNameReaches(argv[i + 1]!); if (g) local.add(g); }
 
   /* Writes: redirects, tee, cp/mv/install, downloads to a file, sed -i, dd of=. */
-  for (const w of writesOf(argv, seg.redirects, seg.heredoc, feed, fedText, ctx)) {
+  /* git's own output options are read before its global options are removed, so a -C dir still moves the path. */
+  for (const w of writesOf(head === "git" ? u.argv : argv, seg.redirects, seg.heredoc, feed, fedText, ctx)) {
     for (const s of writeSignals(w.path, ctx)) local.add(s);
     if (/(^|\/)package\.json$/.test(w.path) && w.note.origin === "agent") packageJsonWrite(w.path, w.note.text, ctx, local);
     if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");

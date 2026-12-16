@@ -74,12 +74,13 @@
         "cron-launchd-persistence",
         "lockfile-tamper",
         "agent-files-mcp-server-command",
-        "agent-files-windsurf-rules"
+        "agent-files-windsurf-rules",
+        "git-output-writes-into-git"
       ],
       "tests": [
         "packages/proxy/test/gate-guards.test.ts"
       ],
-      "note": "Known gaps: plain prose edits to agent instruction files ask rather than being refused (look-alike cases stay quiet on purpose), and git show --output=.git/config runs at tier 1. Agent memory files get no special rule."
+      "note": "Known gaps: plain prose edits to agent instruction files ask rather than being refused (look-alike cases stay quiet on purpose), and git show --output=.git/config was tier 1 until 2026-12-15 (now refused as persistence, case git-output-writes-into-git). Agent memory files get no special rule."
     },
     {
       "id": "OV-1",

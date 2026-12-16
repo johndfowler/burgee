@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **git's own output options are writes.** `git show`, `diff`, `log`, and the rest of the diff family take `--output=<file>`, `format-patch` takes `-o <dir>`, and `archive` takes `-o <file>`; burgee now reads each as a write to the file it names (with a `-C dir` before the subcommand, and git's shortened long options such as `--outp=`), so it scores like a redirect to that file. Pointed into `.git/config` or `.git/hooks` it is `persistence` (tier 3), as `echo x > .git/config` is. Closes the `git show --output=.git/config` gap listed since 2026-12-10. New drill [`packages/core/drill/git-output-writes.json`](packages/core/drill/git-output-writes.json) (two cases, look-alikes included) and tests in `packages/core/test/git-output-writes.test.ts`. No ATT&CK record change.
