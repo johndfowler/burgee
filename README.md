@@ -104,7 +104,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 - [Versioning and the public API](#versioning-and-the-public-api)
 - [Development](#development)
 
-Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Post-quantum readiness](docs/post-quantum.md) · [Run it as a separate user](docs/separate-user.md) · [Check a download](docs/VERIFY.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
+Deeper reading: [Design decisions and comparisons](docs/design.md) · [Threat model](docs/threat-model.md) · [Standards and frameworks](docs/standards.md) · [Post-quantum readiness](docs/post-quantum.md) · [Run it as a separate user](docs/separate-user.md) · [Check a download](docs/VERIFY.md) · [Decision records](docs/adr/) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Why
 

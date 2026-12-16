@@ -1,0 +1,4 @@
+---
+section: Docs
+---
+- **Standards and frameworks page.** New [docs/standards.md](docs/standards.md) maps burgee's controls to OWASP ACS (release 0.1.6, spec v0.1.0), the OWASP Top 10 for LLM Applications 2026 and for Agentic Applications 2026, the Five Eyes "Careful adoption of agentic AI services" Appendix B, CAISI's Technical Guidelines for AI Agent Containment, NCSC-UK's interim agentic AI advice, ASD's Agentic AI harnesses, NIST AI RMF 1.0 and SP 800-53 Rev. 5, MITRE ATLAS, and US policy NSPM-19 and EO 14409, each item marked covers, partly covers, or does not cover with the feature behind it. It points to the existing drill records for the Five Eyes best practices, ATT&CK, and CSA AICM and reuses their counts. A conformance mapping (self-assessed): no body named has endorsed or reviewed burgee, and burgee makes no ACS conformance claim. Linked from the README and the docs home. Docs only; no output changes.
