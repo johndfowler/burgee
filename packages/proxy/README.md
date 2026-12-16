@@ -6,18 +6,16 @@ This package is the `burgee` command. It depends on [`@johndfowler/burgee-core`]
 
 ## Install
 
-With Homebrew (from 1.0.0): `brew install johndfowler/tap/burgee`.
-
-The gate is not on npm yet. To install with npm, install both release tarballs (or tarballs you packed from a clone with `pnpm pack`) in one command. Node.js 22 or newer.
+With Node.js 22 or newer, install the gate in your project. npm installs the matching core automatically.
 
 ```sh
-npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz
-npx burgee --version
+npm install @johndfowler/burgee
+./node_modules/.bin/burgee --version
 ```
 
-Installing the gate's tarball alone fails, because npm then looks for `@johndfowler/burgee-core` on the registry. Full steps: [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
+For the `burgee` command on your PATH, use `npm install -g @johndfowler/burgee` or `brew install johndfowler/tap/burgee`. The unscoped npm package `burgee` belongs to another project.
 
-Check a download before you install it: [docs/VERIFY.md](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md) (`sha256sum -c SHA256SUMS`, then `gh attestation verify`). That proves where the file was built, not that the code is safe.
+Both packages first appeared on npm at 1.1.0. That version has GitHub attestations for the [release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs) but no npm provenance. Later releases will include [npm provenance once trusted publishing is enabled](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#npm).
 
 ## Use
 
