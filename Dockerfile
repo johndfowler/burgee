@@ -26,7 +26,7 @@ FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b52
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="burgee" \
-      org.opencontainers.image.description="A blast-radius gate for the fx coding agent over the Agent Client Protocol." \
+      org.opencontainers.image.description="A host-agnostic blast-radius gate for coding agents." \
       org.opencontainers.image.authors="John D. Fowler" \
       org.opencontainers.image.source="https://github.com/johndfowler/burgee" \
       org.opencontainers.image.licenses="MIT" \

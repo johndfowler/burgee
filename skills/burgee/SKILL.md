@@ -1,6 +1,6 @@
 ---
 name: burgee
-description: Deterministic blast-radius gate for coding agents on the Agent Client Protocol (ACP) and Model Context Protocol (MCP) scorer by John D. Fowler. Use before granting tool permissions, scoring risky actions, or wiring burgee into an agent workflow.
+description: Host-agnostic, deterministic blast-radius gate for coding agents (an ACP proxy for fx, hooks for Claude Code and Codex) and Model Context Protocol (MCP) scorer by John D. Fowler. Use before granting tool permissions, scoring risky actions, or wiring burgee into an agent workflow.
 ---
 
 # burgee: Deterministic Blast-Radius Gate

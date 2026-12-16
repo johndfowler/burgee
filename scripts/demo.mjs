@@ -145,7 +145,7 @@ function standInApprovalServer(outcome) {
 
 for (const l of FLAG) out(l);
 out(); out(TAGLINE); out(); await pause(2);
-out(`${name("🚩 burgee")}: a blast-radius gate for fx`); await pause(1);
+out(`${name("🚩 burgee")}: a host-agnostic blast-radius gate for coding agents`); await pause(1);
 out(`${D}Before your coding agent does something, burgee checks how much damage it could do:`);
 out(`tier 1 runs, tier 2 asks a person, tier 3 is refused when fx asks. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
 
@@ -339,6 +339,6 @@ out(`${B}What it recorded:${X} one OpenTelemetry span per decision with fixed co
 out(`${D}(gen_ai.tool.name, burgee.tier, burgee.decision, error.type ...). Never the command or the file path.${X}`); await pause(3);
 out(`github.com/johndfowler/burgee  🚩`);
 if (castPath) {
-  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 110, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a blast-radius gate for fx (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" }, theme: XTERM_DARK }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
+  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 110, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a host-agnostic blast-radius gate for coding agents (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" }, theme: XTERM_DARK }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
   console.error(`wrote ${castPath} (${clock.toFixed(1)} s)`);
 }

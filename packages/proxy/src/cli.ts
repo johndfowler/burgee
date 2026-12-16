@@ -14,7 +14,7 @@ import type { IntentResult } from "./intent-token.js";
 import type { SelfCheck } from "./integrity.js";
 import { VERSION } from "./telemetry.js";
 
-const HELP = `burgee ${VERSION}: a blast-radius gate for fx and other ACP agents.
+const HELP = `burgee ${VERSION}: a host-agnostic blast-radius gate for coding agents.
 
 Before your coding agent does something, burgee checks how much damage it could do,
 and stops it past a limit you set.

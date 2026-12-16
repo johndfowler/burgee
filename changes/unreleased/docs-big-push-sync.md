@@ -1,0 +1,4 @@
+---
+section: Docs
+---
+- **Host-agnostic lead, logo, and counts.** The README, `llms.txt`, the skill, the package descriptions, the container label, the Homebrew formula template, `burgee --help`, and the scripted demo's title now open with "a host-agnostic blast-radius gate for coding agents" and name the hosts: an ACP proxy for fx (the most-tested host), `burgee hook` for Claude Code and Codex, and the experimental `burgee acs` Guardian for ACS hosts. The live tests are still fx only; the Claude Code and Codex hooks are tested offline against the real CLIs, with live runs pending. Drill counts read 153 cases, 799 steps, 580 dangerous, 5,933 variants (2026-12-16), and the ACSC record cites 38 cases. The burgee symbol, a favicon set, and a GitHub social preview image are in `.github/` (the repository setting is not changed). Only the demo's title line moves in the golden record (`demo` and `demo-cast`); the cast is regenerated.
