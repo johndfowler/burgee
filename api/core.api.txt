@@ -35,6 +35,7 @@ type DrillDial
 type DrillHandBack
 type DrillIntent
 type DrillReport
+type DrillRetry
 type DrillStep
 type EvidenceResult
 type Exposure
@@ -56,6 +57,8 @@ value MAX_EXPOSURE_CALLS
 value MAX_FILES
 value MAX_NOTES
 value MAX_REFS
+value MAX_RETRIES_AFTER_REFUSAL
+value MAX_RETRY_RULES
 value MAX_SCAN
 value MAX_TEXT
 type MapOptions
@@ -76,6 +79,7 @@ value REASON_TEXT
 value RULES
 type Reason
 type Redirect
+type Retries
 value SCOPABLE_RELAXED
 value SCOPABLE_STANDARD
 value SCORECARD_LABEL_MAX
@@ -152,6 +156,7 @@ value narrowPlan
 value newBudget
 value newPressure
 value newTurn
+value noRetries
 value noteAlias
 value noteBrowser
 value noteDrift
@@ -170,6 +175,11 @@ value planExpired
 value planOfCase
 value refund
 value resolvePath
+value retryAllowed
+value retryAttempt
+value retryRefused
+value retryRule
+value retryRules
 value runDrill
 value runFramework
 value scanToolResult
@@ -188,4 +198,5 @@ value tripped
 value turnSummary
 value urlTarget
 value validBudget
+value validRetryLimit
 value writeSignals

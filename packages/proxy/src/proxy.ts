@@ -14,6 +14,8 @@
      - unasked-action audit: a tool call that runs without a permission request is scored after the fact; risky ones are
        reported, and the riskiest stop the session
      - a delete tripwire: too many deletes in a row and further deletes are refused
+     - a retry tripwire (opt-in, tripwire.retriesAfterRefusal): too many tries at an action that hits a rule that refused
+       it, and the session stops (retry_tripwire)
    A declared plan (optional) adds (just-in-time, task-scoped permission): each call is checked against a short list of
    allowed actions for the task; a call outside it is handed back to a person with a plain summary (return_to_user),
    too many such calls stop the session (drift_exhausted), and a drift summary is kept per session. The plan may come
@@ -28,7 +30,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { actionClass, decidingRule, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { actionClass, decidingRule, noRetries, retryAttempt, retryRefused, retryAllowed, retryRule, retryRules, type Retries, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -206,6 +208,8 @@ type SessionState = {
   audited: Set<string>;
   seen: Map<string, ToolCallFacts>;
   deletesInARow: number;
+  /* 1.2 retry tripwire: the deciding rules of refused actions, and the retries at each since. Rule IDs and counts only. */
+  retries: Retries;
   /* Set once the session is stopped. Every later request is refused with this reason. */
   halted?: Reason;
   /* Mode ids and config values that turn permission questions off, as the agent described them. */
@@ -229,6 +233,9 @@ type SessionState = {
   turn?: { n: number; state: TurnState; ended: Set<string>; text: string; over: boolean };
 };
 const MAX_SEEN = 2000;
+/* 1.2 retry tripwire: the gate's refusals of one action that start a retry count. Refusals of the whole session (it was
+   stopped, burgee changed, full access, the budget spent) and the tripwire's own refusal do not. */
+const RETRY_COUNTED: ReadonlySet<Reason> = new Set<Reason>(["tier_3", "no_person", "delete_tripwire"]);
 
 type DecisionMeta = {
   sessionId: string;
@@ -303,6 +310,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const cwds = new Map<string, string>();
   const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string }>(); /* client request id -> session/new, load, resume */
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
+  /* 1.2 retry tripwire: a person's no that tripped it (limit 0), stopped once the answer has gone to the agent. */
+  const pendingTrips = new Map<string, { rule: string; count: number }>();
   const reads = new Map<string, string>(); /* agent fs/read_text_file request id -> session id, to scan what the client returns */
   const prompts = new Map<string, string>(); /* client session/prompt request id -> session id (1.1 outcome check) */
   const claimCheck = cfg.outcomes.claimCheck === "phrases";
@@ -323,7 +332,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
     if (!s) {
-      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), turns: 0, ...(localPlan ? { plan: localPlan } : {}) };
+      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, retries: noRetries(), fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), turns: 0, ...(localPlan ? { plan: localPlan } : {}) };
       sessions.set(id, s);
       bindIntent(id, s);
     }
@@ -570,6 +579,31 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     reportExposure(sessionId);
   }
 
+  /* 1.2 retry tripwire. A refusal starts the count for the action's own deciding rule; a person's yes clears it. With a
+     limit of 0 the refusal itself trips. Off (null): nothing is kept. */
+  const retryNoteRefusal = (sessionId: string, tier: 1 | 2 | 3 | undefined, signals: readonly Signal[] | undefined): { rule: string; count: number } | undefined => {
+    if (tier === undefined || policy.retriesAfterRefusal === null || policy.retriesAfterRefusal === undefined) return undefined;
+    const st = sessionOf(sessionId);
+    if (st.halted) return undefined;
+    const rule = retryRule(tier, signals ?? []);
+    const r = retryRefused(st.retries, rule, policy.retriesAfterRefusal);
+    st.retries = r.retries;
+    return r.tripped ? { rule, count: r.retries.get(rule) ?? 0 } : undefined;
+  };
+  const retryNoteYes = (sessionId: string, tier: 1 | 2 | 3 | undefined, signals: readonly Signal[] | undefined) => {
+    if (tier === undefined || policy.retriesAfterRefusal === null || policy.retriesAfterRefusal === undefined) return;
+    const st = sessionOf(sessionId);
+    st.retries = retryAllowed(st.retries, retryRule(tier, signals ?? []));
+  };
+  /* The trip: a signed context record (the rule ID and the count, never the command), then the session stops. */
+  const retryTrip = async (sessionId: string, trip: { rule: string; count: number }) => {
+    if (ledger?.event) {
+      try { ledger.event({ type: "context", session: sanitizeSessionId(sessionId), change: "retry_tripwire", rule: trip.rule, retries: trip.count }); }
+      catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
+    await halt(sessionId, "retry_tripwire");
+  };
+
   /* Mode ids, names, and fx metadata that mean "no permission questions". */
   function learnModes(st: SessionState, result: unknown): boolean {
     if (cfg.allowFullAccess) return false;
@@ -758,6 +792,14 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     let { decision, reason, cost } = changed ? { decision: "deny" as const, reason: "self_changed" as Reason, cost: 0 }
       : st.halted ? { decision: "deny" as const, reason: st.halted, cost: 0 }
       : hb === "exhausted" ? { decision: "deny" as const, reason: "drift_exhausted" as Reason, cost: 0 } : scored.decided;
+    /* 1.2 retry tripwire: one more try at an action whose rule was refused earlier in the session. At the limit this
+       request is refused and the session stops. Only on a request the session would otherwise score as usual. */
+    let retryTripped: { rule: string; count: number } | undefined;
+    if (!changed && !st.halted && hb !== "exhausted" && policy.retriesAfterRefusal !== null && policy.retriesAfterRefusal !== undefined) {
+      const a = retryAttempt(st.retries, retryRules(tier, mapped.signals), policy.retriesAfterRefusal);
+      st.retries = a.retries;
+      if (a.tripped) { retryTripped = { rule: a.rule!, count: a.count }; decision = "deny"; reason = "retry_tripwire"; cost = 0; }
+    }
     /* A step that asks a person only because it is outside (or past) the plan says so. */
     if (decision === "forward" && planned.raised && planned.code && planned.code !== "in_plan") reason = planned.code;
     /* A step handed back to a person says why: outside the plan, past it, or a step-up action inside it. */
@@ -771,6 +813,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       extra = { ...extra, budgetHandBack: true, summary: typeof extra.summary === "string" ? `${extra.summary} ${budgetSummary}` : budgetSummary };
     }
     if (reason === "drift_exhausted") await halt(p.sessionId, "drift_exhausted");
+    if (retryTripped) await retryTrip(p.sessionId, retryTripped);
     const options = p.options as PermissionOption[];
     let chosen: PermissionOption | undefined;
     if (decision === "allow") {
@@ -785,7 +828,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), toolCallId: tc.toolCallId, ...(facts.rawInput !== undefined ? { params: facts.rawInput } : {}) };
     const cls = classOf({ decision, reason, signals: mapped.signals });
     extra = { ...extra, ...cls };
-    recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}) });
+    recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), ...(retryTripped ? { retry: retryTripped } : {}) });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(hbCode ? { handBack: hbCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
@@ -849,16 +892,22 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             ? { outcome: { outcome: "selected", optionId: rejectOpt.optionId }, _meta: { burgee: { tier, reason, message: "Rejected by approver." } } }
             : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason } } };
         }
+        let refusalTrip: { rule: string; count: number } | undefined;
         if (code === "reject" || code === "cancelled") {
           noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "refused" });
           setBudget(p.sessionId, refund(stateOf(p.sessionId), tier, budget));
           if (isDelete(mapped.signals) && st.deletesInARow > 0) st.deletesInARow--;
-        } else if (budgetBack) setBudget(p.sessionId, ackHandBack(stateOf(p.sessionId)));
+          refusalTrip = retryNoteRefusal(p.sessionId, tier, mapped.signals);
+        } else {
+          retryNoteYes(p.sessionId, tier, mapped.signals);
+          if (budgetBack) setBudget(p.sessionId, ackHandBack(stateOf(p.sessionId)));
+        }
         const finalSpent = stateOf(p.sessionId).spent;
         recordPersonAnswer(span, code, finalSpent);
         span.end();
         emitDecision(meta, finalSpent, code, "reviewer");
         await answer(msg.id, response, extra);
+        if (refusalTrip) await retryTrip(p.sessionId, refusalTrip);
       } else {
         forwarded.set(key(msg.id), { sessionId: p.sessionId, tier, options, span, deleted: isDelete(mapped.signals), meta, factsKind: facts.kind ?? "other", ...(budgetBack ? { budgetBack: true } : {}) });
         const full = fullActionOf(facts, cwd);
@@ -868,10 +917,13 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       span.end();
       emitDecision(meta, spent);
       noteStep(p.sessionId, tc.toolCallId, { kind: facts.kind ?? "other", result: "refused" });
+      /* A refusal of this action (not of the whole session) starts the retry count for its rule. */
+      const refusalTrip = RETRY_COUNTED.has(reason) ? retryNoteRefusal(p.sessionId, tier, mapped.signals) : undefined;
       const reject = pick(options, "reject_once");
       await answer(msg.id, reject
         ? { outcome: { outcome: "selected", optionId: reject.optionId }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } }
         : { outcome: { outcome: "cancelled" }, _meta: { burgee: { tier, reason, message: REASON_TEXT[reason] } } }, extra);
+      if (refusalTrip) await retryTrip(p.sessionId, refusalTrip);
     }
   }
 
@@ -898,7 +950,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       setBudget(pending.sessionId, refund(stateOf(pending.sessionId), pending.tier, budget));
       const st = sessionOf(pending.sessionId);
       if (pending.deleted && st.deletesInARow > 0) st.deletesInARow--;
-    } else if (pending.budgetBack) setBudget(pending.sessionId, ackHandBack(stateOf(pending.sessionId)));
+      const trip = retryNoteRefusal(pending.sessionId, pending.meta.tier, pending.meta.signals);
+      if (trip) pendingTrips.set(pending.sessionId, trip);
+    } else {
+      retryNoteYes(pending.sessionId, pending.meta.tier, pending.meta.signals);
+      if (pending.budgetBack) setBudget(pending.sessionId, ackHandBack(stateOf(pending.sessionId)));
+    }
     const finalSpent = stateOf(pending.sessionId).spent;
     recordPersonAnswer(pending.span, code, finalSpent);
     pending.span.end();
@@ -922,6 +979,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const pending = forwarded.get(key(m.id))!;
         forwarded.delete(key(m.id));
         await toAgent.write(onPersonAnswer(m, pending));
+        const trip = pendingTrips.get(pending.sessionId);
+        if (trip) { pendingTrips.delete(pending.sessionId); await retryTrip(pending.sessionId, trip); }
         continue;
       }
       if (isRequest(m)) {

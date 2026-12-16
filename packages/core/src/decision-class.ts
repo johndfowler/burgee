@@ -5,7 +5,7 @@
    (arXiv 2602.09433v1, R3):
      - forbidden: refused by a rule that holds in every context (a tier 3 signal, full-access mode, burgee's own files
        changed, an unreadable request, an internal error)
-     - context_deny: refused because of what came before in this session (the budget, the delete tripwire, a halted
+     - context_deny: refused because of what came before in this session (the budget, the delete or retry tripwire, a halted
        session, plan drift, nobody to answer, or a tier 3 step that is tier 3 only because the session saw a secret)
      - context_allow: runs, in this context (tier 1, or tier 1 through a scope or plan)
      - step_up: sent to a person for a yes or no
@@ -20,7 +20,7 @@ import { tierOf } from "./table.js";
 export type ActionClass = "forbidden" | "context_deny" | "context_allow" | "step_up" | "defer";
 export const ACTION_CLASSES: readonly ActionClass[] = ["forbidden", "context_deny", "context_allow", "step_up", "defer"];
 
-const CONTEXT_DENY: ReadonlySet<Reason> = new Set<Reason>(["budget_exhausted", "no_person", "delete_tripwire", "session_halted", "drift_exhausted"]);
+const CONTEXT_DENY: ReadonlySet<Reason> = new Set<Reason>(["budget_exhausted", "no_person", "delete_tripwire", "session_halted", "drift_exhausted", "retry_tripwire"]);
 /* Signals that exist only because of what came before in the session. */
 const CONTEXT_SIGNALS: ReadonlySet<Signal> = new Set<Signal>(["secret_then_egress"]);
 const TIER_REASONS: ReadonlySet<Reason> = new Set<Reason>(["tier_1", "tier_2", "tier_3"]);
