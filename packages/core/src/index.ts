@@ -18,6 +18,7 @@ export type { Answers };
 export * from "./session.js";
 export * from "./exposure.js";
 export * from "./outcome.js";
+export * from "./mcp-pin.js";
 export { parse as parseShell, tokenize, expandVars, decodeAnsiC, decodeBase64, type Segment, type Parsed, type Redirect } from "./shell.js";
 export { mappingTable, tierOf } from "./table.js";
 export * from "./decision-class.js";

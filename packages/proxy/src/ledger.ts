@@ -22,7 +22,7 @@
    The scoring core stays pure; this file does the I/O and the cryptography. */
 import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { isCredentialClass, type Claim, type CredentialClass, type TurnSummary } from "./core/index.js";
+import { isCredentialClass, isMcpChange, mcpLabel, type Claim, type CredentialClass, type McpChange, type TurnSummary } from "./core/index.js";
 import { ML_DSA_ALG, ML_DSA_PUBLIC_KEY_BYTES, mlDsa, mlDsaPrivateJwk, mlDsaPublicJwk, parseMlDsaJwk, type MlDsaBackend } from "./mldsa.js";
 
 /* Signature algorithms a ledger may name. Verify refuses any other ("alg" is crypto agility, not a free-for-all).
@@ -179,6 +179,9 @@ export type LedgerSelfEvent =
      that was refused. Names the deciding rule (a fixed rule ID such as signal.pipe_to_shell) and how many retries it
      took, never the command. */
   | { type: "context"; session: string; change: "retry_tripwire"; rule: string; retries: number }
+  /* 1.2 MCP pinning (mcp.pin "session"): a server or tool list changed after the session pinned it. The change kind, and
+     the server's and tool's labels (mcpLabel: a short plain name, else "other"), never an identity or a description. */
+  | { type: "context"; session: string; change: "mcp_changed"; mcpChange: McpChange; server: string; tool?: string }
   /* 1.1 outcome check (ADR 0020): one per prompt turn, when the agent answered the prompt (or the gate closed first).
      Counts of the steps that ended in the turn, the turn's stop code, and with claimCheck "phrases" the claim code.
      Never the prompt, the agent's text, a command, or a path. */
@@ -299,7 +302,7 @@ export function openLedger(o: LedgerOptions): Ledger {
         if (!Number.isInteger(e.decision) || e.decision < 0 || e.decision > seq) throw new Error("burgee: an outcome must name an earlier record");
         write({ type: e.type, session: e.session, decision: e.decision, outcome: e.outcome });
       } else if (e.type === "context") {
-        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift", "credential_exposed", "outcome_mismatch", "retry_tripwire"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
+        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift", "credential_exposed", "outcome_mismatch", "retry_tripwire", "mcp_changed"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
         if (e.change === "credential_exposed") {
           if (!isCredentialClass(e.credential)) throw new Error("burgee: a credential class must be a fixed code");
           write({ type: e.type, session: e.session, change: e.change, credential: e.credential });
@@ -310,6 +313,10 @@ export function openLedger(o: LedgerOptions): Ledger {
           if (!RETRY_RULE.test(e.rule)) throw new Error("burgee: a retry tripwire rule must be a fixed rule ID");
           if (!Number.isInteger(e.retries) || e.retries < 0 || e.retries > 10_000) throw new Error("burgee: a retry count must be a whole number");
           write({ type: e.type, session: e.session, change: e.change, rule: e.rule, retries: e.retries });
+        } else if (e.change === "mcp_changed") {
+          if (!isMcpChange(e.mcpChange)) throw new Error("burgee: an MCP change must be a fixed code");
+          if (mcpLabel(e.server) !== e.server || (e.tool !== undefined && mcpLabel(e.tool) !== e.tool)) throw new Error("burgee: an MCP server or tool label must be a short plain name");
+          write({ type: e.type, session: e.session, change: e.change, mcpChange: e.mcpChange, server: e.server, ...(e.tool !== undefined ? { tool: e.tool } : {}) });
         } else write({ type: e.type, session: e.session, change: e.change });
       } else if (e.type === "turn") {
         if (!(TURN_STOPS as readonly string[]).includes(e.stop)) throw new Error("burgee: a turn stop must be a fixed code");

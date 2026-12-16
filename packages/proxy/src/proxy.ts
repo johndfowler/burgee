@@ -23,6 +23,10 @@
    narrow what burgee.json allows.
    A self-check (optional, integrity.ts) runs before each decision: when burgee's own settings or program files changed
    after it started, every session is stopped and every later request and prompt is refused (fail closed).
+   MCP pinning (1.2, mcp.pin "session", on by default): each session's first MCP server list (session/new, load, or
+   resume) and each server's first tools/list seen over the connection (MCP over ACP, mcp/message) are pinned; a server
+   added or changed, or a tool added, later in the session taints it (it runs as if the preset were strict), with a
+   signed context record per change (labels only). Names only, never descriptions or behavior.
    An exception while scoring or learning a step also fails closed: that one step is refused (reason internal_error,
    tier 3), the session's taint only goes on, and the gate keeps answering later requests. Only the thrown value's class
    name is reported; its message and stack can carry the command, so they are never printed or recorded. */
@@ -30,7 +34,7 @@ import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
 import { CLIENT_METHODS, AGENT_METHODS } from "@agentclientprotocol/sdk";
-import { actionClass, decidingRule, noRetries, retryAttempt, retryRefused, retryAllowed, retryRule, retryRules, type Retries, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts } from "./core/index.js";
+import { actionClass, decidingRule, noRetries, retryAttempt, retryRefused, retryAllowed, retryRule, retryRules, type Retries, ackHandBack, decide, driftCount, formatBudgetHandBack, driftSummary, emptyDrift, formatHandBack, handBack, noteDrift, emptySession, isDelete, isFullAccessMode, isTainted, learnToolCall, noteInternalError, learnToolResult, learnToolRun, mapToolCall, exposureList, type CredentialClass, claimOf, newTurn, noteTurnStep, outcomeMismatch, turnSummary, MAX_CLAIM, type Claim, type TurnState, type TurnStep, type TurnSummary, newBudget, newPressure, costPressure, refund, score, spend, toolLabel, REASON_TEXT, type BudgetState, type CostPressure, type PressureState, type DriftState, type DriftSummary, type HandBack, type Plan, type PlanCode, type Reason, type SessionView, type Signal, type ToolCallFacts, learnMcpServers, learnMcpTools, mcpToolAdded, type McpChangeRecord } from "./core/index.js";
 import { budgetOf, effectiveOf, handBackOf, planOf, policyOf, type GateConfig } from "./config.js";
 import { combinePlans, intentIdOf, type IntentResult } from "./intent-token.js";
 import { gateStep } from "./gate-step.js";
@@ -109,7 +113,7 @@ export type TurnReport = TurnSummary & { sessionId: string; turn: number; stop: 
 export type ExposureReport = { sessionId: string; credentials: Array<{ credential: CredentialClass; count: number }>; halted: boolean };
 
 /* Where an internal error was caught. Fixed codes only. */
-export type InternalErrorSite = "permission" | "tool_call_update" | "fs_read" | "fs_write" | "read_result";
+export type InternalErrorSite = "permission" | "tool_call_update" | "fs_read" | "fs_write" | "read_result" | "mcp_list";
 /* An exception the gate caught while scoring or learning (fail closed). errorClass is the thrown value's class name
    (for example "RangeError"), never its message or stack. */
 export type GateInternalError = { sessionId?: string; where: InternalErrorSite; errorClass: string };
@@ -308,7 +312,16 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const budgets = new Map<string, BudgetState>();
   const budgetKeys = new Map<string, string>();
   const cwds = new Map<string, string>();
-  const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string }>(); /* client request id -> session/new, load, resume */
+  const pendingNew = new Map<string, { cwd?: string; sessionId?: string; method: string; servers?: unknown[] }>(); /* client request id -> session/new, load, resume */
+  /* 1.2 MCP pinning. A server the client provides over the ACP connection is named in mcpServers as {type: "acp", name,
+     serverId}; the agent reaches it with mcp/message. serverId -> name, and the sessions that declared it. */
+  const mcpPin = cfg.mcp.pin === "session";
+  const mcpNames = new Map<string, string>();
+  const mcpSessions = new Map<string, Set<string>>();
+  const mcpLists = new Map<string, { serverId: string; sessionId?: string; first: boolean }>(); /* agent mcp/message tools/list id -> page */
+  /* Pages of a tools/list answered before the session that declared the server exists (the agent lists tools while it
+     sets the session up): kept in order and applied when the session's setup answer arrives. */
+  const mcpEarly = new Map<string, Array<{ names: unknown[]; first: boolean; last: boolean }>>();
   const forwarded = new Map<string, Pending>(); /* agent request id -> pending human decision */
   /* 1.2 retry tripwire: a person's no that tripped it (limit 0), stopped once the answer has gone to the agent. */
   const pendingTrips = new Map<string, { rule: string; count: number }>();
@@ -604,6 +617,58 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     await halt(sessionId, "retry_tripwire");
   };
 
+  /* 1.2 MCP pinning: apply one server list or tools/list page to a session. Each change is a signed context record with
+     labels only (the change, the server's and tool's names when they are short plain names, else "other"); a tainting
+     one also turns the session's taint on, recorded by noteContext as taint_on. Fail closed: an exception taints. */
+  const noteMcp = (sessionId: string, learn: (v: SessionView) => { view: SessionView; changes: McpChangeRecord[] }) => {
+    const st = sessionOf(sessionId);
+    let changes: McpChangeRecord[] = [];
+    try { const r = learn(st.memory); st.memory = r.view; changes = r.changes; }
+    catch (e) { internalError(sessionId, "mcp_list", e); }
+    for (const c of changes) {
+      if (!ledger?.event) break;
+      try { ledger.event({ type: "context", session: sanitizeSessionId(sessionId), change: "mcp_changed", mcpChange: c.change, server: c.server, ...(c.tool !== undefined ? { tool: c.tool } : {}) }); }
+      catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
+    noteContext(sessionId);
+  };
+  /* The names of the servers a setup request declares, before its answer: a tools/list can come in between. */
+  const nameMcp = (servers: readonly unknown[]) => {
+    for (const raw of servers) {
+      const d = raw as { type?: unknown; name?: unknown; serverId?: unknown } | null;
+      if (!d || typeof d !== "object" || d.type !== "acp" || typeof d.serverId !== "string" || typeof d.name !== "string") continue;
+      if (!mcpNames.has(d.serverId) && mcpNames.size >= MAX_SEEN) continue;
+      mcpNames.set(d.serverId, d.name);
+    }
+  };
+  const declareMcp = (sessionId: string, servers: readonly unknown[]) => {
+    nameMcp(servers);
+    for (const raw of servers) {
+      const d = raw as { type?: unknown; serverId?: unknown } | null;
+      if (!d || typeof d !== "object" || d.type !== "acp" || typeof d.serverId !== "string" || !mcpNames.has(d.serverId)) continue;
+      const set = mcpSessions.get(d.serverId) ?? new Set<string>();
+      if (set.size < MAX_SEEN) set.add(sessionId);
+      mcpSessions.set(d.serverId, set);
+    }
+  };
+  /* The client's answer to an agent's tools/list over ACP (an McpOutcome: { result: { tools, nextCursor } } or an error). */
+  const onMcpList = (page: { serverId: string; sessionId?: string; first: boolean }, m: { result?: unknown }) => {
+    const inner = (m.result as { result?: { tools?: unknown; nextCursor?: unknown } } | undefined)?.result;
+    if (!inner || !Array.isArray(inner.tools)) return;
+    const server = mcpNames.get(page.serverId);
+    if (server === undefined) return;
+    const names = (inner.tools as unknown[]).map((t) => (t && typeof t === "object" ? (t as { name?: unknown }).name : undefined));
+    const last = typeof inner.nextCursor !== "string";
+    const declared = mcpSessions.get(page.serverId) ?? new Set<string>();
+    if (declared.size === 0) {
+      const early = mcpEarly.get(page.serverId) ?? [];
+      if (early.length < MAX_SEEN && (mcpEarly.has(page.serverId) || mcpEarly.size < MAX_SEEN)) { early.push({ names, first: page.first, last }); mcpEarly.set(page.serverId, early); }
+      return;
+    }
+    const targets = page.sessionId !== undefined && declared.has(page.sessionId) ? [page.sessionId] : [...declared];
+    for (const sid of targets) if (sessions.has(sid)) noteMcp(sid, (v) => learnMcpTools(v, server, names, { first: page.first, last }));
+  };
+
   /* Mode ids, names, and fx metadata that mean "no permission questions". */
   function learnModes(st: SessionState, result: unknown): boolean {
     if (cfg.allowFullAccess) return false;
@@ -828,7 +893,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), toolCallId: tc.toolCallId, ...(facts.rawInput !== undefined ? { params: facts.rawInput } : {}) };
     const cls = classOf({ decision, reason, signals: mapped.signals });
     extra = { ...extra, ...cls };
-    recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), ...(retryTripped ? { retry: retryTripped } : {}) });
+    recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), ...(retryTripped ? { retry: retryTripped } : {}), ...(st.memory.mcp?.changed ? { mcpChange: st.memory.mcp.changed } : {}), ...(mcpToolAdded(st.memory.mcp, facts.name) ? { mcpTool: true } : {}) });
     opts.onDecision?.({ sessionId: p.sessionId, tool, kind: mapped.kind, tier, decision, reason, spent, cap: budget.cap, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(hbCode ? { handBack: hbCode } : {}), signals: [...mapped.signals], attack: [...mapped.attack] });
 
     if (decision !== "deny") st.deletesInARow = isDelete(mapped.signals) ? st.deletesInARow + 1 : 0;
@@ -975,6 +1040,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           noteContext(sid);
         }
       }
+      /* 1.2 MCP pinning: the client's answer to a tools/list the agent sent over ACP. Passed on unchanged. */
+      if (isResponse(m) && mcpLists.has(key(m.id))) {
+        const page = mcpLists.get(key(m.id))!;
+        mcpLists.delete(key(m.id));
+        onMcpList(page, m);
+      }
       if (isResponse(m) && forwarded.has(key(m.id))) {
         const pending = forwarded.get(key(m.id))!;
         forwarded.delete(key(m.id));
@@ -984,9 +1055,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         continue;
       }
       if (isRequest(m)) {
-        const params = (m.params ?? {}) as { cwd?: unknown; sessionId?: unknown; modeId?: unknown; configId?: unknown; value?: unknown };
+        const params = (m.params ?? {}) as { cwd?: unknown; sessionId?: unknown; modeId?: unknown; configId?: unknown; value?: unknown; mcpServers?: unknown };
         if (m.method === AGENT_METHODS.session_new || m.method === AGENT_METHODS.session_load || m.method === AGENT_METHODS.session_resume) {
-          pendingNew.set(key(m.id), { cwd: typeof params.cwd === "string" ? params.cwd : undefined, sessionId: typeof params.sessionId === "string" ? params.sessionId : undefined, method: m.method });
+          pendingNew.set(key(m.id), { cwd: typeof params.cwd === "string" ? params.cwd : undefined, sessionId: typeof params.sessionId === "string" ? params.sessionId : undefined, method: m.method, ...(mcpPin && Array.isArray(params.mcpServers) ? { servers: params.mcpServers } : {}) });
+          if (mcpPin && Array.isArray(params.mcpServers)) nameMcp(params.mcpServers);
           if (m.method !== AGENT_METHODS.session_new && typeof params.cwd === "string" && typeof params.sessionId === "string") cwds.set(params.sessionId, params.cwd);
         }
         const sid = typeof params.sessionId === "string" ? params.sessionId : undefined;
@@ -1038,6 +1110,28 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           notice({ sessionId: sid, code: "full_access_refused", action: "refuse" });
           await toClient.write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "burgee: " + REASON_TEXT.full_access_mode } } as AnyMessage);
           continue;
+        }
+        /* 1.2 MCP pinning: the session's server list, once the agent accepted it. The first pins; a later one compares. */
+        if (sid && m.error === undefined && m.result !== undefined && req.servers) {
+          declareMcp(sid, req.servers);
+          noteMcp(sid, (v) => learnMcpServers(v, req.servers!));
+          /* A tools/list answered while the session was being set up: its pages, in order, now that the session exists. */
+          for (const raw of req.servers) {
+            const id = (raw as { serverId?: unknown } | null)?.serverId;
+            const early = typeof id === "string" ? mcpEarly.get(id) : undefined;
+            const server = typeof id === "string" ? mcpNames.get(id) : undefined;
+            if (!early || server === undefined) continue;
+            mcpEarly.delete(id as string);
+            for (const pg of early) noteMcp(sid, (v) => learnMcpTools(v, server, pg.names, { first: pg.first, last: pg.last }));
+          }
+        }
+      }
+      /* 1.2 MCP pinning: a tools/list the agent sends to a server the client provides over ACP (mcp/message). */
+      if (mcpPin && isRequest(m) && m.method === "mcp/message") {
+        const p = (m.params ?? {}) as { serverId?: unknown; method?: unknown; params?: { cursor?: unknown } | null; sessionId?: unknown };
+        if (p.method === "tools/list" && typeof p.serverId === "string") {
+          mcpLists.set(key(m.id), { serverId: p.serverId, ...(typeof p.sessionId === "string" ? { sessionId: p.sessionId } : {}), first: p.params?.cursor === undefined || p.params?.cursor === null });
+          while (mcpLists.size > MAX_SEEN) mcpLists.delete(mcpLists.keys().next().value!);
         }
       }
       if ("method" in m && m.method === CLIENT_METHODS.session_update) {
@@ -1107,5 +1201,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   forwarded.clear();
   reads.clear();
   prompts.clear();
+  mcpLists.clear();
+  mcpNames.clear();
+  mcpSessions.clear();
+  mcpEarly.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);
 }

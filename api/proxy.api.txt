@@ -112,6 +112,8 @@ value MAX_ALIASES
 value MAX_CLAIM
 value MAX_EXPOSURE_CALLS
 value MAX_FILES
+value MAX_MCP_SERVERS
+value MAX_MCP_TOOLS
 value MAX_NOTES
 value MAX_REFS
 value MAX_RETRIES_AFTER_REFUSAL
@@ -119,9 +121,14 @@ value MAX_RETRY_RULES
 value MAX_SCAN
 value MAX_TEXT
 value MAX_USED_ENTRIES
+value MCP_CHANGES
+value MCP_TAINTING
 value ML_DSA_ALG
 type MapOptions
 type Mapped
+type McpChange
+type McpChangeRecord
+type McpPins
 type MlDsaBackend
 type MlDsaBackendName
 value NO_SCOPES
@@ -278,8 +285,11 @@ value intentTokenPaths
 value isCredentialClass
 value isDelete
 value isFullAccessMode
+value isMcpChange
 value isTainted
 value jktOf
+value learnMcpServers
+value learnMcpTools
 value learnSnapshotRefs
 value learnToolCall
 value learnToolResult
@@ -295,6 +305,10 @@ value looksLikeSecret
 value mapToolCall
 value mappingTable
 value matchPlan
+value mcpChangeText
+value mcpLabel
+value mcpServerOf
+value mcpToolAdded
 value mlDsa
 value mlDsaKeyFromSeed
 value mlDsaPrivateJwk
@@ -304,6 +318,7 @@ value newBudget
 value newPressure
 value newTurn
 value noColor
+value noPins
 value noRetries
 value nobleBackend
 value nodeBackend
@@ -329,6 +344,8 @@ value parseShell
 value pathInScope
 value pathVariants
 value pinSelf
+value pinServers
+value pinTools
 value plainArgv
 value planCallOf
 value planEnvelopePath

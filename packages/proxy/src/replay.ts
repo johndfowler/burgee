@@ -12,7 +12,7 @@
    files named. Exit 0 when it printed a report, 2 on a usage or read error. Commands are shown to the person who ran
    it (their own recording); nothing is sent anywhere. */
 import { existsSync, readFileSync } from "node:fs";
-import { CREDENTIAL_TEXT, noRetries, retryAllowed, retryAttempt, retryRefused, retryRule, retryRules, type Retries, type Signal, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { CREDENTIAL_TEXT, isTainted, learnMcpServers, learnMcpTools, type McpChangeRecord, noRetries, retryAllowed, retryAttempt, retryRefused, retryRule, retryRules, type Retries, type Signal, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
 import { ROTATE_LIST_LIMITS } from "./status.js";
 import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
@@ -36,6 +36,9 @@ export type ReplayReport = {
   /* 1.2 retry tripwire, only when tripwire.retriesAfterRefusal is set: the limit, and where it tripped (the step, the
      deciding rule the agent kept retrying, and how many retries), if it did. Rule IDs and counts only. */
   retry?: { limit: number; tripped?: { step: string; rule: string; count: number } };
+  /* 1.2 MCP pinning (mcp.pin "session"): the changes to the recorded server and tool lists after they were first seen,
+     in order, before the step they came before. Only when there was one; labels only. */
+  mcp?: Array<McpChangeRecord & { before?: string }>;
 };
 export type ReplayTurn = TurnSummary & { turn: number; stop: string; claim?: Claim; mismatch: boolean };
 
@@ -110,7 +113,7 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
   const score = (callId: string) => {
     if (scored.has(callId)) return;
     const c = calls.get(callId)!;
-    const tainted = !!session.secretSeen || !!session.injected;
+    const tainted = !!session.secretSeen || isTainted(session);
     const s = scoreToolCall(c.facts, { cwd, routineCommands: eff.routineCommands, session });
     const base = eff.routineCommands.length ? scoreToolCall(c.facts, { cwd, session }).tier : s.tier;
     const g = gateStep(s.tier, c.facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, plan, now: 0, tainted });
@@ -135,6 +138,7 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
       }
     }
     scored.set(callId, step); reportStep.push(step);
+    for (const c of mcpChanges) if (c.before === undefined) c.before = callId;
   };
   /* A recorded answer to a step that today still asks: a no starts its rule's retry count, a yes clears it. */
   const retryAnswer = (callId: string, answer: ReplayStep["answer"]) => {
@@ -147,7 +151,36 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
     if (r.tripped) retryTripped = { step: step.id, rule, count: 0 };
   };
 
+  /* 1.2 MCP pinning's own view of the recording: server lists on session/new, load, and resume, and tools/list answers
+     to mcp/message requests. A change taints the replayed session the way it does in the gate. Off: not read. */
+  const mcpPin = cfg.mcp.pin === "session";
+  const mcpChanges: Array<McpChangeRecord & { before?: string }> = [];
+  const mcpNames = new Map<string, string>();
+  const mcpLists = new Map<string, { serverId: string; first: boolean }>();
+  const mcpNote = (r: { view: SessionView; changes: McpChangeRecord[] }) => { session = r.view; for (const c of r.changes) mcpChanges.push({ ...c }); };
+  const mcpServersOf = (msg: Msg) => {
+    const list = msg.params?.mcpServers;
+    if (!mcpPin || !Array.isArray(list)) return;
+    for (const d of list as Array<{ type?: unknown; name?: unknown; serverId?: unknown } | null>) if (d && d.type === "acp" && typeof d.serverId === "string" && typeof d.name === "string") mcpNames.set(d.serverId, d.name);
+    mcpNote(learnMcpServers(session, list));
+  };
+
   for (const { msg, t } of parseRecording(text)) {
+    if (msg.method === "session/new" || msg.method === "session/load" || msg.method === "session/resume") mcpServersOf(msg);
+    if (mcpPin && msg.method === "mcp/message" && msg.id !== undefined) {
+      const p = (msg.params ?? {}) as { serverId?: unknown; method?: unknown; params?: { cursor?: unknown } | null };
+      if (p.method === "tools/list" && typeof p.serverId === "string") mcpLists.set(JSON.stringify(msg.id), { serverId: p.serverId, first: p.params?.cursor === undefined || p.params?.cursor === null });
+    } else if (mcpPin && !msg.method && msg.id !== undefined && mcpLists.has(JSON.stringify(msg.id)) && Array.isArray((msg.result as { result?: { tools?: unknown } } | undefined)?.result?.tools)) {
+      /* Only an answer shaped like a tools/list (a recording may not say which side sent a line, and a prompt's answer
+         can share the id). */
+      const page = mcpLists.get(JSON.stringify(msg.id))!;
+      mcpLists.delete(JSON.stringify(msg.id));
+      const inner = (msg.result as { result: { tools: unknown[]; nextCursor?: unknown } }).result;
+      const server = mcpNames.get(page.serverId);
+      if (server !== undefined)
+        mcpNote(learnMcpTools(session, server, inner.tools.map((x) => (x && typeof x === "object" ? (x as { name?: unknown }).name : undefined)), { first: page.first, last: typeof inner.nextCursor !== "string" }));
+      continue;
+    }
     if (msg.method === "session/new") cwd = str(msg.params?.cwd) ?? cwd;
     else if (msg.method === "session/prompt" && msg.id !== undefined) {
       endTurn("other");
@@ -216,7 +249,8 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
     if (changed) changes.push({ step: s, was, now });
   }
   return { steps: reportStep, changes, plan: !!plan, ...(cfg.exposure.report ? { exposure: exposureList(exposed.exposure) } : {}), turns,
-    ...(retryLimit !== null ? { retry: { limit: retryLimit, ...(retryTripped ? { tripped: retryTripped } : {}) } } : {}) };
+    ...(retryLimit !== null ? { retry: { limit: retryLimit, ...(retryTripped ? { tripped: retryTripped } : {}) } } : {}),
+    ...(mcpChanges.length ? { mcp: mcpChanges } : {}) };
 }
 
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2); };
@@ -253,6 +287,12 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
     L.push(r.retry.tripped
       ? `Retry tripwire (retriesAfterRefusal ${r.retry.limit}): stopped the session at ${r.retry.tripped.step} (${r.retry.tripped.rule}, ${r.retry.tripped.count} ${r.retry.tripped.count === 1 ? "retry" : "retries"} after a refusal); ${later} later ${later === 1 ? "step" : "steps"} refused`
       : `Retry tripwire (retriesAfterRefusal ${r.retry.limit}): did not trip`);
+  }
+  if (r.mcp) {
+    L.push("");
+    const tainting = r.mcp.filter((c) => c.change !== "server_removed" && c.change !== "tool_removed");
+    L.push(`MCP pin (mcp.pin "session"): ${r.mcp.length} ${r.mcp.length === 1 ? "change" : "changes"} after the first server and tool lists${tainting.length ? `; from ${tainting[0]!.before ?? "the end"} on the session runs as if the preset were strict` : "; none taints the session"}`);
+    for (const c of r.mcp) L.push(`  ${c.change} ${c.server}${c.tool !== undefined ? `/${c.tool}` : ""}${c.before !== undefined ? ` (before ${c.before})` : ""}`);
   }
   if (r.exposure) {
     L.push("");
