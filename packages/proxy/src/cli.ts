@@ -3,6 +3,7 @@
      burgee [--config burgee.json] [--remote] [--no-person] [--trace-file spans.jsonl] [--ledger decisions.jsonl] -- fx acp --ask
      burgee --verify-ledger decisions.jsonl [--ledger-key decisions.jsonl.key.pub] [--ledger-pq-key decisions.jsonl.key.mldsa.pub]
      burgee drill [--framework <id>] [--case <prefix>] [--verbose] | burgee drill --check [burgee.json]
+     burgee hook claude [--config burgee.json] [--no-person]   (a harness pre-action hook; hook.ts)
      burgee replay <session.jsonl> [--config burgee.json]
      burgee acs --secret-file <file> --key-id <label> [--config burgee.json] [--port 8787]
    stdout carries protocol messages only. burgee's one-line notes go to stderr.
@@ -27,6 +28,10 @@ Usage:
   burgee drill --check [burgee.json]
                          Check the "frameworks" manifest in burgee.json, and that no preset, scope, routine
                          command, or plan in it lowers a tier 3 step. Exit 1 on a failure. For CI.
+  burgee hook claude [--config burgee.json] [--no-person]
+                         A Claude Code PreToolUse hook: reads one hook event as JSON on stdin and answers in
+                         Claude Code's own words (tier 1 no answer, tier 2 ask, tier 3 deny). Fails closed.
+                         Setup: docs/harness-hooks.md.
   burgee replay <session.jsonl> [--config burgee.json]
                          Re-score a recorded ACP session through today's rules and settings, offline: what
                          would change, the questions you were asked and which your settings would cover.
@@ -86,6 +91,15 @@ if (argv[0] === "replay" || argv[0] === "--replay") {
   let text = "";
   const code = replayMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s) });
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
+  process.exit(code);
+}
+/* burgee hook: a pre-action hook for a harness that has one (hook.ts). One JSON event on stdin, one answer out. */
+if (argv[0] === "hook") {
+  const { hookMain } = await import("./hook.js");
+  let out = "", err = "";
+  const code = await hookMain(argv.slice(1), { out: (s) => { out += s; }, err: (s) => { err += s; } });
+  await new Promise<void>((done) => process.stdout.write(out, () => done()));
+  await new Promise<void>((done) => process.stderr.write(err, () => done()));
   process.exit(code);
 }
 /* burgee drill: the drill and framework records from the installed program (drill-cli.ts). Loads nothing else. */
