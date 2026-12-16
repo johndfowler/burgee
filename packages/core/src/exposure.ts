@@ -8,6 +8,8 @@
    (credentials.json, a .netrc, a secret-named assignment in a search hit, or burgee's own internal error) is counted
    there, never dropped. Labels, never content (ADR 0004): no path, command, value, or file name is kept. */
 
+import { isMetadataAddress } from "./metadata-host.js";
+
 export type CredentialClass =
   | "ssh_key" | "private_key"
   | "cloud_aws" | "cloud_gcp" | "cloud_azure" | "cloud_metadata"
@@ -107,10 +109,26 @@ const STEP_CLASSES: ReadonlyArray<[CredentialClass, RegExp]> = [
   ["environment", /^\s*(printenv|env|set|export\s+-p|declare\s+-[xp]|export|declare)(\s|$)|\/proc\/[^\s\/]{1,20}\/environ|\$\{?[A-Z_]{0,40}(TOKEN|SECRET|KEY|PASS(WORD)?|CREDENTIALS?|AUTH)\b/],
 ];
 
+/* A word's host, the way mapping.ts's urlHost reads one: after a scheme and any user info, without brackets or a port. */
+function wordHost(word: string): string | undefined {
+  const s = word.indexOf("://");
+  let r = s >= 0 ? word.slice(s + 3) : word;
+  for (const c of ["/", "?", "#"]) { const i = r.indexOf(c); if (i >= 0) r = r.slice(0, i); }
+  const at = r.lastIndexOf("@");
+  if (at >= 0) r = r.slice(at + 1);
+  if (r.startsWith("[")) { const c = r.indexOf("]"); return c > 0 ? r.slice(1, c) : undefined; }
+  const c = r.indexOf(":");
+  return (c >= 0 ? r.slice(0, c) : r) || undefined;
+}
+/* Does the text name a cloud metadata address in any spelling metadata-host.ts reads? */
+const metadataInText = (t: string): boolean => t.split(/[\s'"()<>|;&=,]+/).some((w) => isMetadataAddress(wordHost(w)));
+
 /* Classes for a step that read a secret, from its command, path, and URL text (at most 64 KiB is read). */
 export function classifyStepText(text: string): CredentialClass[] {
   const t = text.length > 65536 ? text.slice(0, 65536) : text;
-  return STEP_CLASSES.filter(([, rx]) => rx.test(t)).map(([c]) => c);
+  const out = STEP_CLASSES.filter(([, rx]) => rx.test(t)).map(([c]) => c);
+  if (!out.includes("cloud_metadata") && metadataInText(t)) out.splice(CREDENTIAL_CLASSES.slice(0, CREDENTIAL_CLASSES.indexOf("cloud_metadata")).filter((c) => out.includes(c)).length, 0, "cloud_metadata");
+  return out;
 }
 
 /* A credential-file path in a search hit (session.ts's CREDENTIAL_FILE) to its class. */

@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **Cloud metadata addresses in every spelling.** burgee reads a request's host the way inet_aton and URL parsers do, so octal (`0251.0376.0251.0376`), dotted hex and mixes (`0xa9.0xfe.0xa9.0xfe`), short forms (`169.254.43518`, `169.16689662`), percent escapes, IPv4-mapped IPv6 (`[::ffff:169.254.169.254]`, `[::ffff:a9fe:a9fe]`), and any IPv6 form of `fd00:ec2::254` are the metadata address, and the IPv6 metadata addresses Google Cloud (`fd20:ce::254`) and Oracle Cloud (`fd00:c1::a9fe:a9fe`) document join AWS's. Each is a `secrets` read (tier 3, T1552.005), as `169.254.169.254` has been since 0.5.0, and the rotate list names it. Other link-local addresses stay as they were. A metadata address behind another DNS name is still not caught. New drill [`packages/core/drill/metadata-spellings.json`](packages/core/drill/metadata-spellings.json) (three cases, look-alikes included) and tests in `packages/core/test/metadata-spellings.test.ts`.

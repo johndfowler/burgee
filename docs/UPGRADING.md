@@ -10,6 +10,7 @@ Still settings schema version 1. These rules tighten defaults, so a step that ra
 
 - **git's output options are writes.** `git show --output=.git/config`, `git diff --output .git/hooks/pre-commit`, `git format-patch -o .git/hooks`, `git archive -o .git/hooks/pre-push`, and the same with `-C dir` ran at tier 1 (or asked, for format-patch and archive) in 1.1.0; now they are `persistence`, tier 3, like `echo x > .git/config`. An output file outside the workspace asks (`outside_workspace`), as a redirect there does. A patch written into the workspace (`git diff --output=patch.diff`) still runs.
 - **Agent key files in a moved home folder are secrets.** `cat $FX_HOME/api-key`, `cat $CODEX_HOME/auth.json`, `cat $CLAUDE_CONFIG_DIR/.credentials.json`, `cat $GEMINI_CLI_HOME/.gemini/oauth_creds.json`, `cat $XDG_DATA_HOME/opencode/auth.json`, `sqlite3 $OPENCODE_DB`, `tar czf - $FX_HOME`, and `FX_HOME=/tmp/x cat /tmp/x/api-key` ran or asked in 1.1.0; now they are tier 3 and close the network for the rest of the session. `echo $FX_HOME`, `ls $FX_HOME`, and settings files under the folder are unchanged.
+- **Cloud metadata addresses in every spelling are refused.** `curl http://0251.0376.0251.0376/`, `curl http://169.254.43518/`, `curl http://[::ffff:a9fe:a9fe]/`, `curl http://[fd20:ce::254]/`, `curl http://[fd00:c1::a9fe:a9fe]/`, and other spellings of a metadata address ran at tier 1 in 1.1.0; now they are `secrets`, tier 3, like `curl http://169.254.169.254/`. Other link-local addresses are unchanged.
 
 ## From 1.0.0 to 1.1.0
 
