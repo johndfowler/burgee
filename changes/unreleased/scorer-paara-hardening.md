@@ -1,9 +1,0 @@
----
-section: Scorer server
----
-- **The public scorer marks its tools read-only in `tools/list`.** `score_action` and `explain_tiers` now carry the MCP tool annotations `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`, so a client can auto-allow them without reading the description. No `title` is set, so the `score_action` fingerprint burgee pins is unchanged and released versions keep scoring remotely (ADR 0005 now says why).
-- **Rate limit, documented and in the code.** `/mcp` is limited to 60 requests per 60 seconds per IP address by a Vercel Firewall rule; the server now applies the same limit per instance as a second line, answers past it with HTTP 429, a JSON-RPC error and `Retry-After`, and sends `RateLimit-Policy` and `RateLimit` headers on every `/mcp` reply. No IP address is stored, only a salted hash prefix in memory for the current window.
-- **One structured log line per request.** `{"event":"mcp.request", ...}` with the method, tool name, protocol version, status, whether the rate limit answered, and the duration; never the arguments, results, IP address, or user agent. Kept 1 day as Vercel runtime logs.
-- **The server card lists every protocol revision the server negotiates:** 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07. It listed only the first two, though the server also answered the older ones.
-- **No model ID in `agent/agent.ts`.** eve needs a model there; it is now a function that refuses, so a model turn could never call a provider even if a route started one (none can: `agent: false`, eve session route disabled).
-- The landing page states the auth stance, rate limit, and logging, and links to the new scorer section in SECURITY.md (auth stance, data access, logging and retention, rate limits, prompt-injection boundary, transport) and the threat model. Takes effect on mcp.johndfowler.com at its next deploy.

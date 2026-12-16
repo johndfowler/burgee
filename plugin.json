@@ -1,6 +1,6 @@
 {
   "name": "burgee",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Host-agnostic, deterministic blast-radius gate for coding agents (ACP proxy for fx, hooks for Claude Code and Codex), and a Model Context Protocol (MCP) blast-radius scorer by John D. Fowler.",
   "author": {
     "name": "John D. Fowler",

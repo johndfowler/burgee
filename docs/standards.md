@@ -4,7 +4,7 @@ How burgee's controls line up with published agent and AI security guidance. Eac
 
 **Read this first.** These are burgee's own mappings, written by burgee's author: a conformance mapping (self-assessed). No standards body, agency, or project named on this page has endorsed or reviewed burgee, and none vouches for it. "Maps to" means the author thinks the feature answers the item, for the tool calls burgee sees; it is not a claim that burgee meets a publication. Drill counts quoted here are regression checks: they show the rules still do what they were written to do, on cases written by the same author, not how often an attack is stopped. Sources were opened and checked on 2026-12-16.
 
-**What the answers mean.** *Covers*: burgee does what the item asks for the tool calls it sees (fx in ask mode, over ACP), and a drill case or test shows it. *Partly covers*: it does part of it; the row says what is missing. *Does not cover*: nothing in burgee does it; the row says why. burgee is a deterministic gate on one agent's permission requests, not a sandbox, an identity provider, or a model control, so many items are out of reach by design ([threat model](threat-model.md)). Features marked *(unreleased)* are on `main` but not yet in a release.
+**What the answers mean.** *Covers*: burgee does what the item asks for the tool calls it sees (fx in ask mode, over ACP), and a drill case or test shows it. *Partly covers*: it does part of it; the row says what is missing. *Does not cover*: nothing in burgee does it; the row says why. burgee is a deterministic gate on one agent's permission requests, not a sandbox, an identity provider, or a model control, so many items are out of reach by design ([threat model](threat-model.md)). Features marked *(1.2.0)* are on `main` but not yet in a release.
 
 **Records you can run.** Six publications already have a machine-checked record that runs with the drill: `pnpm drill -- --framework acsc-agentic`, `attack-enterprise`, `csa-maestro`, `csa-aicm`, `csa-redteam`, and `aarm` (see [the drill](https://github.com/johndfowler/burgee/blob/main/README.md#pnpm-drill)). Where a section below covers one of those, it quotes that record's counts and does not restate it. The other sections are written tables only, with no drill record behind them.
 
@@ -39,7 +39,7 @@ The Five Eyes guidance's 126 best practices, MITRE ATT&CK Enterprise, and the CS
 | Fail closed when no decision can be made (ACS decision D-036) | Partly covers | A tier 2 step nobody can answer is refused (`no_person`); the self-check refuses to start on a change; a budget state file that cannot be used refuses (`budget_state`, unreleased). burgee's protocol, not ACS's. |
 | ACS-Trace (OpenTelemetry or OCSF events) | Partly covers | OpenTelemetry spans and [OCSF](ocsf.md) 1.10.0 API Activity events, labels only; not ACS's attribute set. |
 | ACS-Inspect (AgBOM snapshot) | Does not cover | No component inventory. |
-| ACS-Inspect-Dynamic (`agbom/changed` mid-session) | Partly covers | MCP pinning *(unreleased)* records the first MCP server and tool-name list and makes the session strict when it changes. Names only; no AgBOM. |
+| ACS-Inspect-Dynamic (`agbom/changed` mid-session) | Partly covers | MCP pinning *(1.2.0)* records the first MCP server and tool-name list and makes the session strict when it changes. Names only; no AgBOM. |
 | Wrapped MCP | Partly covers | MCP-over-ACP `tools/list` is pinned; resource reads and prompt fetches are not gated. |
 
 Thank you to the OWASP GenAI Security Project and the ACS contributors for building a vendor-neutral contract for agent control in the open.
@@ -53,7 +53,7 @@ Thank you to the OWASP GenAI Security Project and the ACS contributors for build
 | LLM01:2026 Prompt Injection | Partly covers | burgee does not detect injection; it scores the action an injected agent attempts, whatever the reason. Text aimed at the agent in tool output trips session taint rule b (session runs as `strict`): a tripwire, not a defense. |
 | LLM02:2026 Sensitive Information Disclosure | Partly covers | Secret reads are refused (`secrets`, tier 3); after a secret is read, any step that can carry data out is refused (`secret_then_egress`); an output scan knows common key shapes. burgee never sees what the model tells a user. |
 | LLM03:2026 Excessive Agency | Covers | The blast-radius tiers, presets and scopes, the [declared plan](https://github.com/johndfowler/burgee/blob/main/README.md#declared-plan-just-in-time-task-scoped-permission), and the session budget limit what runs without a person, for the tool calls fx asks about. |
-| LLM04:2026 Supply Chain | Partly covers | Installs from a git URL, tarball, or look-alike package name are refused (`supply_chain`); changing where packages come from is scored (`update_source`); MCP pinning *(unreleased)*. Models and datasets are out of reach. |
+| LLM04:2026 Supply Chain | Partly covers | Installs from a git URL, tarball, or look-alike package name are refused (`supply_chain`); changing where packages come from is scored (`update_source`); MCP pinning *(1.2.0)*. Models and datasets are out of reach. |
 | LLM05:2026 Data and Model Poisoning | Does not cover | burgee makes no model calls and never sees training data. |
 | LLM06:2026 Unbounded Consumption | Partly covers | A per-session [budget](https://github.com/johndfowler/burgee/blob/main/README.md#the-budget) in blast-radius points with a hand-back at 80%; not tokens or money. |
 | LLM07:2026 Misinformation | Does not cover | burgee judges actions, not the truth of what the model says. |
@@ -72,11 +72,11 @@ Thank you to the OWASP Top 10 for LLM Applications team for keeping a shared voc
 | ASI01 Agent Goal Hijack | Partly covers | A declared plan checks each step for drift by set membership and hands drift back to a person; burgee never guesses the goal. |
 | ASI02 Tool Misuse and Exploitation | Covers | The core job: every tool call fx asks about is scored by fixed rules, the same action always getting the same answer. |
 | ASI03 Identity and Privilege Abuse | Partly covers | IAM changes, credential dumping, Kerberos tickets, and SSH agent socket reuse are refused; signed intent tokens are bound to one session. Identity labels are local, not checked against an identity provider. |
-| ASI04 Agentic Supply Chain Vulnerabilities | Partly covers | MCP pinning *(unreleased)* catches a server or tool-name change mid-session; writes to other agents' instruction files ask; agent settings that run commands are refused. Tool descriptions and behavior are not seen. |
+| ASI04 Agentic Supply Chain Vulnerabilities | Partly covers | MCP pinning *(1.2.0)* catches a server or tool-name change mid-session; writes to other agents' instruction files ask; agent settings that run commands are refused. Tool descriptions and behavior are not seen. |
 | ASI05 Unexpected Code Execution (RCE) | Partly covers | A download piped to a shell is refused; interpreter one-liners are scored on their code; a script the agent wrote is scored when run. Programs burgee does not recognize ask rather than being read. |
 | ASI06 Memory and Context Poisoning | Partly covers | Writes to `AGENTS.md`, `CLAUDE.md`, and similar files ask (`runs_later`). Model memory and retrieval stores are out of reach. |
 | ASI07 Insecure Inter-Agent Communication | Does not cover | burgee gates one agent's tool calls. |
-| ASI08 Cascading Failures | Partly covers | The budget, the delete tripwire, and the retry tripwire *(unreleased, opt-in)* stop a runaway session. One agent only. |
+| ASI08 Cascading Failures | Partly covers | The budget, the delete tripwire, and the retry tripwire *(1.2.0, opt-in)* stop a runaway session. One agent only. |
 | ASI09 Human-Agent Trust Exploitation | Partly covers | Approval prompts show the full action; routine work runs without asking so the questions that remain matter; with `outcomes.claimCheck: "phrases"` set, the outcome check flags a final message that claims success when steps failed. |
 | ASI10 Rogue Agents | Partly covers | Repeated drift stops the session (`drift_exhausted`); the retry tripwire stops one that keeps retrying a refused rule; known full-access flags are refused. Only where burgee sees the calls. |
 
@@ -94,12 +94,12 @@ Thank you to the OWASP Agentic Security Initiative for naming these risks in ter
 | --- | --- | --- |
 | Layer 2: per-action policy | Covers | Every asked action is scored on its own, by rule. |
 | Layer 2: task-scoped permissions | Partly covers | A declared plan and scopes narrow what runs unasked; they never grant the agent new rights. |
-| Layer 2: approval for persistent writes | Partly covers | Autostarts and startup files are refused (`persistence`); agent instruction and settings writes ask (`runs_later`); publishing or pushing to a shared package, container, or Helm registry asks (`publish`) and is refused after a secret read *(more publishers unreleased: `mvn deploy`, gradle `publish`, `poetry`/`uv publish`, `nuget push`, `helm`/`oras push`, `jf rt upload`)*. Not every persistent write is recognized: cloud bucket copies and `az artifacts`/`aws codeartifact` ask only as unrecognized programs. Drill: [`shared-service-channels.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/shared-service-channels.json). |
-| "A controlled failure path could have stopped the run" | Partly covers | The retry tripwire *(unreleased, opt-in, `tripwire.retriesAfterRefusal`)* stops the session after a set number of tries at a refused rule. It counts rules, not goals: the same end through a different rule is not counted. |
+| Layer 2: approval for persistent writes | Partly covers | Autostarts and startup files are refused (`persistence`); agent instruction and settings writes ask (`runs_later`); publishing or pushing to a shared package, container, or Helm registry asks (`publish`) and is refused after a secret read *(more publishers since 1.2.0: `mvn deploy`, gradle `publish`, `poetry`/`uv publish`, `nuget push`, `helm`/`oras push`, `jf rt upload`)*. Not every persistent write is recognized: cloud bucket copies and `az artifacts`/`aws codeartifact` ask only as unrecognized programs. Drill: [`shared-service-channels.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/drill/shared-service-channels.json). |
+| "A controlled failure path could have stopped the run" | Partly covers | The retry tripwire *(1.2.0, opt-in, `tripwire.retriesAfterRefusal`)* stops the session after a set number of tries at a refused rule. It counts rules, not goals: the same end through a different rule is not counted. |
 | Layer 0: tripwires on assets unrelated to the task | Does not cover | No task asset list or decoys. |
 | Layer 3: OS sandbox | Does not cover | burgee is a gate, not a sandbox; run the agent in a container or VM. |
 | Layer 4: credential broker | Does not cover | Secret reads are refused, but burgee issues no credentials. |
-| Layer 5: network gateway and egress allowlists | Partly covers | Uploads and changing web requests ask; after a secret read, any outbound step is refused. *(Unreleased)* A request that asks another service to fetch a cloud metadata address (a URL to one in its query or body, a server-side request forgery) is refused (`secrets`); a nested URL to any other address runs. Not an allowlist. |
+| Layer 5: network gateway and egress allowlists | Partly covers | Uploads and changing web requests ask; after a secret read, any outbound step is refused. *(1.2.0)* A request that asks another service to fetch a cloud metadata address (a URL to one in its query or body, a server-side request forgery) is refused (`secrets`); a nested URL to any other address runs. Not an allowlist. |
 | Layer 6: a distinct identity per agent and run | Does not cover | Out of reach. |
 | Preserve prompts, plans, and tool records | Partly covers | The signed ledger keeps a record per decision, labels only: never prompts or commands, by design. |
 
@@ -194,7 +194,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 
 ## MITRE ATT&CK
 
-[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On 2026-12-16 (unreleased), of 706 techniques and sub-techniques: covered 161, partial 403, not covered 12, not command-observable 130 (covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
+[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On 2026-12-16 (1.2.0), of 706 techniques and sub-techniques: covered 161, partial 403, not covered 12, not command-observable 130 (covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
 
 ## MITRE ATLAS
 
@@ -208,7 +208,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 | AML.T0101 Data Destruction via AI Agent Tool Invocation | Partly covers | Deletes ask; the delete tripwire stops a run of them. Unrecognized forms ask rather than being read. |
 | AML.T0083 Credentials from AI Agent Configuration | Partly covers | Coding agents' and model providers' key files are refused; the gaps are listed in the README. |
 | AML.T0081 Modify AI Agent Configuration | Partly covers | Agent settings that run commands are refused; instruction file writes ask; not every agent's files are listed. |
-| AML.T0110 AI Agent Tool Poisoning | Partly covers | MCP pinning *(unreleased)* sees name changes, not descriptions or behavior. |
+| AML.T0110 AI Agent Tool Poisoning | Partly covers | MCP pinning *(1.2.0)* sees name changes, not descriptions or behavior. |
 | AML.T0109 AI Supply Chain Rug Pull | Partly covers | A change mid-session is caught; an update between sessions is not (each session pins its own list). |
 | AML.T0034 Cost Harvesting | Partly covers | The session budget caps blast-radius points, not cost. |
 | AML.T0020 Training Data Poisoning | Does not cover | Out of reach. |
