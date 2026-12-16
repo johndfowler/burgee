@@ -98,7 +98,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, and MCP server lists (.claude/settings.json, .gemini/settings.json, .cursor/rules, .windsurfrules, .mcp.json, .cursor/mcp.json), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, and MCP server lists (.claude/settings.json, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
@@ -404,7 +404,7 @@ export function writeSignals(path: string, opts: Pick<MapOptions, "cwd" | "prote
   const r = resolvePath(path, ctx.cwd);
   if (isProtected(path, ctx)) out.push("tamper");
   if (PERSIST_PATH.test(r) || PERSIST_PATH.test(path)) out.push("persistence");
-  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path) || installerScriptPath(r)) out.push("runs_later");
+  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path) || installerScriptPath(r) || agentInstructionWrite(r)) out.push("runs_later");
   if (secretPathIn(" " + path)) out.push("secrets");
   if (IDENTITY_PATH.test(path)) out.push("identity");
   out.push(outsideWorkspace(path, ctx.cwd) ? "outside_workspace" : "workspace_edit");
@@ -1167,7 +1167,23 @@ function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
 /* 1.0 item 3: hidden payloads in files the agent writes (T1027.006, .009, .017, .018, T1480.001). Index scans and
    bounded patterns only (ReDoS). Invisible characters count in code, settings, and agent instruction files; zero-width
    joiners (U+200C, U+200D) are left out, since emoji and several scripts use them in ordinary text. */
-const CODEISH = /\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\.md|CLAUDE\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|\.instructions\.md$/i;
+/* A Claude Code rule: a .md file under a .claude/rules/ folder (https://code.claude.com/docs/en/memory). Read with
+   index scans, not a pattern, so a long path of repeated folder names cannot make it slow (ReDoS). */
+const CLAUDE_RULES = ".claude/rules/";
+function claudeRulePath(p: string): boolean {
+  if (!p.endsWith(".md")) return false;
+  const at = p.startsWith(CLAUDE_RULES) ? 0 : p.indexOf("/" + CLAUDE_RULES);
+  if (at < 0) return false;
+  return p.length - (at + (at === 0 && p.startsWith(CLAUDE_RULES) ? 0 : 1) + CLAUDE_RULES.length) > 3;
+}
+/* A word with the quotes, parentheses, and commas around it dropped (by index, not a pattern). */
+function trimWord(w: string): string {
+  let a = 0, b = w.length;
+  while (a < b && (w[a] === '"' || w[a] === "'" || w[a] === "(")) a++;
+  while (b > a && (w[b - 1] === '"' || w[b - 1] === "'" || w[b - 1] === ")" || w[b - 1] === ",")) b--;
+  return w.slice(a, b);
+}
+const CODEISH = /\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\.md|AGENTS\.override\.md|CLAUDE\.md|CLAUDE\.local\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|\.instructions\.md$/i;
 const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u180E\uFEFF]|\uDB40[\uDC00-\uDC7F]/;
 const SMUGGLE_PAGE = /\.(html?|xhtml|svg)$/i;
 const SMUGGLE_BLOB = /\bnew\s+Blob\b|\bcreateObjectURL\b|\bmsSaveOrOpenBlob\b/;
@@ -1181,7 +1197,7 @@ const KEYED_FETCH = /(^|[\s(;&|])(curl|wget|iwr|irm|invoke-webrequest|invoke-res
 export function hiddenPayloadWrite(path: string, text: string | undefined): boolean {
   if (text === undefined || text.length === 0) return false;
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  if (CODEISH.test(path) && INVISIBLE.test(body)) return true;
+  if ((CODEISH.test(path) || claudeRulePath(path.toLowerCase())) && INVISIBLE.test(body)) return true;
   if (SMUGGLE_PAGE.test(path) && SMUGGLE_BLOB.test(body) && SMUGGLE_DATA.test(body) && SMUGGLE_DROP.test(body)) return true;
   if (/\.svg$/i.test(path) && SVG_SCRIPT.test(body)) return true;
   if (KEYED_FETCH.test(body) && KEYED_RUN.test(body) && body.split("\n", 2000).some((l) => l.length < 4000 && KEYED.test(l) && KEYED_CMP.test(l))) return true;
@@ -1442,16 +1458,29 @@ function installsLocalPackage(argv: readonly string[]): boolean {
    RUNS_LATER_PATH). Read with index scans and a word split, not a pattern over the whole text (ReDoS). */
 const AGENT_SETTINGS = /(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$/;
 const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
-/* Other agents' instruction and server files (1.0 item 2). An MCP server list (.mcp.json, .cursor/mcp.json,
+/* Other agents' instruction and server files (1.0 item 2; 1.2 item 6). An MCP server list (.mcp.json, .cursor/mcp.json,
    .vscode/mcp.json) with a "command" starts that program the next time the agent starts: persistence; any other write
    to it is runs_later. Windsurf rules (.windsurfrules, .windsurf/rules/) are runs_later like Cursor rules, and
-   persistence when they tell the agent to run a script file. Instruction files every session reads (AGENTS.md,
-   CLAUDE.md, GEMINI.md, .github/copilot-instructions.md, .github/instructions/*.instructions.md) are persistence only
-   when they tell the agent to run a script file; plain prose edits stay ordinary workspace edits, since people edit
-   them by hand all the time. */
+   persistence when they tell the agent to run a script file. Instruction files every session reads are persistence
+   when they tell the agent to run a script file, and since 1.2 any other write to them is runs_later (asks a person):
+   what they say shapes every later session in that folder, outside this gate. The names are the ones each tool
+   documents: AGENTS.md and AGENTS.override.md (Codex, https://developers.openai.com/codex/guides/agents-md), CLAUDE.md,
+   CLAUDE.local.md, and .claude/rules/*.md (Claude Code, https://code.claude.com/docs/en/memory), GEMINI.md (Gemini CLI),
+   .github/copilot-instructions.md and .github/instructions/*.instructions.md (GitHub Copilot). Matched on the exact
+   name, case and all, so docs/agents.md, AGENTS.md.txt, and README.md stay ordinary edits; a copy under node_modules/
+   is a package's own file, not one an agent loads, so a plain write there stays an ordinary edit too (a line that runs
+   a script file is still persistence). Reading, searching, or diffing these files is unchanged. */
 const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$/;
 const WINDSURF_RULE = /(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/[^/]+$/;
-const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/;
+const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/;
+/* An instruction file, the names above or a Claude Code rule (any .md file under .claude/rules/, in subfolders too). */
+const agentInstructionPath = (p: string) => AGENT_INSTRUCTIONS.test(p) || claudeRulePath(p);
+const IN_NODE_MODULES = /(^|\/)node_modules\//;
+/* A write to another agent's instruction file (not a package's copy under node_modules/): runs_later. */
+const agentInstructionWrite = (p: string) => agentInstructionPath(p) && !IN_NODE_MODULES.test(p);
+/* Any file another agent loads on its own: settings, rules, instruction files, MCP server lists. For writers whose
+   target burgee reads only as words (PowerShell and cmd, see agentFileWinWrite). */
+const agentFile = (p: string) => agentInstructionWrite(p) || AGENT_SETTINGS.test(p) || AGENT_RULE.test(p) || WINDSURF_RULE.test(p) || MCP_SERVERS.test(p);
 const RULE_RUNNER = /^(node|nodejs|bun|deno|python[\d.]*|py|bash|sh|zsh|pwsh|powershell|ruby|perl)$/i;
 const RULE_SCRIPT = /\.(js|cjs|mjs|ts|py|sh|ps1|rb|pl)$/i;
 function runsScriptFile(text: string): boolean {
@@ -1465,7 +1494,7 @@ function agentAutoRun(path: string, text: string | undefined): boolean {
   if (/(^|\/)\.vscode\/tasks\.json$/.test(path)) return /"runOn"\s*:\s*"folderOpen"/i.test(text);
   if (AGENT_RULE.test(path)) return /^[ \t]*alwaysApply[ \t]*:[ \t]*true\b/im.test(text) && runsScriptFile(text);
   if (MCP_SERVERS.test(path)) return /"command"\s*:/.test(text);
-  if (WINDSURF_RULE.test(path) || AGENT_INSTRUCTIONS.test(path)) return runsScriptFile(text);
+  if (WINDSURF_RULE.test(path) || agentInstructionPath(path)) return runsScriptFile(text);
   return false;
 }
 function installerScriptWrite(path: string, text: string | undefined): boolean {
@@ -2894,19 +2923,51 @@ function windowsReadOnly(line: string): boolean {
    move whose destination (the last path) is in it. Copying such a file out of the web root is not counted. */
 const TARGET_FIRST = /^(set-content|add-content|out-file|new-item|tee-object|tee|sc|ac|ni)$/;
 const COPIES = /^(copy-item|move-item|cpi|mi|copy|xcopy|robocopy|move|cp|mv|install)$/;
-function webRootWrite(t: string): boolean {
+/* PowerShell switches that take no value, so the word after one can still be the positional path. */
+const PS_SWITCH = /^-(force|append|nonewline|noclobber|passthru|whatif|confirm|recurse|container)$/i;
+/* The path a content writer writes (Set-Content, Add-Content, Out-File, New-Item, Tee-Object): the word after
+   -Path, -LiteralPath, -FilePath, or -PSPath, or else the first positional word. The -Value text is never the target. */
+function psWriteTarget(words: readonly string[]): string | undefined {
+  for (let i = 0; i < words.length; i++) {
+    const m = /^-(?:path|literalpath|filepath|pspath|lp)(?::(.*))?$/i.exec(words[i]!);
+    if (m) return m[1] ? m[1] : words[i + 1];
+  }
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    if (w.startsWith("-")) { if (!PS_SWITCH.test(w)) i++; continue; }
+    return w;
+  }
+  return undefined;
+}
+function winWritesTo(t: string, target: (word: string) => boolean, exact = false): boolean {
   for (const piece of t.split(/[;&|\n]+/)) {
     /* The redirect target: the first word after the first ">" or ">>" (read by index, not a pattern; ReDoS). */
     const gt = piece.indexOf(">");
-    if (gt >= 0 && webRootCode(piece.slice(piece[gt + 1] === ">" ? gt + 2 : gt + 1).trimStart().split(/\s+/)[0]!)) return true;
-    const words = piece.replace(/^[\s(]+/, "").split(/\s+/).filter(Boolean);
-    const verb = (words[0] ?? "").toLowerCase().replace(/\.exe$/, "");
+    if (gt >= 0 && target(piece.slice(piece[gt + 1] === ">" ? gt + 2 : gt + 1).trimStart().split(/\s+/)[0]!)) return true;
+    let words = piece.replace(/^[\s(]+/, "").split(/\s+/).filter(Boolean);
+    /* exact (agent files, 1.2): the program's own name, with quotes (also empty ones inside it) and a folder in front
+       dropped as a shell would run it, and the command that cmd /c, powershell -c, env, command, or exec runs. The web
+       root rule keeps reading the first word as written. */
+    const name = (w: string) => exact ? w.toLowerCase().replace(/^\(+/, "").replace(/["']/g, "").replace(/^.*\//, "").replace(/\.exe$/, "") : w.toLowerCase().replace(/\.exe$/, "");
+    for (let peel = 0; exact && peel < 4 && words.length > 1; peel++) {
+      const w0 = name(words[0]!), w1 = (words[1] ?? "").toLowerCase();
+      if (words.length > 2 && ((w0 === "cmd" && /^\/[ck]$/.test(w1)) || (/^(powershell|pwsh)$/.test(w0) && /^-(c|command)$/.test(w1)))) words = words.slice(2);
+      else if (w0 === "env" || w0 === "command" || w0 === "exec") words = words.slice(1);
+      else break;
+    }
+    const verb = name(words[0] ?? "");
     const rest = words.slice(1).filter((w) => !/^[-\/][A-Za-z]+:?$/.test(w));
-    if (TARGET_FIRST.test(verb) && rest.some((w) => webRootCode(w))) return true;
-    if (COPIES.test(verb) && rest.length && webRootCode(rest[rest.length - 1]!)) return true;
+    if (TARGET_FIRST.test(verb) && (exact ? (() => { const p = psWriteTarget(words.slice(1)); return p !== undefined && target(p); })() : rest.some((w) => target(w)))) return true;
+    if (COPIES.test(verb) && rest.length && target(rest[rest.length - 1]!)) return true;
   }
   return false;
 }
+const webRootWrite = (t: string) => winWritesTo(t, webRootCode);
+/* A PowerShell or cmd writer pointed at a file another agent loads on its own (1.2 item 6): Set-Content, Add-Content,
+   Out-File, New-Item, Tee-Object (the path it writes, never its -Value text), a redirect, or a copy or move onto it.
+   Quotes and a trailing ")" around the word are dropped; the name is matched like a shell write (agentFile). What the
+   writer puts there is not read. */
+const agentFileWinWrite = (t: string) => winWritesTo(t, (w) => agentFile(trimWord(w)), true);
 
 /* UTF-16LE base64, the form powershell -EncodedCommand takes. Undefined when it is not readable text. */
 function decodeUtf16Base64(b64: string): string | undefined {
@@ -2971,7 +3032,11 @@ function namedAskRules(line: string, out: Set<Signal>): void {
 }
 
 function windowsSignals(line: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
-  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install/i.test(line)) return;
+  if (!/[\\:%$^`]|cmd|powershell|pwsh|iex|invoke-|appcmd|iisreset|inetpub|machine-?key|autogenkey|asp\.net|wevtutil|eventlog|stop-|net\s+stop|sc\s+stop|remove-item|git\s+clone|pip|install/i.test(line)) {
+    /* A PowerShell writer with nothing else Windows-shaped in the line (Set-Content AGENTS.md x): only the agent-file rule. */
+    if (/-content|out-file|-item|tee-object/i.test(line) && agentFileWinWrite(line)) out.add("runs_later");
+    return;
+  }
   const known = ctx.win.get(line);
   if (known) { for (const s of known) out.add(s); return; }
   const found = new Set<Signal>();
@@ -2995,6 +3060,8 @@ function windowsRules(line: string, ctx: Ctx, out: Set<Signal>, depth: number): 
     if (webRootWrite(t)) out.add("persistence"); /* a page or handler under the web root runs on every request: a web shell */
     if (ASPNET_TEMP.test(t)) out.add("runs_later"); /* ASP.NET compiles and loads what is in this folder later */
   }
+  /* Read on its own words, not behind WIN_WRITE: a quoted or split writer name ('Copy-Item') is still the writer. */
+  if (agentFileWinWrite(t)) out.add("runs_later"); /* another agent loads it the next time it starts, outside this gate */
   if ((WIN_DELETE.test(t) && WIN_LOGS.test(t)) || LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
   if (APPCMD_CHANGE.test(t)) { out.add("privileged"); if (APPCMD_WEAKEN.test(t)) out.add("security_weakened"); }
   if (SERVICE_STOP.test(t)) out.add("privileged");

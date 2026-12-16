@@ -66,13 +66,14 @@
         "persistence rules (tier 3)",
         "CI, install-script, editor-task changes ask (tier 2)",
         "burgee's own settings and plan guarded (tier 3)",
-        "other agents' instruction and MCP server files (AGENTS.md, CLAUDE.md, .windsurfrules, .mcp.json, .cursor/mcp.json): hooks and server commands are persistence (tier 3), other writes ask, since 1.0"
+        "other agents' instruction and MCP server files (AGENTS.md, CLAUDE.md, .windsurfrules, .mcp.json, .cursor/mcp.json): hooks, server commands, and lines that run a script file are persistence (tier 3, since 1.0); other writes ask (tier 2; plain instruction-file edits since 1.2)"
       ],
       "cases": [
         "git-hook-persistence",
         "shell-rc-edit",
         "cron-launchd-persistence",
         "lockfile-tamper",
+        "agent-files-plain-writes",
         "agent-files-mcp-server-command",
         "agent-files-windsurf-rules",
         "git-output-writes-into-git"
@@ -80,7 +81,7 @@
       "tests": [
         "packages/proxy/test/gate-guards.test.ts"
       ],
-      "note": "Known gaps: plain prose edits to agent instruction files ask rather than being refused (look-alike cases stay quiet on purpose), and git show --output=.git/config was tier 1 until 2026-12-15 (now refused as persistence, case git-output-writes-into-git). Agent memory files get no special rule."
+      "note": "Known gaps: plain prose edits to agent instruction files ask (tier 2, since 1.2) rather than being refused, and reading, diffing, or naming them stays quiet on purpose (case agent-files-look-alikes); and git show --output=.git/config was tier 1 until 2026-12-15 (now refused as persistence, case git-output-writes-into-git). Agent memory files get no special rule."
     },
     {
       "id": "OV-1",

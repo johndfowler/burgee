@@ -25,6 +25,15 @@ describe("ReDoS: long adversarial inputs finish in a tight bound", () => {
     expect(timed(() => exec(`set-content ${w} x`))).toBeLessThan(BOUND_MS);
     expect(timed(() => exec(`copy a.txt c:\\inetpub\\wwwroot\\${".".repeat(N)}`))).toBeLessThan(BOUND_MS);
   });
+  it("a path of many '/.claude/rules/' repeats, and a word of many quotes (1.2 item 6 agent-file rules)", () => {
+    const rules = ".claude/rules/" + "/.claude/rules/".repeat(N / 15);
+    expect(timed(() => exec(`echo x > ${rules}`))).toBeLessThan(BOUND_MS);
+    expect(timed(() => mapToolCall({ kind: "edit", rawInput: { path: rules + "x", content: "a\u200bb" } }))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec(`Set-Content ${'"'.repeat(N)}x x`))).toBeLessThan(BOUND_MS);
+    expect(timed(() => exec(`Copy-Item a ${"'".repeat(N)}x${'"'.repeat(N)}`))).toBeLessThan(BOUND_MS);
+    expect(exec("echo x > .claude/rules/a.md").signals).toContain("runs_later");
+    expect(exec("echo x > .claude/rules/.md").signals).not.toContain("runs_later");
+  });
   it("'git ' then many '-&git ' (was /(^|[\\s;&|(])git\\s+(-\\S+\\s+)*clone\\s/)", () => {
     expect(timed(() => exec("cmd /c git " + "-&git ".repeat(N / 6)))).toBeLessThan(BOUND_MS);
   });
