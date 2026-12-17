@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="{{ site.lang | default: "en-US" }}">
+  <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+{% seo %}
+    <link rel="stylesheet" href="{{ "/assets/css/style.css?v=" | append: site.github.build_revision | relative_url }}">
+    {% include head-custom.html %}
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to the content</a>
+    <header class="site-header container-lg px-3">
+      <a class="brand" href="{{ "/" | relative_url }}"><img src="{{ "/assets/burgee-symbol-256.png" | relative_url }}" width="28" height="28" alt=""> burgee docs</a>
+      <nav aria-label="Docs">
+        <a href="https://github.com/johndfowler/burgee#install">Install</a>
+        <a href="{{ "/harness-hooks.html" | relative_url }}">Hooks</a>
+        <a href="{{ "/team-setup.html" | relative_url }}">Team setup</a>
+        <a href="{{ "/cli.html" | relative_url }}">Command line</a>
+        <a href="{{ "/threat-model.html" | relative_url }}">Threat model</a>
+        <a href="{{ "/design.html" | relative_url }}">Design</a>
+        <a href="{{ "/standards.html" | relative_url }}">Standards</a>
+        <a href="https://github.com/johndfowler/burgee">GitHub</a>
+      </nav>
+    </header>
+    <main id="content" class="container-lg px-3 my-4 markdown-body">
+      {{ content }}
+    </main>
+    <footer class="site-footer container-lg px-3">
+      <a href="https://github.com/johndfowler/burgee">github.com/johndfowler/burgee</a> · MIT ·
+      <a href="https://github.com/johndfowler/burgee/edit/main/docs/{{ page.path }}">Edit this page</a>
+    </footer>
+  </body>
+</html>
