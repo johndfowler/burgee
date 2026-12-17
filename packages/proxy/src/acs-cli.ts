@@ -121,7 +121,7 @@ export async function acsMain(argv: string[], io: AcsIo, env: NodeJS.ProcessEnv 
       },
       strict: true,
     }));
-  } catch (e) { io.err(`burgee acs: ${(e as Error).message}\n`); return 2; }
+  } catch (e) { io.err(`burgee acs: ${(e as Error).message.replace(/^burgee: /, "")}\n`); return 2; }
   if (values.help) { io.out(ACS_HELP); return 0; }
   const host = values.host ?? "127.0.0.1";
   if (!isLoopback(host) && !values["allow-remote-bind"]) {

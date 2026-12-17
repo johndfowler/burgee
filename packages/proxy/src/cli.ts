@@ -194,7 +194,7 @@ try {
   if (values.remote) config.scoring.mode = "remote";
   if (values["approval-url"]) config = parseConfig({ ...config, approvals: { url: values["approval-url"], timeoutMs: config.approvals?.timeoutMs ?? 14_400_000 } });
   if (values["events-url"]) config = parseConfig({ ...config, events: { url: values["events-url"], timeoutMs: config.events?.timeoutMs ?? 2000 } });
-} catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
+} catch (e) { process.stderr.write(`burgee: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
 
 /* Fail closed: an agent started with its permission questions turned off never asks burgee anything. */
 const skip = skipsPermissions(agentCmd.slice(1));
@@ -226,7 +226,7 @@ const ledgerPaths = ledgerPathsOf(config, { ...(values.ledger ? { ledger: values
 let ledger;
 try {
   ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}) }) : undefined;
-} catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message}\n`); process.exit(2); }
+} catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
 /* An existing ledger that no longer verifies: say so loudly, even with --quiet, and keep going. The ledger is
    tamper-evident, not a lock: new records chain onto the file as found, and --verify-ledger still reports the break. */
 if (ledger?.prior && !ledger.prior.ok)
@@ -266,7 +266,7 @@ if (budgetStatePath) {
 }
 if (intentCfg) {
   let keys;
-  try { keys = loadIntentKeys(intentCfg.keys); } catch (e) { process.stderr.write(`burgee: could not read the intent token keys: ${(e as Error).message}\n`); process.exit(2); }
+  try { keys = loadIntentKeys(intentCfg.keys); } catch (e) { process.stderr.write(`burgee: could not read the intent token keys: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
   const { readFileSync } = await import("node:fs");
   let raw: string | undefined;
   try { raw = readFileSync(intentCfg.file, "utf8"); } catch { raw = undefined; }
