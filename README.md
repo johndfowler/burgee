@@ -1155,6 +1155,8 @@ The scorer package ([`packages/scorer`](packages/scorer)) emits OpenTelemetry sp
 - Vercel adds its own infrastructure spans (routing, cache, function start) to the same trace, and its edge span records request headers such as `User-Agent`. That is the platform, outside this package.
 - Retention and cost are Vercel's: traces are kept 14 days on Pro and 3 days on Hobby, and each indexed span counts toward the plan's tracing usage (span units; https://vercel.com/docs/tracing/configure-tracing#usage-and-pricing). This package adds one span per `score_action` call; `explain_tiers` adds none.
 
+Besides the spans, the server writes one JSON log line per `/mcp` request (`event: "mcp.request"`: method, tool name, protocol version, status, whether the rate limit answered, duration; never arguments, results, IP or user agent), kept 1 day as Vercel runtime logs on Pro. `/mcp` is limited to 60 requests per 60 seconds per IP, at the Vercel Firewall and again in process (HTTP 429 with `Retry-After`). Details: [SECURITY.md](SECURITY.md#the-public-scorer-server-mcpjohndfowlercom).
+
 Tests: [`packages/scorer/test/tracing.test.ts`](packages/scorer/test/tracing.test.ts) (an in-memory exporter: one `burgee score` span per call with exactly `mcp.method.name`, `gen_ai.tool.name`, `burgee.tier`, and `burgee.score`, after the rules; a throw records the class name only; the tool answers the same with no tracing; `eve` hands out the same `@opentelemetry/api` this package imports).
 
 ## Demo
