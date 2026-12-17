@@ -320,7 +320,16 @@ function branded(msg: { id: string | number; params?: unknown }, text: string, t
 
 /* Wires two ACP streams together through the gate. `client` faces the editor, `agent` faces fx.
    Resolves when either side closes. */
-export async function runGate(client: Stream, agent: Stream, opts: GateOptions): Promise<void> {
+/* How a gate run ended. closedBy says which side closed its stream first. When it is the agent, openPrompts and
+   openPermissions count the editor's prompts still waiting on an answer and the permission questions still open with
+   the editor: the gate answers each prompt with an error and cancels each question (settled as cancelled, never
+   allowed), and the command line tool exits non-zero. */
+export type GateEnd = { closedBy: "client" | "agent"; openPrompts: number; openPermissions: number };
+
+/* The error an editor's open prompt gets when the agent stops before answering it. */
+export const AGENT_STOPPED_TEXT = "the agent stopped before it answered this prompt";
+
+export async function runGate(client: Stream, agent: Stream, opts: GateOptions): Promise<GateEnd> {
   const cfg = opts.config;
   const policy = policyOf(cfg);
   const budget = budgetOf(cfg);
@@ -1259,7 +1268,22 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     }
   }
 
-  await Promise.race([pumpFromClient(), pumpFromAgent()]);
+  const fromClient = pumpFromClient().then(() => "client" as const);
+  const fromAgent = pumpFromAgent().then(() => "agent" as const);
+  const closedBy = await Promise.race([fromClient, fromAgent]);
+  /* The side still open may fail once its partner is gone (a write to a closed pipe): nothing waits on it any more. */
+  fromClient.catch(() => undefined);
+  fromAgent.catch(() => undefined);
+  const openPrompts = closedBy === "agent" ? prompts.size + pendingNew.size : 0;
+  const openPermissions = closedBy === "agent" ? forwarded.size : 0;
+  /* The agent stopped (it exited, was killed, or closed its output) while the editor still waits on it. Each permission
+     question already shown to the editor is cancelled ($/cancel_request), so a late yes reaches nobody, and each open
+     prompt (and session setup) gets an error instead of silence. The questions settle as cancelled below. */
+  if (closedBy === "agent") {
+    const tell = async (m: AnyMessage) => { try { await toClient.write(m); } catch { /* the editor is gone too */ } };
+    for (const k of forwarded.keys()) await tell({ jsonrpc: "2.0", method: "$/cancel_request", params: { requestId: JSON.parse(k) } } as AnyMessage);
+    for (const k of [...prompts.keys(), ...pendingNew.keys()]) await tell({ jsonrpc: "2.0", id: JSON.parse(k), error: { code: -32603, message: "burgee: " + AGENT_STOPPED_TEXT } } as AnyMessage);
+  }
   /* One last check, so a change made after the last decision is still recorded before the ledger's head is printed. */
   selfCheck();
   /* A forwarded request still open when a side closes never runs: end its span as cancelled. */
@@ -1297,5 +1321,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   mcpNames.clear();
   mcpSessions.clear();
   mcpEarly.clear();
+  pendingNew.clear();
   await Promise.allSettled([toClient.close(), toAgent.close()]);
+  return { closedBy, openPrompts, openPermissions };
 }
