@@ -47,4 +47,4 @@ Connect to `https://mcp.johndfowler.com/mcp` and call:
 1. `explain_tiers` once to learn the four 0–3 severity questions and four boolean checks.
 2. `score_action` with those structured inputs (never raw commands or file paths) before performing sensitive operations.
 
-See [references/signals.md](references/signals.md) for the complete generated table of all 47 deterministic signals.
+See [references/signals.md](references/signals.md) for the complete generated table of all 48 deterministic signals.
