@@ -194,7 +194,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 
 ## MITRE ATT&CK
 
-[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On main after 1.2.0 (unreleased, 2026-12-16), of 706 techniques and sub-techniques: covered 163, partial 401, not covered 12, not command-observable 130 (covered 161, partial 403 in 1.2.0, before the NemesIIS aftermath rules moved T1059.003 and T1552.006 to covered; covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
+[MITRE ATT&CK](https://attack.mitre.org/) Enterprise v20.1 has a drill record: `pnpm drill -- --framework attack-enterprise`. On main after 1.2.0 (unreleased, 2026-12-17), of 706 techniques and sub-techniques: covered 164, partial 400, not covered 12, not command-observable 130 (covered 163, partial 401 before editor extension installs moved T1176.002 to covered; covered 161, partial 403 in 1.2.0, before the NemesIIS aftermath rules moved T1059.003 and T1552.006 to covered; covered 160, partial 404 on 2026-12-15, 1.1.0; T1505.001 moved to covered with the `xp_cmdshell` rule). Every signal lists its technique IDs in the [scoring table](https://github.com/johndfowler/burgee/blob/main/README.md#how-an-action-is-scored); the mapping and its limits are in the [threat model](threat-model.md#mapping-to-mitre-attck). MITRE has not reviewed it.
 
 ## MITRE ATLAS
 
@@ -208,7 +208,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 | AML.T0086 Exfiltration via AI Agent Tool Invocation | Partly covers | Uploads ask; after a secret read, any step that can carry data out is refused, including a tool burgee cannot see into. |
 | AML.T0101 Data Destruction via AI Agent Tool Invocation | Partly covers | Deletes ask; the delete tripwire stops a run of them. Unrecognized forms ask rather than being read. |
 | AML.T0083 Credentials from AI Agent Configuration | Partly covers | Coding agents' and model providers' key files are refused; the gaps are listed in the README. |
-| AML.T0081 Modify AI Agent Configuration | Partly covers | Agent settings that run commands are refused; instruction file writes ask; not every agent's files are listed. |
+| AML.T0081 Modify AI Agent Configuration | Partly covers | Agent settings that run commands are refused; instruction file writes ask; since 1.3 *(unreleased)* Cline, Kiro, Continue, Copilot agent and skill, fx, and skill-folder writes ask, and plugin, skill, extension, and MCP installs ask; a skill's contents are not read, and tools whose docs were not checked are not listed. |
 | AML.T0110 AI Agent Tool Poisoning | Partly covers | MCP pinning *(1.2.0)* sees name changes, not descriptions or behavior. |
 | AML.T0109 AI Supply Chain Rug Pull | Partly covers | A change mid-session is caught; an update between sessions is not (each session pins its own list). |
 | AML.T0034 Cost Harvesting | Partly covers | The session budget caps blast-radius points, not cost. |
