@@ -14,7 +14,7 @@ npm install @johndfowler/burgee-core
 
 Or install it from the release tarball (or one you packed from a clone with `pnpm pack`): `npm install ./johndfowler-burgee-core-X.Y.Z.tgz`.
 
-The gate (`@johndfowler/burgee`) is not on npm yet. To install it as well, give npm both tarballs in one command; see [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
+The gate is on npm too: `npm i -g @johndfowler/burgee` (from 1.2.0). To install both from release tarballs instead, give npm both in one command; see [Install from release tarballs](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md#install-from-release-tarballs).
 
 Check a download before you install it: [docs/VERIFY.md](https://github.com/johndfowler/burgee/blob/main/docs/VERIFY.md) (`sha256sum -c SHA256SUMS`, then `gh attestation verify`). That proves where the file was built, not that the code is safe.
 

@@ -69,7 +69,7 @@ describe("release tarball contents (pnpm pack)", () => {
 
         const readme = execFileSync("tar", ["-xzOf", tarball, "package/README.md"], { encoding: "utf8" });
         expect(readme).toContain(pkg.name);
-        expect(readme).toContain("not on npm");
+        expect(readme).toContain("npm i -g @johndfowler/burgee");
         expect(readme).toContain("docs/VERIFY.md");
 
         const manifest = execFileSync("tar", ["-xzOf", tarball, "package/package.json"], { encoding: "utf8" });

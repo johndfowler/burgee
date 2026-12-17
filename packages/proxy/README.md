@@ -8,7 +8,9 @@ This package is the `burgee` command. It depends on [`@johndfowler/burgee-core`]
 
 With Homebrew (from 1.0.0): `brew install johndfowler/tap/burgee`.
 
-The gate is not on npm yet. To install with npm, install both release tarballs (or tarballs you packed from a clone with `pnpm pack`) in one command. Node.js 22 or newer.
+From npm (from 1.2.0): `npm i -g @johndfowler/burgee`. Node.js 22 or newer.
+
+Or install both release tarballs (or tarballs you packed from a clone with `pnpm pack`) in one command:
 
 ```sh
 npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz
