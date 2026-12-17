@@ -6,7 +6,7 @@
 
 ## Why
 
-burgee's gate sits on fx's Agent Client Protocol permission seam, so it only sees agents that speak ACP. The ACS reference adapters already connect Claude Code, Codex, Cursor, and NVIDIA NAT to any ACS Guardian without changing the agent. A burgee Guardian puts the same tiers, budget, taint, tripwires, and outcome check in front of those hosts, and the hosts' own hooks reach steps the ACP seam does not (Claude Code's `PreToolUse` fires for file reads too).
+burgee's ACP gate sits on fx's Agent Client Protocol permission seam, and `burgee hook` covers Claude Code and Codex through their own pre-action hooks ([harness-hooks.md](harness-hooks.md)). ACS is a third way in. The ACS reference adapters already connect Claude Code, Codex, Cursor, and NVIDIA NAT to any ACS Guardian without changing the agent. A burgee Guardian puts the same tiers, budget, taint, tripwires, and outcome check in front of those hosts, and the hosts' own hooks reach steps the ACP seam does not (Claude Code's `PreToolUse` fires for file reads too).
 
 ## Quick start
 
@@ -27,7 +27,7 @@ export ACS_HMAC_KEY_ID=2026-12
 acs-claude-code-wire   # from the ACS adapters package; writes the hooks into Claude Code's settings
 ```
 
-The Codex adapter (`acs-codex-hook`) reads the same three variables. Settings come from `burgee.json` as for the fx gate (`--config`, or `./burgee.json` when it exists): preset, scopes, routine commands, `budget`, `tripwire`, `whenNoPerson`.
+The Codex adapter (`acs-codex-hook`) reads the same three variables. Settings come from `burgee.json` as for the fx gate (`--config`, or `./burgee.json` when it exists): preset, scopes, routine commands, `budget`, `tripwire`, `whenNoPerson`. When `burgee.json` lists `frameworks`, the Guardian checks the [framework manifest](https://github.com/johndfowler/burgee/blob/main/README.md#framework-manifest-know-before-your-code-ships) before it listens, as the fx gate does before it starts the agent, and refuses to start (exit 2) when the check fails.
 
 | Option | What it does |
 | --- | --- |

@@ -7,12 +7,21 @@
    off, and the check itself fails when the project's own presets, scopes, routine commands, or plan would lower any
    tier 3 step in the corpus.
 
-   Offline and deterministic: no model, no network, no clock. Same manifest, same program, same answer. */
+   Offline and deterministic: no model, no network, no clock. Same manifest, same program, same answer.
+
+   Every host honours the same manifest. A host with a start refuses to start on a failure: the ACP gate (cli.ts) and
+   `burgee acs` (acs-cli.ts). A pre-action hook (hook.ts) has no start, so the first call checks it and keeps a pass
+   stamp keyed by a fingerprint of the settings and the program (manifestForHost below); while the check fails, every
+   call is refused. Only a pass is ever kept, so nothing is cached that could let a step through. */
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DrillCase, DrillConfig, DrillReport, FrameworkMap, FrameworkRecord } from "./core/index.js";
 import { runDrill, runFramework } from "./core/index.js";
 import type { GateConfig } from "./config.js";
 import { casesFor, coreCorpus, drillDir, intentsFor, knownFrameworks, loadFramework } from "./drill-cli.js";
 import { drillDial } from "./gate-step.js";
+import { ownProgramFiles } from "./integrity.js";
 
 /* Intel packs: named groups of drill cases about one published campaign or report, picked by case id prefix. */
 export const INTEL_PACKS: Readonly<Record<string, { prefix: string; title: string }>> = {
@@ -150,4 +159,59 @@ export function formatManifest(r: ManifestResult, configPath: string): string {
     ? "Result: every listed record and pack passed, and no setting in this burgee.json lowers a tier 3 step. This shows the cited rules hold; it is not a detection or coverage claim."
     : "Result: FAIL. See the lines above.");
   return out.join("\n") + "\n";
+}
+
+/* True when burgee.json lists at least one framework or pack. With none, no host runs the check. */
+export const hasManifest = (cfg: GateConfig): boolean => Boolean(cfg.frameworks && Object.keys(cfg.frameworks).length > 0);
+
+/* JSON with object keys sorted, so the same settings always give the same text. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
+function filesUnder(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p); else if (e.isFile()) out.push(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/* What the check's answer depends on: every parsed setting (more than the check reads, so any change rechecks), the
+   drill corpus and framework maps, and burgee's own program files (the rules). Same inputs, same fingerprint. */
+export function manifestFingerprint(cfg: GateConfig, dir = drillDir(), program: readonly string[] = ownProgramFiles()): string {
+  const h = createHash("sha256").update("burgee-manifest-v1\0").update(canonical(cfg)).update("\0");
+  for (const f of filesUnder(dir)) h.update(f.slice(dir.length)).update("\0").update(readFileSync(f)).update("\0");
+  for (const f of program) h.update(f).update("\0").update(readFileSync(f)).update("\0");
+  return h.digest("hex");
+}
+
+export type ManifestVerdict = { ok: true; cached: boolean } | { ok: false; failed: string[] };
+
+/* The manifest for a host with no long-lived start (a pre-action hook). A pass is kept as one small file under
+   <home>/.burgee/manifest/, named and filled with the fingerprint; a later call with the same settings and program reads
+   it instead of running the check again (seconds) and any change runs it again. A failure is never kept: it is checked
+   again on the next call, and the caller refuses. Files under .burgee/ are burgee's own (tamper, tier 3), so an agent
+   that tries to write a stamp there is refused. A stamp that cannot be written costs time, never a decision. */
+export async function manifestForHost(cfg: GateConfig, o: { home: string; dir?: string; program?: readonly string[] }): Promise<ManifestVerdict> {
+  const dir = o.dir ?? drillDir();
+  const fp = manifestFingerprint(cfg, dir, o.program ?? ownProgramFiles());
+  const stampDir = join(o.home, ".burgee", "manifest");
+  const stamp = join(stampDir, `${fp}.ok`);
+  try { if (readFileSync(stamp, "utf8").trim() === fp) return { ok: true, cached: true }; } catch { /* no stamp: run the check */ }
+  const r = await checkManifest(cfg, dir);
+  if (!r.ok) return { ok: false, failed: r.lines.filter((l) => !l.ok).map((l) => l.id) };
+  try {
+    mkdirSync(stampDir, { recursive: true, mode: 0o700 });
+    const tmp = `${stamp}.${process.pid}.tmp`;
+    writeFileSync(tmp, fp + "\n", { mode: 0o600 });
+    renameSync(tmp, stamp);
+  } catch { /* the stamp is only a shortcut: the next call checks again */ }
+  return { ok: true, cached: false };
 }

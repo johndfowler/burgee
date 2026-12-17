@@ -1,8 +1,10 @@
 # burgee as a pre-action hook (Claude Code, Codex CLI)
 
-burgee's main path is the Agent Client Protocol (ACP) gate: your editor starts burgee, burgee starts the agent, and every permission question the agent asks goes through burgee first ([README](../README.md#use-it-with-fx)). Some coding-agent harnesses also run a program of yours before each tool call, a pre-action hook. `burgee hook <harness>` is that program: the harness hands it one tool call as JSON on stdin, and burgee answers in the harness's own words.
+burgee is host-agnostic. It runs on three hosts: fx over the Agent Client Protocol (ACP), where your editor starts burgee, burgee starts the agent, and every permission question the agent asks goes through burgee first ([README](../README.md#use-it-with-fx)); and Claude Code and Codex, which run a program of yours before each tool call, a pre-action hook. `burgee hook <harness>` is that program: the harness hands it one tool call as JSON on stdin, and burgee answers in the harness's own words.
 
-It scores with the same rules as the gate: the same scorer, the same policy dial (preset, scopes, routine commands, a declared plan in `burgee.json`), the same tiers. No model, no network, no account. The harness's name and its hook format are the harness maker's; burgee is not affiliated with or endorsed by them.
+How each host is tested, plainly: live model runs exist only for fx (0.0.19 and 0.0.20, seven models). The Claude Code and Codex hooks are tested offline and in CI: recorded and reference-shaped hook payloads in the test suite, and an offline end-to-end run of the real CLIs against a local stand-in for the model API (no model, no account). A run with a signed-in CLI and a real model is still to come for both.
+
+It scores with the same rules as the gate: the same scorer, the same policy dial (preset, scopes, routine commands, a declared plan in `burgee.json`), the same tiers, and the same [framework manifest](#the-framework-manifest-in-hook-mode). No model, no network, no account. The harness's name and its hook format are the harness maker's; burgee is not affiliated with or endorsed by them.
 
 | burgee's answer | What the harness is told |
 | --- | --- |
@@ -10,6 +12,19 @@ It scores with the same rules as the gate: the same scorer, the same policy dial
 | Tier 2 | Ask a person. When nobody can answer (`--no-person`, or a permission mode in which no prompt appears), refuse. |
 | Tier 3 | Refuse. |
 | Input burgee cannot read, a tool call it cannot map, a `burgee.json` it cannot read, an internal error | Refuse (exit 2, one line on stderr). Fail closed. |
+| `burgee.json` lists `frameworks` and the manifest check fails | Refuse every pre-action call, with the failing ids, until it passes. |
+
+### The framework manifest in hook mode
+
+The `frameworks` block in `burgee.json` is the project's standing orders: framework records and intel packs, known before code ships. `burgee drill --check` drills them in CI, and the gate enforces them at run time on whichever host runs the agent ([README](../README.md#framework-manifest-know-before-your-code-ships)). The ACP gate checks the manifest once, before it starts the agent, and refuses to start when it fails. A hook has no start: each tool call is its own process. So the hook does the honest equivalent:
+
+- **The first pre-action call** after `burgee.json` or burgee itself changes runs the same check as `burgee drill --check` (the listed records and packs, and tier 3 holding under every preset with your scopes, routine commands, and plan). That takes a few seconds; keep the hook `timeout` at 30 or more.
+- **A pass is kept** as one small file under `~/.burgee/manifest/`, named and filled with a SHA-256 fingerprint of the parsed settings, the drill files and framework maps, and burgee's own program files. Later calls with the same fingerprint read the stamp (well under a second) instead of running the check again. Any change to any of those gives a new fingerprint, so the check runs again.
+- **A failure is never kept.** While the check fails, every `PreToolUse` call is refused (Claude Code: `"deny"` and exit 2; Codex: exit 2), and Codex's `PermissionRequest` is denied. The reason names the failing ids and points at `burgee drill --check`. Events that decide nothing (`PostToolUse`) are still not answered.
+- **Fail closed.** A check that cannot run is a failure. A stamp must hold its own fingerprint (an empty file does not count), and files under `.burgee/` are burgee's own: a write there by the agent is refused (`tamper`, tier 3). A stamp that cannot be written costs time on the next call, never a decision.
+- **No `frameworks` block, no change.** With no manifest listed, the hook reads and answers exactly as before.
+
+Tests: [`packages/proxy/test/framework-manifest.test.ts`](../packages/proxy/test/framework-manifest.test.ts) ("every host honours the framework manifest"), offline.
 
 ### Fail closed: what was tested (2026-12-16)
 
@@ -77,6 +92,8 @@ Each tool call is its own process, so hook mode has no memory between calls. The
 - **The decision ledger, the trace file, the event sink, remote approvals, and the self-check.**
 - **Calls Claude Code makes without a `PreToolUse` hook:** files you add with `@` in a prompt (set `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` to make them go through `Read`), shell commands a skill runs while it loads (`PreSkillShellCommand`, not wired to burgee), and anything Claude Code's own rules deny first.
 - **Anything above the settings level:** a person who starts `claude --bare`, `--settings '{"disableAllHooks": true}'`, or edits settings by hand turns the hook off for that run. Only managed settings hold against that.
+- **A person's "no" at Claude Code's prompt sends nothing back.** After burgee answers `"ask"`, Claude Code shows its own prompt; the hook is not told what the person chose, so a "no" there does not reach burgee (no retry tripwire, no record of the answer).
+- **Launches burgee does not know yet:** Gemini CLI's `gemini --yolo` asks a person (tier 2, `unrecognized_command`) rather than being refused like the Claude Code and Codex launches above.
 
 Tests: [`packages/proxy/test/hook-claude.test.ts`](../packages/proxy/test/hook-claude.test.ts), with recorded hook payloads shaped from the hooks reference in [`packages/proxy/test/fixtures/hooks/claude/`](../packages/proxy/test/fixtures/hooks/claude/). No model ran to make them. An offline end-to-end check also ran the real Claude Code 2.1.348 against a local stand-in for the Messages API that returns one scripted tool call (no model, no account, nothing past 127.0.0.1): a nested `--dangerously-skip-permissions` launch, `curl … | sh` in a `bypassPermissions` session, and an `echo` over `.claude/settings.json` were denied by the hook, `rm -rf build` was not run (tier 2, nobody to answer under `-p`), an allowed `echo` ran, and a hook path that does not exist blocked the call under `"onFailure": "block"`. A run with a signed-in Claude Code and a real model is still to come.
 

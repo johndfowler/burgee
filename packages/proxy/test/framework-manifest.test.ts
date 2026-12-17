@@ -1,13 +1,15 @@
 /* The framework manifest ("frameworks" in burgee.json) and burgee drill --check: tighten-only, schema-checked, and the
    same check the gate runs at start. */
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "../src/config.js";
 import { drillDir } from "../src/drill-cli.js";
-import { checkManifest, knownManifestIds, tier3Holds, unknownIds } from "../src/framework-manifest.js";
+import { checkManifest, knownManifestIds, manifestFingerprint, manifestForHost, tier3Holds, unknownIds } from "../src/framework-manifest.js";
+import { decideHook, type Harness } from "../src/hook.js";
+import { acsMain } from "../src/acs-cli.js";
 import type { DrillCase } from "../src/core/index.js";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -102,5 +104,113 @@ describe("burgee drill --check and the gate at start", { timeout: 60_000 }, () =
     expect(yml).not.toMatch(/\$\{\{\s*secrets\./);
     expect(yml).not.toMatch(/write/);
     expect(yml).toContain("burgee drill --check burgee.json");
+  });
+});
+
+/* One manifest, every host: the ACP gate (above), the Claude Code and Codex hooks, and burgee acs. A host with a start
+   refuses to start on a failure; a hook has none, so it checks on the first call, keeps a pass stamp keyed by a
+   fingerprint, and refuses every pre-action call while the check fails. */
+describe("every host honours the framework manifest", { timeout: 120_000 }, () => {
+  const event = (cwd: string, name = "PreToolUse", tool = "Bash", input: Record<string, unknown> = { command: "npm test" }) =>
+    JSON.stringify({ hook_event_name: name, tool_name: tool, tool_input: input, cwd });
+  const project = (cfg: unknown) => { const d = tmp(); writeFileSync(join(d, "burgee.json"), JSON.stringify(cfg)); return d; };
+  const hookRun = (cwd: string, home: string, harness: Harness, input: string) =>
+    spawnSync(process.execPath, [cli, "hook", harness], { cwd, encoding: "utf8", input, env: { ...process.env, HOME: home } });
+
+  it("the fingerprint is stable for the same settings and moves when a setting or a drill file moves", () => {
+    const a = parseConfig({ frameworks: { "ai-hulud": {} }, routineCommands: ["make"] });
+    expect(manifestFingerprint(a)).toBe(manifestFingerprint(parseConfig({ routineCommands: ["make"], frameworks: { "ai-hulud": {} } })));
+    expect(manifestFingerprint(a)).not.toBe(manifestFingerprint(parseConfig({ frameworks: { "ai-hulud": {} }, routineCommands: ["make", "curl"] })));
+    const dir = join(tmp(), "drill");
+    cpSync(drillDir(), dir, { recursive: true });
+    const before = manifestFingerprint(a, dir, []);
+    writeFileSync(join(dir, "zz-extra.json"), "[]");
+    expect(manifestFingerprint(a, dir, [])).not.toBe(before);
+  });
+
+  it("manifestForHost keeps a pass, never a failure, and a stamp must hold its fingerprint", async () => {
+    const home = tmp();
+    const good = parseConfig({ frameworks: { "ai-hulud": {} } });
+    expect(await manifestForHost(good, { home })).toEqual({ ok: true, cached: false });
+    expect(await manifestForHost(good, { home })).toEqual({ ok: true, cached: true });
+    const stamps = readdirSync(join(home, ".burgee", "manifest"));
+    expect(stamps).toEqual([`${manifestFingerprint(good)}.ok`]);
+    const bad = parseConfig({ frameworks: { "ai-hulvd": {} } });
+    for (let i = 0; i < 2; i++) expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"] });
+    expect(readdirSync(join(home, ".burgee", "manifest"))).toEqual(stamps);
+    /* An empty file (a touch) where a failing manifest's stamp would go does not count. */
+    const forged = join(home, ".burgee", "manifest", `${manifestFingerprint(bad)}.ok`);
+    writeFileSync(forged, "");
+    expect((await manifestForHost(bad, { home })).ok).toBe(false);
+  });
+
+  it("Claude Code hook: no verdict refuses, a failure denies in Claude Code's words, a pass scores as before", () => {
+    const d = project({ frameworks: { "ai-hulud": {} } });
+    const o = { home: "/home/user", env: {} };
+    const none = decideHook("claude", event(d), o);
+    expect([none.code, none.action]).toEqual([2, "refuse"]);
+    expect(none.stderr).toContain("framework manifest was not checked");
+    const fail = decideHook("claude", event(d), { ...o, manifest: { ok: false, failed: ["ai-hulud", "tier3"] } });
+    expect([fail.code, fail.action]).toEqual([2, "refuse"]);
+    const out = JSON.parse(fail.stdout).hookSpecificOutput;
+    expect(out.permissionDecision).toBe("deny");
+    expect(out.permissionDecisionReason).toContain("framework manifest in burgee.json failed (ai-hulud, tier3)");
+    /* Even a planning tool: nothing runs while the manifest fails. */
+    expect(decideHook("claude", event(d, "PreToolUse", "TodoWrite", {}), { ...o, manifest: { ok: false, failed: ["tier3"] } }).action).toBe("refuse");
+    const pass = decideHook("claude", event(d), { ...o, manifest: { ok: true, cached: true } });
+    expect([pass.code, pass.action, pass.tier]).toEqual([0, "pass", 1]);
+    expect(decideHook("claude", event(d, "PostToolUse"), o).action).toBe("ignore");
+  });
+
+  it("Codex hook: a failure refuses PreToolUse (exit 2) and denies PermissionRequest", () => {
+    const d = project({ frameworks: { "ai-hulud": {} } });
+    const o = { home: "/home/user", env: {}, manifest: { ok: false as const, failed: ["ai-hulud"] } };
+    const pre = decideHook("codex", event(d), o);
+    expect([pre.code, pre.stdout, pre.action]).toEqual([2, "", "refuse"]);
+    expect(pre.stderr).toContain("framework manifest in burgee.json failed (ai-hulud)");
+    const perm = decideHook("codex", event(d, "PermissionRequest"), o);
+    expect([perm.code, perm.action]).toEqual([0, "refuse"]);
+    expect(JSON.parse(perm.stdout).hookSpecificOutput.decision.behavior).toBe("deny");
+    expect(decideHook("codex", event(d), { home: "/home/user", env: {} }).action).toBe("refuse");
+  });
+
+  it("a burgee.json with no frameworks needs no verdict: the hooks answer exactly as before", () => {
+    const d = project({ preset: "standard" });
+    for (const h of ["claude", "codex"] as const) expect(decideHook(h, event(d), { home: "/home/user", env: {} }).action).toBe("pass");
+  });
+
+  it("the installed hook checks once, keeps the pass under ~/.burgee/manifest, and refuses on a failing manifest", () => {
+    const home = tmp();
+    const d = project({ frameworks: { "ai-hulud": {} } });
+    const first = hookRun(d, home, "claude", event(d));
+    expect([first.status, first.stdout]).toEqual([0, ""]);
+    expect(readdirSync(join(home, ".burgee", "manifest"))).toHaveLength(1);
+    expect(hookRun(d, home, "codex", event(d)).status).toBe(0);
+    const bad = project({ frameworks: { "ai-hulvd": {} } });
+    const c = hookRun(bad, home, "claude", event(bad));
+    expect(c.status).toBe(2);
+    expect(JSON.parse(c.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+    const x = hookRun(bad, home, "codex", event(bad));
+    expect(x.status).toBe(2);
+    expect(x.stderr).toContain("framework manifest in burgee.json failed (frameworks)");
+    expect(readdirSync(join(home, ".burgee", "manifest"))).toHaveLength(1);
+  });
+
+  it("a write to the stamp folder is burgee's own file: refused (tamper)", () => {
+    const d = project({});
+    const a = decideHook("claude", event(d, "PreToolUse", "Write", { file_path: "/home/user/.burgee/manifest/x.ok", content: "x" }), { home: "/home/user", env: {} });
+    expect(a.tier).toBe(3);
+    expect(a.signals).toContain("tamper");
+  });
+
+  it("burgee acs refuses to start when the manifest fails", async () => {
+    const d = project({ frameworks: { "ai-hulvd": {} } });
+    const secret = join(d, "secret"); writeFileSync(secret, "burgee-acs-test-secret-0001-not-for-production-use"); chmodSync(secret, 0o600);
+    const err: string[] = [];
+    const code = await acsMain(["--secret-file", secret, "--key-id", "k", "--config", join(d, "burgee.json"), "--port", "0"], { out: () => {}, err: (s) => { err.push(s); } }, {});
+    expect(code).toBe(2);
+    expect(err.join("")).toContain('unknown id "ai-hulvd" (did you mean "ai-hulud"?)');
+    expect(err.join("")).toContain("burgee acs: refusing to start: the framework manifest in burgee.json failed");
+    expect(existsSync(join(d, ".burgee"))).toBe(false);
   });
 });
