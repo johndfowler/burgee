@@ -185,7 +185,14 @@ describe("the gate writes the ledger", () => {
     const recs = text.trim().split("\n").map((l) => JSON.parse(l));
     expect(recs.slice(1).map((r) => `${r.decision}:${r.tier}:${r.personAnswer ?? "-"}`)).toEqual(["allow:1:-", "allow:1:-", "forward:2:allow_once", "deny:3:-", "forward:2:allow_once"]);
     expect(recs.find((r) => r.decision === "deny").attack).toEqual(["T1059", "T1105"]);
-    for (const w of SECRET_WORDS) expect(text).not.toContain(w);
+    /* The signatures and public keys are random base64, so a word like "curl" or "push" can turn up in them by chance.
+       Check they are base64 and nothing else, then look for the words in every other field. */
+    const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+    const rest = recs.map(({ sig, pqSig, key, pqKey, ...r }) => {
+      for (const v of [sig, pqSig, key, pqKey]) if (v !== undefined) expect(v).toMatch(B64);
+      return JSON.stringify(r);
+    }).join("\n");
+    for (const w of SECRET_WORDS) expect(rest).not.toContain(w);
     expect(verifyLedger(text).ok).toBe(true);
   });
 
