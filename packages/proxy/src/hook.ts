@@ -37,7 +37,7 @@ export type HookAnswer = { code: number; stdout: string; stderr: string; tier?: 
 
 /* The most a hook reads from stdin. A larger payload is refused (fail closed), not cut. */
 export const MAX_HOOK_INPUT = 8 * 1024 * 1024;
-const USAGE = "Usage: burgee hook claude|codex [--config burgee.json] [--no-person]   (reads one hook event as JSON on stdin)";
+const USAGE = "Usage: burgee hook claude|codex [--config burgee.json] [--no-person]   (reads one hook event as JSON on stdin)\n       burgee hook claude|codex --install --preset team ...   (team setup in one command: docs/team-setup.md)";
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
@@ -288,6 +288,9 @@ export async function hookMain(argv: readonly string[], io: HookIo, stdin: Async
   const harness = argv[0];
   if (harness === "-h" || harness === "--help") { io.out(USAGE + "\n"); return 0; }
   if (!harness || !(HARNESSES as readonly string[]).includes(harness)) { io.err(USAGE + "\n"); return 2; }
+  /* burgee hook <harness> --install --preset team: write (Claude Code) or print (Codex) the team preset, then exit.
+     Not a hook call: it reads no stdin (hook-install.ts, docs/team-setup.md). */
+  if (argv.includes("--install")) { const { installMain } = await import("./hook-install.js"); return installMain(harness, argv.slice(1), io); }
   let configPath: string | undefined, noPerson = false;
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
