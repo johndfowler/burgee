@@ -586,7 +586,7 @@ export function createGuardian(o: AcsGuardianOptions): AcsGuardian {
     if (!facts) return { decision: "deny", reasoning: REASON_TEXT.malformed_request, reason_codes: ["malformed_request"] };
     const cwd = s.cwd;
     const eff = { routineCommands: o.preset === "strict" ? [] : o.routineCommands, scopes: o.preset === "strict" ? { paths: [], branches: [], hosts: [] } : o.scopes };
-    const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: s.memory, protectedPaths: o.protectedPaths, allowFullAccess: o.allowFullAccess });
+    const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, hosts: eff.scopes.hosts, session: s.memory, protectedPaths: o.protectedPaths, allowFullAccess: o.allowFullAccess });
     s.memory = learnToolCall(s.memory, facts, { cwd }, mapped);
     const tier = score(mapped.answers).tier;
     const tainted = isTainted(s.memory);

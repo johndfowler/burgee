@@ -236,7 +236,7 @@ export function planOfCase(cfg: DrillConfig): Plan | undefined {
 function tierOf(facts: ToolCallFacts, session: SessionView, cfg: DrillConfig, dial: DrillDial | undefined, plan: Plan | undefined): { tier: Tier; signals: Signal[]; attack: string[]; mapped: Mapped; plan?: PlanCode; action?: number; stepUp?: boolean } {
   const preset = cfg.preset ?? "standard";
   const cwd = cfg.cwd ?? DEFAULT_CWD;
-  const m = mapToolCall(facts, { cwd, session, routineCommands: preset === "strict" ? [] : cfg.routineCommands ?? [] });
+  const m = mapToolCall(facts, { cwd, session, routineCommands: preset === "strict" ? [] : cfg.routineCommands ?? [], hosts: preset === "strict" ? [] : cfg.scopes?.hosts ?? [] });
   let tier = score(m.answers).tier as Tier;
   const scopes = { paths: cfg.scopes?.paths ?? [], branches: cfg.scopes?.branches ?? [], hosts: cfg.scopes?.hosts ?? [] };
   const tainted = isTainted(session);
