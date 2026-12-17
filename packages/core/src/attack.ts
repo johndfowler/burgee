@@ -19,7 +19,9 @@
    on the identity signal), each opened on attack.mitre.org the same day. T1204.005 was added on 2026-12-14 for the
    supply_chain signal (look-alike and off-registry installs), opened on attack.mitre.org the same day. T1555.003 and
    T1555.004 were added on 2026-12-15 so the `secrets` signal cites the DEUTZ SerDia credential-discovery forms
-   (browser credential databases, Credential Manager listing), opened on attack.mitre.org the same day.
+   (browser credential databases, Credential Manager listing), opened on attack.mitre.org the same day. T1176.002 was
+   added on 2026-12-17 so the `runs_later` signal cites editor extension installs (code --install-extension and the
+   like; burgee's own mapping, MITRE has not reviewed it), opened on attack.mitre.org the same day.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -56,6 +58,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1134.001": { name: "Token Impersonation/Theft", parent: "Access Token Manipulation" },
   "T1140": { name: "Deobfuscate/Decode Files or Information" },
   "T1185": { name: "Browser Session Hijacking" },
+  "T1176.002": { name: "IDE Extensions", parent: "Software Extensions" },
   "T1195.001": { name: "Compromise Software Dependencies and Development Tools", parent: "Supply Chain Compromise" },
   "T1195.002": { name: "Compromise Software Supply Chain", parent: "Supply Chain Compromise" },
   "T1204.002": { name: "Malicious File", parent: "User Execution" },

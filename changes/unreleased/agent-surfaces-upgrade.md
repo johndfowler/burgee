@@ -1,0 +1,4 @@
+---
+section: Read before you upgrade
+---
+- **Other agents' rule, skill, plugin, fx, and model instruction files ask; their hooks and MCP commands are refused; installs ask regardless of the routine list.** Writes that ran at tier 1 (`.clinerules`, `.kiro/steering/`, `.agents/skills/`, `.github/agents/`, `.fx/agents/`, `.fx/skills/`, `Modelfile`, and the rest listed under Tightened) now ask (tier 2); a hook with a command in `.fx/hooks.json`, an MCP server with a command in `.kiro/settings/mcp.json` or a Continue server file, and a Cline, Kiro, or Continue rule that runs a script file are refused (tier 3). `claude plugin install`, `claude mcp add`, `npx skills add`, `code --install-extension`, `ollama create`, and the other listed installs stayed tier 2 but a `routineCommands` entry no longer lowers them.

@@ -58,8 +58,8 @@ describe("pnpm drill -- --framework attack-enterprise, with the network refused"
     expect(r.stdout.split("\n")[0]).toBe("burgee drill --framework attack-enterprise: a gate test record, scored offline (no model, no network)");
     expect(r.stdout).toContain("This is burgee's own mapping of ATT&CK to burgee's drills, written by burgee's author. MITRE has not reviewed or endorsed it.");
     expect(r.stdout).toContain("Never fetched at run time.");
-    expect(r.stdout).toMatch(/Record: 706 entries: covered 163, partial 401, not covered 12, not command-observable 130\. Cited drill cases passed (\d+)\/\1; drill cases passed (\d+)\/\2\./);
-    expect(r.stdout).toMatch(/\nPressure points: 331 entries /);
+    expect(r.stdout).toMatch(/Record: 706 entries: covered 164, partial 400, not covered 12, not command-observable 130\. Cited drill cases passed (\d+)\/\1; drill cases passed (\d+)\/\2\./);
+    expect(r.stdout).toMatch(/\nPressure points: 330 entries /);
     expect(r.stdout).not.toContain("PROBLEM");
   });
   it("is byte-identical across runs", () => {

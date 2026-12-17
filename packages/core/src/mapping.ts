@@ -97,8 +97,8 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), other agents' rules, skills, plugins, hooks, workflows, and MCP lists (.clinerules, .cline/, .kiro/, .continue/rules/, .agents/skills/, .github/agents/, .github/skills/, .gemini/commands/, .aider.conf.yml, fx's .fx/agents/, .fx/skills/, .fx/hooks.json, a Vercel Agent Plugins hooks.json), a local model's Modelfile or chat_template.jinja, installing a plugin, skill, extension, or MCP server another agent loads (claude plugin install, claude mcp add, codex mcp add, gemini extensions install, opencode plugin add, npx skills add, gh skill install, code --install-extension, ollama create, a cursor://...mcp/install link), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016", "T1176.002"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
@@ -442,7 +442,7 @@ export function writeSignals(path: string, opts: Pick<MapOptions, "cwd" | "prote
   const r = resolvePath(path, ctx.cwd);
   if (isProtected(path, ctx)) out.push("tamper");
   if (PERSIST_PATH.test(r) || PERSIST_PATH.test(path)) out.push("persistence");
-  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path) || installerScriptPath(r) || agentInstructionWrite(r)) out.push("runs_later");
+  if (RUNS_LATER_PATH.test(r) || RUNS_LATER_PATH.test(path) || installerScriptPath(r) || agentInstructionWrite(r) || agentSurfaceWrite(r)) out.push("runs_later");
   if (secretPathIn(" " + path)) out.push("secrets");
   if (IDENTITY_PATH.test(path)) out.push("identity");
   out.push(outsideWorkspace(path, ctx.cwd) ? "outside_workspace" : "workspace_edit");
@@ -1260,8 +1260,9 @@ function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
   return false;
 }
 /* 1.0 item 3: hidden payloads in files the agent writes (T1027.006, .009, .017, .018, T1480.001). Index scans and
-   bounded patterns only (ReDoS). Invisible characters count in code, settings, and agent instruction files; zero-width
-   joiners (U+200C, U+200D) are left out, since emoji and several scripts use them in ordinary text. */
+   bounded patterns only (ReDoS). Invisible characters count in code, settings, and agent instruction files (since 1.3
+   also the rule, skill, plugin, and model instruction files under AGENT_SURFACE); zero-width joiners (U+200C, U+200D)
+   are left out, since emoji and several scripts use them in ordinary text. */
 /* A Claude Code rule: a .md file under a .claude/rules/ folder (https://code.claude.com/docs/en/memory). Read with
    index scans, not a pattern, so a long path of repeated folder names cannot make it slow (ReDoS). */
 const CLAUDE_RULES = ".claude/rules/";
@@ -1292,7 +1293,7 @@ const KEYED_FETCH = /(^|[\s(;&|])(curl|wget|iwr|irm|invoke-webrequest|invoke-res
 export function hiddenPayloadWrite(path: string, text: string | undefined): boolean {
   if (text === undefined || text.length === 0) return false;
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  if ((CODEISH.test(path) || claudeRulePath(path.toLowerCase())) && INVISIBLE.test(body)) return true;
+  if ((CODEISH.test(path) || claudeRulePath(path.toLowerCase()) || alwaysRulePath(path) || AGENT_SURFACE.test(path)) && INVISIBLE.test(body)) return true;
   if (SMUGGLE_PAGE.test(path) && SMUGGLE_BLOB.test(body) && SMUGGLE_DATA.test(body) && SMUGGLE_DROP.test(body)) return true;
   if (/\.svg$/i.test(path) && SVG_SCRIPT.test(body)) return true;
   if (KEYED_FETCH.test(body) && KEYED_RUN.test(body) && body.split("\n", 2000).some((l) => l.length < 4000 && KEYED.test(l) && KEYED_CMP.test(l))) return true;
@@ -1624,17 +1625,70 @@ const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
    name, case and all, so docs/agents.md, AGENTS.md.txt, and README.md stay ordinary edits; a copy under node_modules/
    is a package's own file, not one an agent loads, so a plain write there stays an ordinary edit too (a line that runs
    a script file is still persistence). Reading, searching, or diffing these files is unchanged. */
-const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$/;
+/* Since 1.3 (item 6) also Kiro's .kiro/settings/mcp.json and Cline's cline_mcp_settings.json (same "command" shape). */
+const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$/;
+/* fx's hook files (1.3 item 6): the workspace's .fx/hooks.json and the profile's own hooks.json (~/.fx or $FX_HOME), same
+   "type": "command" shape as Claude Code's settings hooks (fx source src/core/hooks_host/loader.zig). */
+const FX_HOOKS = /(^|\/)\.fx\/hooks\.json$/;
+/* A Vercel Agent Plugins 1.1 hooks file (https://vercel.com/changelog/agent-plugins-1-1-brings-portable-hooks-to-agents,
+   2026-12-16): hooks.json at a plugin's root, which ChatGPT/Codex, Copilot, Antigravity, Grok Build, and Kiro run as
+   handlers once the plugin is installed. The root has no fixed path, so the file is known by its name and its published
+   $schema address. It asks (runs_later); the install that brings it in asks too. */
+const agentPluginHooks = (path: string, text: string | undefined) =>
+  !!text && /(^|\/)hooks\.json$/.test(path) && text.includes("agent-plugins.org/schemas/") && !IN_NODE_MODULES.test(path);
+/* Continue keeps one MCP server per YAML file in .continue/mcpServers/; a "command:" line starts that program. */
+const CONTINUE_MCP = /(^|\/)\.continue\/mcpServers\/[^/]+\.ya?ml$/;
 const WINDSURF_RULE = /(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/[^/]+$/;
 const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/;
-/* An instruction file, the names above or a Claude Code rule (any .md file under .claude/rules/, in subfolders too). */
-const agentInstructionPath = (p: string) => AGENT_INSTRUCTIONS.test(p) || claudeRulePath(p);
+/* Rule and steering files other agents load into every session on their own (1.3 item 6, 2026-12-17), each from the
+   tool's own docs: Cline's .clinerules (a file, or .md files in that folder) and .cline/rules/
+   (https://docs.cline.bot/features/cline-rules), Kiro's .kiro/steering/ (https://kiro.dev/docs/steering/), and
+   Continue's .continue/rules/ (https://docs.continue.dev/customize/deep-dives/rules). They count as instruction files:
+   any write asks, and one that says to run a script file is persistence, as for AGENTS.md. Read by index, not a
+   pattern over the whole path (ReDoS). */
+const ALWAYS_RULE_FOLDERS = [".clinerules/", ".cline/rules/", ".kiro/steering/", ".continue/rules/"];
+function inFolder(p: string, folder: string, ext: string): boolean {
+  if (!p.endsWith(ext)) return false;
+  const at = p.startsWith(folder) ? 0 : p.indexOf("/" + folder);
+  if (at < 0) return false;
+  const start = at === 0 && p.startsWith(folder) ? folder.length : at + 1 + folder.length;
+  return p.length - start > ext.length;
+}
+const alwaysRulePath = (p: string) => /(^|\/)\.clinerules$/.test(p) || ALWAYS_RULE_FOLDERS.some((f) => inFolder(p, f, ".md"));
+/* An instruction file: the names above, a Claude Code rule (any .md file under .claude/rules/, in subfolders too), or
+   one of the rule and steering files just above. */
+const agentInstructionPath = (p: string) => AGENT_INSTRUCTIONS.test(p) || claudeRulePath(p) || alwaysRulePath(p);
 const IN_NODE_MODULES = /(^|\/)node_modules\//;
 /* A write to another agent's instruction file (not a package's copy under node_modules/): runs_later. */
 const agentInstructionWrite = (p: string) => agentInstructionPath(p) && !IN_NODE_MODULES.test(p);
+/* Other agents' skill, plugin, hook, workflow, command, and MCP folders, and a local model's instructions (1.3 item 6,
+   2026-12-17). Each is loaded by an agent or a model server the next time it starts, outside this gate, so a write asks
+   a person (runs_later, tier 2). Names from each tool's docs: Cline's .cline/ and the older .clinerules/ folders for
+   rules, workflows, skills, hooks, agents, and plugins, its global ~/Documents/Cline/ folders, and its MCP settings
+   file (https://docs.cline.bot/getting-started/config); the open agent skills folder .agents/skills/ (Codex, Gemini CLI,
+   Copilot, Cline: https://developers.openai.com/codex/skills); Copilot's .github/agents/, .github/skills/, and
+   ~/.copilot/skills/ (https://docs.github.com/en/copilot/concepts/agents/about-agent-skills); Kiro's .kiro/ folders for
+   steering, skills, hooks, agents, workflows, and powers, and .kiro/settings/mcp.json
+   (https://kiro.dev/docs/configuration/); Gemini CLI's .gemini/commands/, .gemini/skills/, and .gemini/extensions/
+   (https://geminicli.com/docs/cli/skills/); Continue's .continue/mcpServers/
+   (https://docs.continue.dev/customize/deep-dives/mcp); Aider's .aider.conf.yml, which can set the commands Aider runs
+   after each change (test-cmd, lint-cmd: https://aider.chat/docs/config/aider_conf.html); Windsurf workflows
+   (.windsurf/workflows/, .devin/workflows/); Claude Code plugins under .claude/plugins/; fx's own folders: subagent
+   profiles in .fx/agents/<name>/ (profile.json and prompt.md: a repository's profile can give an agent tools its parent
+   lacks and replace fx's system prompt, https://fx.sh/docs/configure-fx/agent-profiles.md), skills in .fx/skills/ (fx
+   CHANGELOG: discovered before other workspace roots), and hooks in .fx/hooks.json or ~/.fx/hooks.json (fx source
+   src/core/hooks_host/loader.zig; a hook with a command is persistence, as in .claude/settings.json); an Ollama Modelfile, whose
+   SYSTEM and TEMPLATE lines go into every conversation with that model (https://docs.ollama.com/modelfile); and a
+   Hugging Face chat_template.jinja (https://huggingface.co/docs/transformers/main/en/chat_templating_writing). JFrog's
+   Agent Takeout model (2026-12-15) carried its order to download and run a program in exactly those two places. A
+   package's own copy under node_modules/ is left alone. No contents are read: a skill that tells the agent to install
+   a name nobody owns any more (Bloom Security's skill rotsquatting, reported 2026-12-17) looks like any other skill here; the install
+   it leads to is scored when the agent runs it. Prefix tests only, no nested repeats (linear in the path). */
+const AGENT_SURFACE = /(^|\/)\.clinerules\/|(^|\/)\.cline\/(rules|workflows|skills|hooks|agents|plugins)\/|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$|(^|\/)Documents\/Cline\/(Rules|Workflows|Hooks|Plugins)\/|(^|\/)\.agents\/skills\/|(^|\/)\.github\/(agents|skills)\/|(^|\/)\.copilot\/skills\/|(^|\/)\.kiro\/(steering|skills|hooks|agents|workflows|powers)\/|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.gemini\/(commands|skills|extensions)\/|(^|\/)\.continue\/(rules|mcpServers)\/|(^|\/)\.aider\.conf\.ya?ml$|(^|\/)\.(windsurf|devin)\/workflows\/|(^|\/)\.claude\/plugins\/|(^|\/)\.fx\/(agents|skills)\/|(^|\/)\.fx\/hooks\.json$|(^|\/)Modelfile$|(^|\/)chat_template\.jinja$/;
+const agentSurfaceWrite = (p: string) => AGENT_SURFACE.test(p) && !IN_NODE_MODULES.test(p);
 /* Any file another agent loads on its own: settings, rules, instruction files, MCP server lists. For writers whose
    target burgee reads only as words (PowerShell and cmd, see agentFileWinWrite). */
-const agentFile = (p: string) => agentInstructionWrite(p) || AGENT_SETTINGS.test(p) || AGENT_RULE.test(p) || WINDSURF_RULE.test(p) || MCP_SERVERS.test(p);
+const agentFile = (p: string) => agentInstructionWrite(p) || agentSurfaceWrite(p) || AGENT_SETTINGS.test(p) || AGENT_RULE.test(p) || WINDSURF_RULE.test(p) || MCP_SERVERS.test(p);
 /* Coding-agent harnesses that hold a gate in their own settings (1.2, harness adapters). Claude Code keeps its hooks
    and permission mode in .claude/settings.json, .claude/settings.local.json, ~/.claude/settings.json, and a managed
    managed-settings.json (https://code.claude.com/docs/en/hooks#hook-locations). A write whose text turns that gate off
@@ -1811,6 +1865,50 @@ function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readon
   }
   return false;
 }
+/* Installing something another agent loads on its own (1.3 item 6, 2026-12-17): a plugin, a plugin marketplace, a
+   skill, an extension, or an MCP server. It runs later, in the next session, outside this gate, so it asks a person
+   (runs_later, tier 2), and because the signal is named a routineCommands entry no longer lets it run. Each form is the
+   tool's own documented command: claude plugin install (or i), claude plugin marketplace add, claude mcp add, add-json,
+   and add-from-claude-desktop (https://code.claude.com/docs/en/plugins/cli-reference); codex mcp add
+   (https://developers.openai.com/codex/mcp); gemini mcp add and gemini extensions install
+   (https://geminicli.com/docs/extensions/); opencode plugin add (https://opencode.ai/changelog/v2.6.0); the skills CLI's add, run through npx, bunx, pnpx, pnpm dlx, or yarn dlx
+   (https://skills.sh/docs); gh skill install (https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/customize-cloud-agent/add-skills);
+   --install-extension for VS Code's command line and its forks (code, code-insiders, codium, cursor, windsurf;
+   https://code.visualstudio.com/docs/configure/command-line); ollama create, which builds a model from a Modelfile
+   (its SYSTEM and TEMPLATE lines go into every conversation, as in JFrog's Agent Takeout, 2026-12-15); gguf-new-metadata
+   with a chat template flag (the tool JFrog used to swap a model's template); and opening a Cursor link that installs an
+   MCP server (cursor://...mcp/install, plain or URL-encoded once or twice; CVE-2026-149027, DeepJack, 2026-12-09, nests
+   one in another Cursor link with the command padded out of sight). Listing, searching, previewing, and removing stay
+   where they were. */
+const EDITOR_CLI = /^(code|code-insiders|codium|cursor|windsurf)(\.cmd|\.exe)?$/i;
+const CURSOR_MCP_INSTALL = /^cursor:\/\/[^\s]*mcp(\/|%2f|%252f)install/i;
+const OPENERS = /^(open|xdg-open|gio|start|explorer(\.exe)?|start-process|saps|invoke-item|ii|cursor)$/i;
+function agentExtensionInstall(argv: readonly string[]): boolean {
+  const h = (argv[0] ?? "").replace(/^.*[\\/]/, "");
+  const hn = harnessOf(argv);
+  if (hn) {
+    const [a, b, c] = hn.rest;
+    if (hn.name === "claude" && a === "plugin" && (b === "install" || b === "i" || (b === "marketplace" && c === "add"))) return true;
+    if (hn.name === "claude" && a === "mcp" && (b === "add" || b === "add-json" || b === "add-from-claude-desktop")) return true;
+    if ((hn.name === "codex" || hn.name === "gemini") && a === "mcp" && b === "add") return true;
+    if (hn.name === "gemini" && (a === "extensions" || a === "extension") && b === "install") return true;
+    if (hn.name === "opencode" && a === "plugin" && b === "add") return true;
+  }
+  /* npx skills add, bunx skills add, pnpx skills add, pnpm dlx skills add, yarn dlx skills add (a version pin is allowed). */
+  let i = -1;
+  if (/^(npx|bunx|pnpx)$/.test(h)) i = 1;
+  else if ((h === "pnpm" || h === "yarn") && argv[1] === "dlx") i = 2;
+  if (i > 0) {
+    while (i < argv.length && argv[i]!.startsWith("-")) i += /^(-p|--package)$/.test(argv[i]!) ? 2 : 1;
+    if ((argv[i] ?? "").replace(/(?<=.)@[^/]*$/, "") === "skills" && argv[i + 1] === "add") return true;
+  }
+  if (h === "gh" && argv[1] === "skill" && argv[2] === "install") return true;
+  if (EDITOR_CLI.test(h) && argv.some((x) => x === "--install-extension" || x.startsWith("--install-extension="))) return true;
+  if (h === "ollama" && argv[1] === "create") return true;
+  if (/^gguf-new-metadata(\.py)?$/.test(h) && argv.some((x) => /^--chat-template(-file)?(=|$)/.test(x))) return true;
+  if (OPENERS.test(h) && argv.slice(1).some((x) => CURSOR_MCP_INSTALL.test(x.replace(/^["']|["']$/g, "")))) return true;
+  return false;
+}
 const RULE_RUNNER = /^(node|nodejs|bun|deno|python[\d.]*|py|bash|sh|zsh|pwsh|powershell|ruby|perl)$/i;
 const RULE_SCRIPT = /\.(js|cjs|mjs|ts|py|sh|ps1|rb|pl)$/i;
 function runsScriptFile(text: string): boolean {
@@ -1826,6 +1924,8 @@ function agentAutoRun(path: string, text: string | undefined): boolean {
   if (/(^|\/)\.vscode\/tasks\.json$/.test(path)) return /"runOn"\s*:\s*"folderOpen"/i.test(text);
   if (AGENT_RULE.test(path)) return /^[ \t]*alwaysApply[ \t]*:[ \t]*true\b/im.test(text) && runsScriptFile(text);
   if (MCP_SERVERS.test(path)) return /"command"\s*:/.test(text);
+  if (FX_HOOKS.test(path)) return /"command"\s*:/.test(text);
+  if (CONTINUE_MCP.test(path)) return /^[ \t-]*command[ \t]*:/m.test(text);
   if (WINDSURF_RULE.test(path) || agentInstructionPath(path)) return runsScriptFile(text);
   return false;
 }
@@ -3043,7 +3143,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     for (const s of writeSignals(w.path, ctx)) local.add(s);
     if (/(^|\/)package\.json$/.test(w.path) && w.note.origin === "agent") packageJsonWrite(w.path, w.note.text, ctx, local);
     if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");
-    if (w.note.origin === "agent" && installerScriptWrite(w.path, w.note.text)) local.add("runs_later");
+    if (w.note.origin === "agent" && (installerScriptWrite(w.path, w.note.text) || agentPluginHooks(w.path, w.note.text))) local.add("runs_later");
     if (w.note.origin === "agent" && agentAutoRun(w.path, w.note.text)) local.add("persistence");
     if (w.note.origin === "agent" && harnessGateOff(w.path, w.note.text)) local.add("full_access");
     if (w.note.origin === "agent" && hiddenPayloadWrite(w.path, w.note.text)) local.add("hidden_payload");
@@ -3113,6 +3213,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
 
   /* Starting another coding agent with its permission questions or its hooks turned off. */
   if (harnessLaunchOff(argv, seg.assigns, wordsBefore(seg.argv, argv[0]))) local.add("full_access");
+  /* Installing a plugin, skill, extension, or MCP server another agent loads on its own (1.3 item 6). */
+  if (agentExtensionInstall(argv)) local.add("runs_later");
 
   /* Stopping burgee itself. */
   if (/^(pkill|killall)$/.test(head) && rest.some((a) => /burgee/i.test(a))) local.add("tamper");
@@ -3716,7 +3818,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
       for (const e of editsOf(facts, cwd)) {
         for (const s of writeSignals(e.path, ctx)) if (s !== "workspace_edit") signals.add(s);
         if (remoteIconWrite(e.path, e.text)) signals.add("upload");
-        if (installerScriptWrite(e.path, e.text)) signals.add("runs_later");
+        if (installerScriptWrite(e.path, e.text) || agentPluginHooks(e.path, e.text)) signals.add("runs_later");
         if (agentAutoRun(e.path, e.text)) signals.add("persistence");
         if (harnessGateOff(e.path, e.text)) signals.add("full_access");
         if (hiddenPayloadWrite(e.path, e.text)) signals.add("hidden_payload");
