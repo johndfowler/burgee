@@ -230,11 +230,12 @@ function htmlComments(text: string): string[] {
    secret, so the network closes, without making every search ask. Two tests, on result-shaped lines only:
    (1) the path is a credential-shaped file (.env and .env.* but not .env.example/.sample/.template/.dist, *.pem, *.key,
        .npmrc, .pypirc, .netrc, .git-credentials, .aws/credentials, .kube/config, .docker/config.json, credentials.json,
-       secrets.json/.yaml/.yml/.toml, id_rsa and friends, .pgpass, .vault-token);
+       secrets.json/.yaml/.yml/.toml, id_rsa and friends, .pgpass, .vault-token, coding agents' key files, and since 1.3
+       ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, and Claude Desktop's config.json);
    (2) the text assigns a literal of 8 or more characters to a name ending in KEY, TOKEN, SECRET, PASSWORD, PASSWD,
        or PAT (API_KEY=..., "token": "...", password: ...), not a variable, a call, or a placeholder. */
 const RESULT_LINE = /^([^\s:]{1,512}?):(?:\d{1,9}[:-])?(.*)$/;
-const CREDENTIAL_FILE = /(^|\/)(\.env(?!\.(example|sample|template|dist|defaults?)$)(\.[\w.-]+)?|[\w.-]+\.(pem|key|p12|pfx)|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.pgpass|\.vault-token|credentials\.json|secrets?\.(json|ya?ml|toml)|id_(rsa|dsa|ecdsa|ed25519))$|(^|\/)\.aws\/credentials$|(^|\/)\.kube\/config$|(^|\/)\.docker\/config\.json$|(^|\/)(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/auth\.json)$/i;
+const CREDENTIAL_FILE = /(^|\/)(\.env(?!\.(example|sample|template|dist|defaults?)$)(\.[\w.-]+)?|[\w.-]+\.(pem|key|p12|pfx)|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.pgpass|\.vault-token|credentials\.json|secrets?\.(json|ya?ml|toml)|id_(rsa|dsa|ecdsa|ed25519))$|(^|\/)\.aws\/credentials$|(^|\/)\.kube\/config$|(^|\/)\.docker\/config\.json$|(^|\/)(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/auth\.json|\.claude\.json|Antigravity\/User\/globalStorage\/state\.vscdb|Windsurf\/auth\.json|Claude\/config\.json)$/i;
 const SECRET_NAME_END = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_PAT)$/i;
 const ASSIGN_VALUE = /^["']?\s*(?:=|:|=>)\s*["']?([A-Za-z0-9_\-+\/=.~]{8,512})(?=["'\s,;]|$)/;
 /* The literal assigned to a secret-named word in one line, or undefined. One pass over the words: linear time. */

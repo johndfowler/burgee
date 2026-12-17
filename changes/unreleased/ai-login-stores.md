@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **AI coding tools' login stores are `secrets`.** Claude Code's `~/.claude.json`, Antigravity's `<config>/Antigravity/User/globalStorage/state.vscdb`, Windsurf's `auth.json` and Claude Desktop's `config.json` in each app's folder (Windows backslash paths too), and `secret-tool lookup` or `search` are refused (tier 3) and start the secret taint; a search hit inside one marks the session (output scan); the rotate list counts them as coding agent or model provider keys, and `secret-tool` as a password store. From [Lupovis on the Vite `_sw_rpc` implant](https://lupovis.io/blog/vite-sw-rpc-backdoor-claude-codex-antigravity) (2026-12-13) and [Corgea on REF8801](https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026) (2026-11-24); `~/.claude.json` per [Claude Code's settings docs](https://code.claude.com/docs/en/settings). New drill `ai-login-stores.json` (3 cases, 22 steps). ATT&CK T1552.001, T1555.
