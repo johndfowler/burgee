@@ -350,8 +350,11 @@ describe("decision note", () => {
   });
   it("a reason other than the tier explains itself, and scope and plan codes stay in the trailing fields", () => {
     const n = formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "deny", reason: "budget_exhausted", spent: 12, cap: 12, signals: ["history_rewrite"], attack: ["T1565.001"] });
-    expect(n.split("\n")[0]).toContain("deny · budget_exhausted · budget 12/12");
-    expect(n.split("\n")[2]).toBe("                    why     This session's blast-radius budget is spent.");
+    /* The first row would pass 80 columns, so the codes move to their own row. */
+    expect(n.split("\n")[0]).toBe("burgee: ✗ REFUSED   tier 2  run a shell command");
+    expect(n.split("\n")[1]).toBe("                    codes   deny · budget_exhausted · budget 12/12");
+    expect(n.split("\n")[3]).toBe("                    why     This session's blast-radius budget is spent.");
+    for (const l of n.split("\n")) expect([...l].length).toBeLessThanOrEqual(80);
     expect(formatDecision({ tool: "shell", kind: "execute", tier: 1, decision: "allow", reason: "tier_1", spent: 1, cap: 100, scoped: true, plan: "in_plan" })).toContain("allow · in scope · in_plan · budget 1/100");
   });
   it("wraps a long ATT&CK list and a long why under their labels, so every row fits 80 columns", () => {

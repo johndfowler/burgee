@@ -307,10 +307,10 @@ export function attackLine(ids: readonly string[], color = false, signals: reado
 }
 
 /* The ATT&CK rows of a decision note: the line above, wrapped after a comma or arrow so every row fits 80 columns. */
-function attackRows(ids: readonly string[], color: boolean, signals: readonly Signal[], theme: Theme): string[] {
+function attackRows(ids: readonly string[], color: boolean, signals: readonly Signal[], theme: Theme, columns = NOTE_COLUMNS): string[] {
   const plain = attackLine(ids, false, signals);
   const painted = attackLine(ids, color, signals, theme);
-  const width = NOTE_COLUMNS - INDENT.length - LABEL_WIDTH - 1;
+  const width = columns - INDENT.length - LABEL_WIDTH - 1;
   /* Split after each ", " or " → ", keeping the separator, so a row ends in "," or " →" and the next starts clean. */
   const pParts = plain.split(/(, | → )/), cParts = painted.split(/(, | → )/);
   const rows: string[] = [];
@@ -359,18 +359,23 @@ export function whatText(tool: string, kind: string): string {
 }
 
 /* The decision note, one string with one line per row (joined by "\n"). */
-export function formatDecision(e: DecisionNoteInput, color = false, opts: { theme?: Theme; light?: boolean } = {}): string {
+/* opts.columns: the width every row fits (default 80); a caller that indents the note passes less. When the first row
+   would run past it (a long reason or plan code), the trailing codes move to their own "codes" row. */
+export function formatDecision(e: DecisionNoteInput, color = false, opts: { theme?: Theme; light?: boolean; columns?: number } = {}): string {
+  const columns = opts.columns ?? NOTE_COLUMNS;
   const theme = opts.theme ?? themeOf(opts.light);
   const verb = `${GLYPHS[e.decision]} ${VERBS[e.decision]}`;
   const head = paint(color, theme, VERB_COLOR[e.decision], verb) + " ".repeat(VERB_WIDTH - verb.length);
   const tier = (e.tier ? `tier ${e.tier}` : "tier -").padEnd(LABEL_WIDTH);
   const what = whatText(e.tool, e.kind);
   const fields = [e.decision, ...(e.reason !== `tier_${e.tier}` ? [e.reason] : []), ...(e.scoped ? ["in scope"] : []), ...(e.plan && e.plan !== e.reason ? [e.plan] : []), `budget ${e.spent}/${e.cap}`].join(" · ");
-  const lines = [`${DECISION_PREFIX}${head}${tier}${what.padEnd(WHAT_WIDTH)}  ${paint(color, theme, "secondary", fields)}`];
+  const first = `${DECISION_PREFIX}${head}${tier}${what.padEnd(WHAT_WIDTH)}`;
+  const fits = DECISION_PREFIX.length + VERB_WIDTH + LABEL_WIDTH + Math.max(WHAT_WIDTH, [...what].length) + 2 + [...fields].length <= columns;
+  const lines = fits ? [`${first}  ${paint(color, theme, "secondary", fields)}`] : [first.trimEnd(), `${INDENT}${"codes".padEnd(LABEL_WIDTH)}${paint(color, theme, "secondary", fields)}`];
   if (e.decision !== "allow") {
-    if (e.attack && e.attack.length > 0) attackRows(e.attack, color, e.signals ?? [], theme).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "ATT&CK" : "").padEnd(LABEL_WIDTH)}${r}`));
+    if (e.attack && e.attack.length > 0) attackRows(e.attack, color, e.signals ?? [], theme, columns).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "ATT&CK" : "").padEnd(LABEL_WIDTH)}${r}`));
     const why = whyText(e.reason, e.signals);
-    if (why) wrapWords(why, NOTE_COLUMNS - INDENT.length - LABEL_WIDTH).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "why" : "").padEnd(LABEL_WIDTH)}${r}`));
+    if (why) wrapWords(why, columns - INDENT.length - LABEL_WIDTH).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "why" : "").padEnd(LABEL_WIDTH)}${r}`));
   }
   return lines.join("\n");
 }
