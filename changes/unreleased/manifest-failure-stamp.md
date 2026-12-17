@@ -1,0 +1,5 @@
+---
+section: Fixed
+---
+- **A failing framework manifest is checked once per change in hook mode, not on every call.** `burgee hook claude` and `burgee hook codex` re-ran the full check on every pre-action call while the manifest failed (9 to 15 seconds each on a loaded machine, which could outrun the hook `timeout`; Codex runs the call when a hook times out). The failure is now kept as `<fingerprint>.fail` under `~/.burgee/manifest/`, so later calls refuse at once. It can only refuse: it is read before a pass stamp, a failure stamp burgee cannot read means the pass stamp is not trusted either and the full check runs, and any change to the settings or burgee gives a new fingerprint. Found by the newcomer smoke test (2026-12-17, B6).
+- **The gate warns when it appends to a ledger that no longer verifies.** Before its first new record, burgee verifies an existing ledger file against its own keys and, when that fails, prints one warning on stderr (even with `--quiet`) naming the first broken record, then keeps going as before: the ledger is tamper-evident, not a lock. `openLedger` returns the result as `prior`. Found by the newcomer smoke test (B2).

@@ -769,7 +769,7 @@ The `frameworks` block in `burgee.json` names the framework records and intel pa
   | Codex hook (`burgee hook codex`) | The same as Claude Code | `PreToolUse` is refused (exit 2); `PermissionRequest` is denied |
   | `burgee acs` (experimental) | Once, before the Guardian listens | It refuses to start (exit 2) |
 
-  A hook has no long-lived start, so the stamp is its honest equivalent of "checked at start". Only a pass is kept; a failure is checked again on the next call. A stamp must hold its own fingerprint, and files under `.burgee/` are burgee's own (an agent that writes one is refused, `tamper`). The full check takes a few seconds (about 3 to 11 seconds on a two-core test machine, longer with `attack-enterprise`); a hook call that reads a stamp adds well under a second. Keep the hook `timeout` at 30 seconds or more.
+  A hook has no long-lived start, so the stamp is its honest equivalent of "checked at start". A failure is kept too, so later calls refuse at once ([details](docs/harness-hooks.md)). A stamp must hold its own fingerprint, and files under `.burgee/` are burgee's own (an agent that writes one is refused, `tamper`). The full check takes a few seconds (about 3 to 11 seconds on a two-core test machine, longer with `attack-enterprise`); a hook call that reads a stamp adds well under a second. Keep the hook `timeout` at 30 seconds or more.
 - **What a pass shows:** the cited rules hold, on cases written by burgee's author. Drill results are regression checks. The records are burgee's own mappings, not reviewed by the frameworks' authors; a pass is a test record, not a detection, coverage, or compliance claim.
 
 ## How an action is scored

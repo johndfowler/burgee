@@ -199,6 +199,11 @@ export type Ledger = {
      hash cannot be reversed by guessing short commands without the key. The key holder can recompute it to show which
      parameters a record was about. */
   hashParams?(params: unknown): string;
+  /* What was already in the file when this run opened it, checked with verifyLedger against this run's own keys before
+     the first new record. Undefined for a new file. When it is not ok, the run still appends (the ledger is
+     tamper-evident, not a lock), and the caller warns: records after a break are chained to it, but the chain before
+     them stays broken, and --verify-ledger reports the first broken record. */
+  prior?: VerifyResult;
 };
 
 export type LedgerOptions = {
@@ -257,6 +262,11 @@ export function openLedger(o: LedgerOptions): Ledger {
   if (pq && genesisPqKey !== undefined && genesisPqKey !== Buffer.from(pq.publicKey).toString("base64")) {
     throw new Error(`burgee: the ML-DSA-65 key is not the one this ledger's genesis record names: ${o.path}`);
   }
+  /* The file as found, checked once before anything is appended (smoke test B2: a ledger edited between runs was appended
+     to with no word). Pinned to this run's own keys, so a file signed by another key reads as broken too. */
+  const prior = current !== undefined && seq >= 0
+    ? verifyLedger(current, { publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(), mlDsa: backend })
+    : undefined;
   const ver = version ?? (alg === HYBRID_ALG ? (o.recordVersion ?? LEDGER_VERSION) : LEDGER_VERSION_OF[alg]);
   const paramsKey = createHash("sha256").update("burgee params v1\0").update(privateKey.export({ type: "pkcs8", format: "der" })).digest();
   const write = (body: Record<string, unknown>) => {
@@ -276,6 +286,7 @@ export function openLedger(o: LedgerOptions): Ledger {
     });
   }
   return {
+    ...(prior ? { prior } : {}),
     append(d) {
       write({
         type: "decision", session: d.session, tool: d.tool, kind: d.kind, ...(d.tier !== undefined ? { tier: d.tier } : {}),

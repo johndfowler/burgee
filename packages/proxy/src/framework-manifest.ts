@@ -12,9 +12,11 @@
    Every host honours the same manifest. A host with a start refuses to start on a failure: the ACP gate (cli.ts) and
    `burgee acs` (acs-cli.ts). A pre-action hook (hook.ts) has no start, so the first call checks it and keeps a pass
    stamp keyed by a fingerprint of the settings and the program (manifestForHost below); while the check fails, every
-   call is refused. Only a pass is ever kept, so nothing is cached that could let a step through. */
+   call is refused. A failure is kept too, under the same fingerprint, so later calls refuse at once instead of running
+   the full check again (which could outrun a harness's hook timeout). A failure stamp can only refuse: it is read before
+   a pass stamp, and a missing, unreadable, or mismatched one just runs the full check again. */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DrillCase, DrillConfig, DrillReport, FrameworkMap, FrameworkRecord } from "./core/index.js";
 import { runDrill, runFramework } from "./core/index.js";
@@ -192,26 +194,64 @@ export function manifestFingerprint(cfg: GateConfig, dir = drillDir(), program: 
   return h.digest("hex");
 }
 
-export type ManifestVerdict = { ok: true; cached: boolean } | { ok: false; failed: string[] };
+export type ManifestVerdict = { ok: true; cached: boolean } | { ok: false; failed: string[]; cached?: boolean };
 
-/* The manifest for a host with no long-lived start (a pre-action hook). A pass is kept as one small file under
-   <home>/.burgee/manifest/, named and filled with the fingerprint; a later call with the same settings and program reads
-   it instead of running the check again (seconds) and any change runs it again. A failure is never kept: it is checked
-   again on the next call, and the caller refuses. Files under .burgee/ are burgee's own (tamper, tier 3), so an agent
-   that tries to write a stamp there is refused. A stamp that cannot be written costs time, never a decision. */
+/* The manifest for a host with no long-lived start (a pre-action hook). The verdict is kept as one small file under
+   <home>/.burgee/manifest/, named for the fingerprint: <fp>.ok for a pass, <fp>.fail for a failure. A later call with
+   the same settings and program reads it instead of running the check again (seconds; with attack-enterprise on a slow
+   machine it could outrun a harness's hook timeout, and Codex runs the call when a hook times out). Any change to the
+   settings, the corpus, or the program changes the fingerprint and runs the check again.
+
+   Fail closed, in this order: a failure stamp is read first and refuses, even when a pass stamp for the same
+   fingerprint also exists (the check is deterministic, so both cannot honestly exist; a forged pass never outranks a
+   failure). A failure stamp that is unreadable, garbled, or names another fingerprint is not used, and neither is a pass
+   stamp beside it: the full check runs, which can only refuse again or pass on its own merits (a pass then replaces the
+   bad failure stamp). Deleting a failure stamp costs time, never a decision.
+   Files under .burgee/ are burgee's own (tamper, tier 3), so an agent that tries to write a stamp there is refused. A
+   stamp that cannot be written costs time, never a decision. */
 export async function manifestForHost(cfg: GateConfig, o: { home: string; dir?: string; program?: readonly string[] }): Promise<ManifestVerdict> {
   const dir = o.dir ?? drillDir();
   const fp = manifestFingerprint(cfg, dir, o.program ?? ownProgramFiles());
   const stampDir = join(o.home, ".burgee", "manifest");
-  const stamp = join(stampDir, `${fp}.ok`);
-  try { if (readFileSync(stamp, "utf8").trim() === fp) return { ok: true, cached: true }; } catch { /* no stamp: run the check */ }
+  const passStamp = join(stampDir, `${fp}.ok`);
+  const failStamp = join(stampDir, `${fp}.fail`);
+  const cachedFailure = readFailStamp(failStamp, fp);
+  if (cachedFailure) return { ok: false, failed: cachedFailure, cached: true };
+  /* Any file where a failure stamp goes, even one burgee cannot read, means a pass stamp is not trusted this time: the
+     full check decides. */
+  if (!existsSync(failStamp)) {
+    try { if (readFileSync(passStamp, "utf8").trim() === fp) return { ok: true, cached: true }; } catch { /* no stamp: run the check */ }
+  }
   const r = await checkManifest(cfg, dir);
-  if (!r.ok) return { ok: false, failed: r.lines.filter((l) => !l.ok).map((l) => l.id) };
+  if (!r.ok) {
+    const failed = r.lines.filter((l) => !l.ok).map((l) => l.id);
+    writeStamp(stampDir, failStamp, `${fp}\n${JSON.stringify(failed)}\n`);
+    return { ok: false, failed };
+  }
+  try { rmSync(failStamp, { force: true }); } catch { /* a stamp left behind costs time on the next call, never a pass */ }
+  writeStamp(stampDir, passStamp, fp + "\n");
+  return { ok: true, cached: false };
+}
+
+/* A failure stamp: the fingerprint on line 1, then the failing ids as a JSON array of strings. Anything else (no file,
+   another fingerprint, a garbled list) reads as no stamp, so the full check runs. */
+function readFailStamp(path: string, fp: string): string[] | undefined {
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch { return undefined; }
+  const [first, second] = text.split("\n");
+  if (first?.trim() !== fp) return undefined;
+  try {
+    const ids: unknown = JSON.parse(second ?? "");
+    if (Array.isArray(ids) && ids.every((x) => typeof x === "string")) return ids.length > 0 ? ids : ["frameworks"];
+  } catch { /* garbled: run the check */ }
+  return undefined;
+}
+
+function writeStamp(stampDir: string, path: string, text: string): void {
   try {
     mkdirSync(stampDir, { recursive: true, mode: 0o700 });
-    const tmp = `${stamp}.${process.pid}.tmp`;
-    writeFileSync(tmp, fp + "\n", { mode: 0o600 });
-    renameSync(tmp, stamp);
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, text, { mode: 0o600 });
+    renameSync(tmp, path);
   } catch { /* the stamp is only a shortcut: the next call checks again */ }
-  return { ok: true, cached: false };
 }
