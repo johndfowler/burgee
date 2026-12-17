@@ -203,7 +203,7 @@ Thank you to NIST for frameworks that so much of this field builds on, offered f
 | Technique | Answer | burgee |
 | --- | --- | --- |
 | AML.T0053 AI Agent Tool Invocation | Covers | The step burgee scores, for tool calls fx asks about. |
-| AML.T0051 LLM Prompt Injection | Partly covers | The resulting action is scored; the injection is not detected (taint rule b is a tripwire). |
+| AML.T0051 LLM Prompt Injection | Partly covers | The resulting action is scored; the injection is not detected (taint rule b is a tripwire; since 1.3 *(unreleased)* it also matches narrow phrases from published lures, patterns not meaning). |
 | AML.T0067.002 LLM Response Components Manipulation: Action Summaries *(added in [ATLAS v2026.11](https://github.com/mitre-atlas/atlas-data/releases/tag/v2026.11), 2026-11-27)* | Partly covers | The agent describing its own actions so they look harmless. Per step: when a tool call's title says one thing and its raw input another (another command, path, or kind), `title_mismatch` makes a person decide (tier 2 at least), and burgee scores the raw input, not the title. Not covered: an agent that sends only a title (`title_only`, tier 2, can still mislead), and the agent's summary in chat of what it did, which is not compared with its steps (the opt-in outcome check reads only whether the final message claims done over an unresolved failure). |
 | AML.T0086 Exfiltration via AI Agent Tool Invocation | Partly covers | Uploads ask; after a secret read, any step that can carry data out is refused, including a tool burgee cannot see into. |
 | AML.T0101 Data Destruction via AI Agent Tool Invocation | Partly covers | Deletes ask; the delete tripwire stops a run of them. Unrecognized forms ask rather than being read. |
