@@ -212,7 +212,8 @@ export function approvalText(p: ApprovalTextInput): string {
   const t = p.title?.replace(/\s+/g, " ").trim();
   const title = t ? ` ("${clipLabel(t, MAX_TITLE)}")` : ""; /* cut on whole characters: never half an emoji */
   const risky = p.signals.filter((s) => tierOf(s) >= 2);
-  const why = (risky.length > 0 ? risky : p.signals).map((s) => FACTS[s].means);
+  /* A long rule text is cut to its first sentence, the short plain summary; the full catalog stays in the README table. */
+  const why = (risky.length > 0 ? risky : p.signals).map((s) => { const m = FACTS[s].means; return m.length > 160 ? m.split(/(?<=\.)\s/)[0]! : m; });
   const agent = p.agent ? ` Agent: ${clipLabel(p.agent.replace(/[^A-Za-z0-9_.:/-]/g, "_"), 64)}.` : "";
   const parts = [`${BRAND} asks you: ${what}${tool}${title}.${agent}`];
   if (p.command !== undefined) {
