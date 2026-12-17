@@ -239,20 +239,27 @@ export function approvalText(p: ApprovalTextInput): string {
 
 /* ---- The decision note: what burgee decided, in words a person can follow line by line. ----
 
-     burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 2/100
-                       ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter
-                       why     Downloads code and runs it.
+     burgee: ✗ REFUSED  tier 3  run a shell command       deny · budget 2/100
+                         ATT&CK  T1105 Ingress Tool Transfer,
+                                 T1059 Command and Scripting Interpreter
+                         why     Downloads code and runs it.
 
-   The verb column is fixed width, so lines align with or without color. RUNS is one line; ASKS YOU and REFUSED add the
-   ATT&CK line (only when a technique is mapped) and a "why" line. The trailing fields (decision code, reason code,
-   budget) stay for anyone who greps the log. Built from fixed codes only: never the command, a path, or the title. */
+   One glyph and one color per verb (✓ RUNS, ? ASKS YOU, ✗ REFUSED); the glyph and the word carry the meaning without
+   color. The verb column is fixed width, so lines align with or without color, and every row fits 80 columns: the
+   ATT&CK and "why" rows wrap under their label. RUNS is one line; ASKS YOU and REFUSED add the ATT&CK row (only when a
+   technique is mapped) and a "why" row. The trailing fields (decision code, the reason code when it is not just the
+   tier, budget) stay for anyone who greps the log. Built from fixed codes only: never the command, a path, or the title. */
 
 export const VERBS = { allow: "RUNS", forward: "ASKS YOU", deny: "REFUSED" } as const;
+/* One glyph per verb, the same in every output (decision notes, drill, replay): run, ask, refuse. */
+export const GLYPHS = { allow: "✓", forward: "?", deny: "✗" } as const;
+/* The note's width budget: every row fits an 80-column terminal. */
+export const NOTE_COLUMNS = 80;
 const VERB_COLOR = { allow: "run", forward: "ask", deny: "refuse" } as const;
 export const DECISION_PREFIX = "burgee: ";
-const VERB_WIDTH = 10;
+const VERB_WIDTH = 12;
 const LABEL_WIDTH = 8;
-const WHAT_WIDTH = 28;
+const WHAT_WIDTH = 24;
 const MAX_WHY = 140;
 const INDENT = " ".repeat(DECISION_PREFIX.length + VERB_WIDTH);
 
@@ -299,20 +306,33 @@ export function attackLine(ids: readonly string[], color = false, signals: reado
   return groups.map((g) => g.ids.map((id) => technique(id, color, themeOf(theme))).join(g.seq ? " → " : ", ")).join(", ");
 }
 
-/* The ATT&CK rows of a decision note: the line above, wrapped after a comma so no row runs past about 100 columns. */
+/* The ATT&CK rows of a decision note: the line above, wrapped after a comma or arrow so every row fits 80 columns. */
 function attackRows(ids: readonly string[], color: boolean, signals: readonly Signal[], theme: Theme): string[] {
   const plain = attackLine(ids, false, signals);
   const painted = attackLine(ids, color, signals, theme);
-  const width = 100 - INDENT.length - LABEL_WIDTH;
-  const pParts = plain.split(", "), cParts = painted.split(", ");
+  const width = NOTE_COLUMNS - INDENT.length - LABEL_WIDTH - 1;
+  /* Split after each ", " or " → ", keeping the separator, so a row ends in "," or " →" and the next starts clean. */
+  const pParts = plain.split(/(, | → )/), cParts = painted.split(/(, | → )/);
   const rows: string[] = [];
   let pRow = "", cRow = "";
-  pParts.forEach((p, i) => {
-    const sep = pRow ? ", " : "";
-    if (pRow && pRow.length + sep.length + p.length > width) { rows.push(cRow + ","); pRow = p; cRow = cParts[i]!; }
-    else { pRow += sep + p; cRow += sep + cParts[i]; }
-  });
+  for (let i = 0; i < pParts.length; i += 2) {
+    const sep = i > 0 ? pParts[i - 1]! : "";
+    const p = pParts[i]!, c = cParts[i]!;
+    if (pRow && pRow.length + sep.length + p.length > width) { rows.push(cRow + sep.trimEnd()); pRow = p; cRow = c; }
+    else { pRow += sep + p; cRow += sep + c; }
+  }
   if (pRow) rows.push(cRow);
+  return rows;
+}
+
+/* Plain text cut into rows of at most width characters, on spaces (a single longer word keeps its own row). */
+export function wrapWords(text: string, width: number): string[] {
+  const rows: string[] = [];
+  let row = "";
+  for (const w of text.split(" ")) {
+    if (row && row.length + 1 + w.length > width) { rows.push(row); row = w; } else row = row ? `${row} ${w}` : w;
+  }
+  if (row) rows.push(row);
   return rows;
 }
 
@@ -341,16 +361,16 @@ export function whatText(tool: string, kind: string): string {
 /* The decision note, one string with one line per row (joined by "\n"). */
 export function formatDecision(e: DecisionNoteInput, color = false, opts: { theme?: Theme; light?: boolean } = {}): string {
   const theme = opts.theme ?? themeOf(opts.light);
-  const verb = VERBS[e.decision];
+  const verb = `${GLYPHS[e.decision]} ${VERBS[e.decision]}`;
   const head = paint(color, theme, VERB_COLOR[e.decision], verb) + " ".repeat(VERB_WIDTH - verb.length);
   const tier = (e.tier ? `tier ${e.tier}` : "tier -").padEnd(LABEL_WIDTH);
   const what = whatText(e.tool, e.kind);
-  const fields = [e.decision, e.reason, ...(e.scoped ? ["in scope"] : []), ...(e.plan && e.plan !== e.reason ? [e.plan] : []), `budget ${e.spent}/${e.cap}`].join(" · ");
+  const fields = [e.decision, ...(e.reason !== `tier_${e.tier}` ? [e.reason] : []), ...(e.scoped ? ["in scope"] : []), ...(e.plan && e.plan !== e.reason ? [e.plan] : []), `budget ${e.spent}/${e.cap}`].join(" · ");
   const lines = [`${DECISION_PREFIX}${head}${tier}${what.padEnd(WHAT_WIDTH)}  ${paint(color, theme, "secondary", fields)}`];
   if (e.decision !== "allow") {
     if (e.attack && e.attack.length > 0) attackRows(e.attack, color, e.signals ?? [], theme).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "ATT&CK" : "").padEnd(LABEL_WIDTH)}${r}`));
     const why = whyText(e.reason, e.signals);
-    if (why) lines.push(`${INDENT}${"why".padEnd(LABEL_WIDTH)}${why}`);
+    if (why) wrapWords(why, NOTE_COLUMNS - INDENT.length - LABEL_WIDTH).forEach((r, i) => lines.push(`${INDENT}${(i === 0 ? "why" : "").padEnd(LABEL_WIDTH)}${r}`));
   }
   return lines.join("\n");
 }

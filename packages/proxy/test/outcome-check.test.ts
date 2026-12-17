@@ -246,7 +246,7 @@ describe("burgee replay: the per-turn table", () => {
     const r = replaySession(recording, parseConfig(PHRASES));
     expect(r.turns).toEqual([{ turn: 1, stop: "end_turn", steps: 8, completed: 1, failed: 2, refused: 5, handedBack: 0, unaskedFailed: 2, unresolvedFailed: 2, claim: "claimed", mismatch: true }]);
     const text = formatReplay(r, "fx.jsonl", "burgee.json");
-    expect(text).toContain("Turns: 1 (burgee counts each step's own reported status; a count is not a check of the work)");
+    expect(text).toContain("Turns: 1\n  (burgee counts each step's own reported status; a count is not a check\n  of the work)");
     expect(text).toMatch(/ {3}1 {2}end_turn {11}\s+8\s+1\s+2\s+5\s+2 {2}claimed \(mismatch\)/);
     expect(text).not.toContain("Done.");
   });

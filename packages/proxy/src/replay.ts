@@ -12,8 +12,9 @@
    files named. Exit 0 when it printed a report, 2 on a usage or read error. Commands are shown to the person who ran
    it (their own recording); nothing is sent anywhere. */
 import { existsSync, readFileSync } from "node:fs";
-import { CREDENTIAL_TEXT, isTainted, learnMcpServers, learnMcpTools, type McpChangeRecord, noRetries, retryAllowed, retryAttempt, retryRefused, retryRule, retryRules, type Retries, type Signal, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
-import { ROTATE_LIST_LIMITS } from "./status.js";
+import { clipLabel, CREDENTIAL_TEXT, isTainted, learnMcpServers, learnMcpTools, type McpChangeRecord, noRetries, retryAllowed, retryAttempt, retryRefused, retryRule, retryRules, type Retries, type Signal, claimOf, emptySession, exposureList, MAX_CLAIM, newTurn, noteTurnStep, outcomeMismatch, turnSummary, type Claim, type TurnState, type TurnSummary, learnToolResult, learnToolRun, scoreToolCall, type CredentialClass, type SessionView, type ToolCallFacts } from "./core/index.js";
+import { GLYPHS, ROTATE_LIST_LIMITS, VERBS, sgr, wrapWords, type ColorRole, type Theme } from "./status.js";
+import { fileErrorText } from "./user-error.js";
 import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
 
@@ -256,14 +257,20 @@ export function replaySession(text: string, cfg: GateConfig): ReplayReport {
 const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2); };
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
-export function formatReplay(r: ReplayReport, file: string, configName: string): string {
+export function formatReplay(r: ReplayReport, file: string, configName: string, color = false, theme: Theme = "unknown"): string {
   const L: string[] = [];
+  /* The same glyph, word and color per outcome as the decision notes; every row fits 80 columns. */
+  const VERB: Record<ReplayAction, [keyof typeof GLYPHS, ColorRole]> = { allow: ["allow", "run"], ask: ["forward", "ask"], refuse: ["deny", "refuse"] };
+  const verb = (a: ReplayAction) => { const [d, role] = VERB[a]; const t = `${GLYPHS[d]} ${VERBS[d]}`; return (color && sgr(theme, role) ? `${sgr(theme, role)}${t}\x1b[0m` : t) + " ".repeat(12 - t.length); };
   const by = (a: ReplayAction) => r.steps.filter((s) => s.today === a).length;
   L.push(`burgee replay: ${file} with ${configName}`);
   L.push(`Tool calls: ${r.steps.length}. Today: ${by("allow")} allowed, ${by("ask")} asked, ${by("refuse")} refused.`);
   L.push("");
   L.push(`What would change: ${r.changes.length === 0 ? "nothing" : r.changes.length}`);
-  for (const c of r.changes) L.push(`  ${c.step.id}  ${c.step.label}  (${c.was} -> today: ${c.now}, tier ${c.step.tier}${c.step.signals.length ? `, ${c.step.signals.join(" ")}` : ""})`);
+  for (const c of r.changes) {
+    L.push(`  ${verb(c.step.today)}tier ${c.step.tier}  ${clipLabel(c.step.label, 32).padEnd(32)}  was: ${c.was}`);
+    wrapWords(`${c.step.id}${c.step.signals.length ? ` · ${c.step.signals.join(", ")}` : ""}`, 64).forEach((row) => L.push(`                ${row}`));
+  }
   const asked = r.steps.filter((s) => s.asked);
   const times = asked.flatMap((s) => (s.answerMs !== undefined ? [s.answerMs] : []));
   L.push("");
@@ -274,7 +281,8 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
   L.push(`  Covered by this burgee.json's scopes, routine commands, or plan: ${covered.length}`);
   for (const s of covered) L.push(`    ${s.id}  ${s.label}`);
   const open = asked.filter((s) => s.today === "ask");
-  L.push(`  Still asked today: ${open.length}${open.length ? " (a scope, routine command, or plan action could cover the ones you always say yes to)" : ""}`);
+  L.push(`  Still asked today: ${open.length}`);
+  if (open.length) L.push("    (a scope, routine command, or plan action could cover the ones", "    you always say yes to)");
   for (const s of open) L.push(`    ${s.id}  ${s.label}  (${s.answer ?? "unanswered"})`);
   if (r.plan) {
     const code = (c: string) => r.steps.filter((s) => s.plan === c).length;
@@ -306,7 +314,7 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
   if (r.turns.length) {
     const claims = r.turns.some((t) => t.claim !== undefined);
     L.push("");
-    L.push(`Turns: ${r.turns.length} (burgee counts each step's own reported status; a count is not a check of the work)`);
+    L.push(`Turns: ${r.turns.length}`, "  (burgee counts each step's own reported status; a count is not a check", "  of the work)");
     L.push(`  turn  stop               steps  completed  failed  refused  unresolved${claims ? "  claim" : ""}`);
     for (const t of r.turns) {
       L.push(`  ${String(t.turn).padStart(4)}  ${t.stop.padEnd(17)}  ${String(t.steps).padStart(5)}  ${String(t.completed).padStart(9)}  ${String(t.failed).padStart(6)}  ${String(t.refused).padStart(7)}  ${String(t.unresolvedFailed).padStart(10)}${claims ? `  ${t.claim ?? "-"}${t.mismatch ? " (mismatch)" : ""}` : ""}`);
@@ -315,7 +323,7 @@ export function formatReplay(r: ReplayReport, file: string, configName: string):
   return L.join("\n") + "\n";
 }
 
-export type ReplayIo = { out: (s: string) => void; err: (s: string) => void };
+export type ReplayIo = { out: (s: string) => void; err: (s: string) => void; color?: boolean; theme?: Theme };
 const USAGE = "Usage: burgee replay <session.jsonl> [--config burgee.json]";
 
 export function replayMain(args: readonly string[], io: ReplayIo): number {
@@ -332,7 +340,8 @@ export function replayMain(args: readonly string[], io: ReplayIo): number {
     if (configPath && !existsSync(configPath)) throw new Error(`settings file not found: ${configPath}`);
     const cfg = configPath ? loadConfig(configPath) : parseConfig({});
     const r = replaySession(readFileSync(file, "utf8"), cfg);
-    io.out(formatReplay(r, file, configPath ?? "default settings"));
+    io.out(formatReplay(r, file, configPath ?? "default settings", io.color, io.theme));
     return 0;
-  } catch (e) { io.err(`burgee replay: ${(e as Error).message.replace(/^burgee: /, "")}\n`); return 2; }
+  } catch (e) { io.err(`burgee replay: ${fileErrorText(e).replace(/^burgee: /, "")}
+`); return 2; }
 }

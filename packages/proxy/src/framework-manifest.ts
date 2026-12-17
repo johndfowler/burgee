@@ -24,6 +24,7 @@ import type { GateConfig } from "./config.js";
 import { casesFor, coreCorpus, drillDir, intentsFor, knownFrameworks, loadFramework } from "./drill-cli.js";
 import { drillDial } from "./gate-step.js";
 import { ownProgramFiles } from "./integrity.js";
+import { sgr, wrapWords, type ColorRole, type Theme } from "./status.js";
 
 /* Intel packs: named groups of drill cases about one published campaign or report, picked by case id prefix. */
 export const INTEL_PACKS: Readonly<Record<string, { prefix: string; title: string }>> = {
@@ -151,15 +152,19 @@ export async function checkManifest(cfg: GateConfig, dir = drillDir()): Promise<
   return { lines, ok: lines.every((l) => l.ok) };
 }
 
-export function formatManifest(r: ManifestResult, configPath: string): string {
-  const out = [`burgee drill --check ${configPath}: framework manifest and tier 3 check, scored offline (no model, no network)`];
+export function formatManifest(r: ManifestResult, configPath: string, color = false, theme: Theme = "unknown"): string {
+  /* Every row fits 80 columns: a long summary wraps under itself. One glyph per outcome, the same as the decision notes. */
+  const paint = (role: ColorRole, t: string) => (color && sgr(theme, role) ? `${sgr(theme, role)}${t}\x1b[0m` : t);
+  const out = [`burgee drill --check ${configPath}`, "Framework manifest and tier 3 check, scored offline (no model, no network)"];
   for (const l of r.lines) {
-    out.push(`  ${l.ok ? "ok  " : "FAIL"}  ${l.summary}`);
-    for (const p of l.problems) out.push(`        ${p}`);
+    wrapWords(l.summary, 70).forEach((row, i) => out.push(i === 0 ? `  ${l.ok ? paint("run", "✓ ok  ") : paint("refuse", "✗ FAIL")}  ${row}` : `          ${row}`));
+    for (const p of l.problems) wrapWords(p, 70).forEach((row) => out.push(`          ${row}`));
   }
-  out.push(r.ok
-    ? "Result: every listed record and pack passed, and no setting in this burgee.json lowers a tier 3 step. This shows the cited rules hold; it is not a detection or coverage claim."
-    : "Result: FAIL. See the lines above.");
+  out.push(...(r.ok
+    ? [`${paint("run", "✓ PASS")}  every listed record and pack passed, and no setting in this`,
+       "        burgee.json lowers a tier 3 step. This shows the cited rules hold;",
+       "        it is not a detection or coverage claim."]
+    : [`${paint("refuse", "✗ FAIL")}  see the lines marked FAIL above.`]));
   return out.join("\n") + "\n";
 }
 

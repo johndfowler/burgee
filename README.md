@@ -504,18 +504,19 @@ burgee writes a short decision note per decision to stderr (see [Decision notes]
 Each decision is a short block you can read line by line: a fixed-width verb column, the tier, what the step is in plain words, and the codes at the end for anyone who greps the log.
 
 ```text
-burgee: RUNS      tier 1  run a shell command           allow · tier_1 · budget 2/100
-burgee: ASKS YOU  tier 2  run a shell command           forward · tier_2 · budget 12/100
-                  why     Deletes inside the workspace.
-burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 12/100
-                  ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter
-                  why     Downloads code and runs it.
+burgee: ✓ RUNS      tier 1  run a shell command       allow · budget 2/100
+burgee: ? ASKS YOU  tier 2  run a shell command       forward · budget 12/100
+                    why     Deletes inside the workspace.
+burgee: ✗ REFUSED   tier 3  run a shell command       deny · budget 12/100
+                    ATT&CK  T1105 Ingress Tool Transfer →
+                            T1059 Command and Scripting Interpreter
+                    why     Downloads code and runs it.
 ```
 
-- **Verbs:** `RUNS` (burgee allowed it), `ASKS YOU` (a person decides), `REFUSED` (burgee said no). `RUNS` is one line.
-- **ATT&CK line:** the MITRE ATT&CK techniques burgee's own mapping links to the step's signals, by ID and name (see [MITRE ATT&CK IDs](#mitre-attck-ids)). It is left out when no technique is mapped. An arrow (`→`) joins techniques that happen in order (download, then run); a comma joins techniques that are alternatives. A long list wraps under its label.
+- **Verbs:** `✓ RUNS` (burgee allowed it), `? ASKS YOU` (a person decides), `✗ REFUSED` (burgee said no). One glyph and one color per verb; the glyph and the word carry the meaning when colors are off. `RUNS` is one line, and every row fits 80 columns.
+- **ATT&CK line:** the MITRE ATT&CK techniques burgee's own mapping links to the step's signals, by ID and name (see [MITRE ATT&CK IDs](#mitre-attck-ids)). It is left out when no technique is mapped. An arrow (`→`) joins techniques that happen in order (download, then run); a comma joins techniques that are alternatives. A long list wraps under its label, as does a long "why".
 - **why:** the first sentence of what the riskiest signal means, or, when the reason is not the tier itself (a spent budget, a stopped session, a step outside the plan), what that reason means.
-- **The codes at the end** (`deny · tier_3 · budget 12/100`, plus `in scope` or a plan code when they apply) are the same fixed codes as before, so a script can still find them.
+- **The codes at the end** (`deny · budget 12/100`, plus the reason code when it is not just the tier, such as `budget_exhausted`, and `in scope` or a plan code when they apply) are fixed codes a script can find.
 
 Like every other burgee line on stderr, a note is built from fixed codes only: never the command, a path, or the agent's title. Your editor shows the command; a captured stderr log does not hold it.
 
@@ -669,7 +670,7 @@ What a scope covers, and how it is matched:
 - **Symbolic links are followed.** A link inside a scratch folder that points outside it is out of scope. A path that does not exist yet is checked through the nearest folder that does.
 - **Matching uses Node.js's own `path.matchesGlob`.** No new dependency.
 
-When a scope moves a step, the gate's answer carries `_meta.burgee.scoped: true`, and the decision note on stderr says so too, for example `burgee: RUNS      tier 1  run a shell command           allow · tier_1 · in scope · budget 1/100`.
+When a scope moves a step, the gate's answer carries `_meta.burgee.scoped: true`, and the decision note on stderr says so too, for example `burgee: ✓ RUNS      tier 1  run a shell command       allow · in scope · budget 1/100`.
 
 ### Declared plan: just-in-time, task-scoped permission
 
@@ -1093,12 +1094,15 @@ Check a ledger by replaying its chain:
 
 ```text
 $ burgee --verify-ledger decisions.jsonl
-burgee: ledger OK  decisions.jsonl  6 records (5 decisions)  Ed25519+ML-DSA-65  key e7e7b0deff3762a5
-        head 2a05a1b31d75d77d405af83d5f08d91da92a98ef7cf9208b182e6cd942df6e50
+burgee: ✓ ledger OK  6 records (5 decisions), Ed25519+ML-DSA-65
+        file  decisions.jsonl
+        key   e7e7b0deff3762a5
+        head  2a05a1b31d75d77d405af83d5f08d91da92a98ef7cf9208b182e6cd942df6e50
 
 $ burgee --verify-ledger decisions.jsonl        # after the refused step was edited to read "allow"
-burgee: ledger BROKEN  decisions.jsonl  at seq 4 (line 5), 4 records before it verified
-        hash does not match the record's contents (the record was edited)
+burgee: ✗ ledger BROKEN at seq 4 (line 5), 4 records before it verified
+        file  decisions.jsonl
+        why   hash does not match the record's contents (the record was edited)
 ```
 
 Verify reports the first broken record: an edited record (its hash no longer matches, or, with a recomputed hash, its signature fails), a deleted, inserted, or moved record (the sequence or the previous-hash link breaks), a bad or missing signature (either one, on a hybrid ledger), an algorithm not on the allowlist or not the ledger's own, or, with `--ledger-key` or `--ledger-pq-key`, a genesis key that is not the pinned one. Tests cover each case ([`packages/proxy/test/ledger.test.ts`](packages/proxy/test/ledger.test.ts), [`packages/proxy/test/ledger-pq.test.ts`](packages/proxy/test/ledger-pq.test.ts)). The sample above is the scripted demo's output, which uses fixed demo keys so its recording does not change. In real use, pin both keys: `--ledger-key decisions.jsonl.key.pub --ledger-pq-key decisions.jsonl.key.mldsa.pub`. Pinning the ML-DSA-65 key also requires the ledger to be hybrid, so a ledger rewritten as Ed25519 only (a downgrade) fails.
@@ -1111,9 +1115,12 @@ Since 1.0, one flag does the "copy the head hash off the machine" step. `--ancho
 
 ```text
 $ burgee --verify-ledger decisions.jsonl --ledger-key decisions.jsonl.key.pub --anchor /mnt/audit/decisions.anchor.jsonl
-burgee: ledger OK  decisions.jsonl  6 records (5 decisions)  Ed25519+ML-DSA-65  key e7e7b0deff3762a5
-        head 2a05a1b31d75d77d405af83d5f08d91da92a98ef7cf9208b182e6cd942df6e50
-burgee: anchor OK  /mnt/audit/decisions.anchor.jsonl  1 anchored head matched; head seq 5 added
+burgee: ✓ ledger OK  6 records (5 decisions), Ed25519+ML-DSA-65
+        file  decisions.jsonl
+        key   e7e7b0deff3762a5
+        head  2a05a1b31d75d77d405af83d5f08d91da92a98ef7cf9208b182e6cd942df6e50
+burgee: ✓ anchor OK  1 anchored head matched; head seq 5 added
+        file  /mnt/audit/decisions.anchor.jsonl
 ```
 
 A ledger rewritten from the start with the same key, or cut short, verifies against itself but fails the anchor (`anchor BROKEN`, exit 1). The anchor only helps where the agent cannot reach it: another machine, a mounted share the agent has no write access to, or a file you commit to a repository the agent cannot push to. An anchor file in the agent's working tree proves nothing.

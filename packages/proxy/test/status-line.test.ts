@@ -279,7 +279,7 @@ describe("the burgee command line tool", () => {
 
   it.runIf(existsSync(CLI))("FORCE_COLOR colors piped stderr in the palette BURGEE_THEME names; NO_COLOR and --no-color still win", async () => {
     const forced = await runCli([], { FORCE_COLOR: "1", BURGEE_THEME: "dark" });
-    expect(forced.stderr).toContain("\x1b[1;91mREFUSED\x1b[0m");
+    expect(forced.stderr).toContain("\x1b[1;91m✗ REFUSED\x1b[0m");
     expect(forced.stderr.replace(/\x1b\[[0-9;]*m/g, "")).toBe((await runCli([])).stderr);
     for (const plain of [await runCli([], { FORCE_COLOR: "1", NO_COLOR: "1" }), await runCli(["--no-color"], { FORCE_COLOR: "1" })]) {
       expect(plain.stderr).toContain("🚩 burgee ·");
@@ -336,27 +336,30 @@ describe("decision note", () => {
   const refused = { tool: "shell", kind: "execute", tier: 3 as const, decision: "deny" as const, reason: "tier_3" as const, spent: 2, cap: 100, signals: ["remote_code", "network"] as const, attack: ["T1059", "T1105"] };
   it("plain: fixed-width verb column, ATT&CK as a chain for download-then-run, a short why, and the old codes at the end", () => {
     expect(formatDecision({ ...refused, signals: [...refused.signals] })).toBe([
-      "burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 2/100",
-      "                  ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter",
-      "                  why     Downloads code and runs it.",
+      "burgee: ✗ REFUSED   tier 3  run a shell command       deny · budget 2/100",
+      "                    ATT&CK  T1105 Ingress Tool Transfer →",
+      "                            T1059 Command and Scripting Interpreter",
+      "                    why     Downloads code and runs it.",
     ].join("\n"));
   });
   it("RUNS is one line; ASKS YOU leaves out the ATT&CK line when no technique is mapped", () => {
     expect(formatDecision({ tool: "write_file", kind: "edit", tier: 1, decision: "allow", reason: "tier_1", spent: 1, cap: 100, signals: ["workspace_edit"], attack: [] }))
-      .toBe("burgee: RUNS      tier 1  create or edit a file         allow · tier_1 · budget 1/100");
+      .toBe("burgee: ✓ RUNS      tier 1  create or edit a file     allow · budget 1/100");
     expect(formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "forward", reason: "tier_2", spent: 12, cap: 100, signals: ["delete_in_workspace"], attack: [], scoped: false }).split("\n"))
-      .toEqual(["burgee: ASKS YOU  tier 2  run a shell command           forward · tier_2 · budget 12/100", "                  why     Deletes inside the workspace."]);
+      .toEqual(["burgee: ? ASKS YOU  tier 2  run a shell command       forward · budget 12/100", "                    why     Deletes inside the workspace."]);
   });
   it("a reason other than the tier explains itself, and scope and plan codes stay in the trailing fields", () => {
     const n = formatDecision({ tool: "shell", kind: "execute", tier: 2, decision: "deny", reason: "budget_exhausted", spent: 12, cap: 12, signals: ["history_rewrite"], attack: ["T1565.001"] });
-    expect(n.split("\n")[2]).toBe("                  why     This session's blast-radius budget is spent.");
-    expect(formatDecision({ tool: "shell", kind: "execute", tier: 1, decision: "allow", reason: "tier_1", spent: 1, cap: 100, scoped: true, plan: "in_plan" })).toContain("allow · tier_1 · in scope · in_plan · budget 1/100");
+    expect(n.split("\n")[0]).toContain("deny · budget_exhausted · budget 12/12");
+    expect(n.split("\n")[2]).toBe("                    why     This session's blast-radius budget is spent.");
+    expect(formatDecision({ tool: "shell", kind: "execute", tier: 1, decision: "allow", reason: "tier_1", spent: 1, cap: 100, scoped: true, plan: "in_plan" })).toContain("allow · in scope · in_plan · budget 1/100");
   });
-  it("wraps a long ATT&CK list under its label, after a comma", () => {
+  it("wraps a long ATT&CK list and a long why under their labels, so every row fits 80 columns", () => {
     const n = formatDecision({ tool: "shell", kind: "execute", tier: 3, decision: "deny", reason: "tier_3", spent: 0, cap: 100, signals: ["delete_outside_workspace", "secrets"], attack: ["T1485", "T1561.001", "T1070.004", "T1552.001", "T1552.002"] }).split("\n");
-    expect(n[1]).toBe("                  ATT&CK  T1485 Data Destruction, T1561.001 Disk Content Wipe,");
-    expect(n[2]!.startsWith(" ".repeat(26) + "T1070.004")).toBe(true);
-    for (const l of n.slice(1, -1)) expect(l.length).toBeLessThanOrEqual(100);
+    expect(n[1]).toBe("                    ATT&CK  T1485 Data Destruction, T1561.001 Disk Content Wipe,");
+    expect(n[2]!.startsWith(" ".repeat(28) + "T1070.004")).toBe(true);
+    expect(n.at(-2)).toBe("                    why     Deletes outside the workspace, or the whole disk or");
+    for (const l of n) expect([...l].length).toBeLessThanOrEqual(80);
   });
   it("colored: the verb, technique IDs, and trailing codes take the palette for the background; the words and columns stay the same", () => {
     const r = { ...refused, signals: [...refused.signals] };
@@ -364,30 +367,30 @@ describe("decision note", () => {
     const run = { ...ask, tier: 1 as const, decision: "allow" as const, reason: "tier_1" as const };
     /* unknown (the default): bold verbs, everything else in the terminal's own foreground. */
     const c = formatDecision(r, true);
-    expect(c).toContain("\x1b[1mREFUSED\x1b[0m");
+    expect(c).toContain("\x1b[1m✗ REFUSED\x1b[0m");
     expect(c).toContain("T1105 Ingress Tool Transfer");
-    expect(c).toContain("  deny · tier_3 · budget 2/100");
-    expect(formatDecision(ask, true)).toContain("\x1b[1mASKS YOU\x1b[0m");
-    expect(formatDecision(run, true)).toContain("\x1b[1mRUNS\x1b[0m");
+    expect(c).toContain("  deny · budget 2/100");
+    expect(formatDecision(ask, true)).toContain("\x1b[1m? ASKS YOU\x1b[0m");
+    expect(formatDecision(run, true)).toContain("\x1b[1m✓ RUNS\x1b[0m");
     /* dark: bold bright green, magenta, red; bright cyan IDs; gray trailing codes. */
     const d = formatDecision(r, true, { theme: "dark" });
-    expect(d).toContain("\x1b[1;91mREFUSED\x1b[0m");
+    expect(d).toContain("\x1b[1;91m✗ REFUSED\x1b[0m");
     expect(d).toContain("\x1b[96mT1105\x1b[0m Ingress Tool Transfer");
-    expect(d).toContain("\x1b[90mdeny · tier_3 · budget 2/100\x1b[0m");
-    expect(formatDecision(ask, true, { theme: "dark" })).toContain("\x1b[1;95mASKS YOU\x1b[0m");
-    expect(formatDecision(run, true, { theme: "dark" })).toContain("\x1b[1;92mRUNS\x1b[0m");
+    expect(d).toContain("\x1b[90mdeny · budget 2/100\x1b[0m");
+    expect(formatDecision(ask, true, { theme: "dark" })).toContain("\x1b[1;95m? ASKS YOU\x1b[0m");
+    expect(formatDecision(run, true, { theme: "dark" })).toContain("\x1b[1;92m✓ RUNS\x1b[0m");
     /* light: red and magenta without bold, bold RUNS in the foreground, blue IDs. */
     const l = formatDecision(r, true, { theme: "light" });
-    expect(l).toContain("\x1b[31mREFUSED\x1b[0m");
+    expect(l).toContain("\x1b[31m✗ REFUSED\x1b[0m");
     expect(l).toContain("\x1b[34mT1105\x1b[0m Ingress Tool Transfer");
-    expect(formatDecision(ask, true, { theme: "light" })).toContain("\x1b[35mASKS YOU\x1b[0m");
-    expect(formatDecision(run, true, { theme: "light" })).toContain("\x1b[1mRUNS\x1b[0m");
+    expect(formatDecision(ask, true, { theme: "light" })).toContain("\x1b[35m? ASKS YOU\x1b[0m");
+    expect(formatDecision(run, true, { theme: "light" })).toContain("\x1b[1m✓ RUNS\x1b[0m");
     /* Without color the same words and columns remain, on every theme. */
     for (const x of [c, d, l]) expect(x.replace(/\x1b\[[0-9;]*m/g, "")).toBe(formatDecision(r));
   });
   it("never contains the command, a path, or the title (it is built from fixed codes)", () => {
     const n = formatDecision({ ...refused, tool: "shell", signals: [...refused.signals] });
-    for (const w of ["curl", "install.sh", "| sh", "/"]) expect(n.replace("deny · tier_3 · budget 2/100", "")).not.toContain(w);
+    for (const w of ["curl", "install.sh", "| sh", "/"]) expect(n.replace("deny · budget 2/100", "")).not.toContain(w);
   });
   it("COLORFGBG is optional, and the older { light: true } option still means the light palette", () => {
     expect(lightBackground({})).toBe(false);
