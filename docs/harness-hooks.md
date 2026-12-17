@@ -34,7 +34,8 @@ A hook that fails open lets a call run when the hook breaks. [arXiv:2612.22175](
 
 | Case | burgee's answer |
 | --- | --- |
-| Empty input, not JSON, truncated JSON, JSON nested past the parser's depth, `null`, an array | Refused (exit 2, one stderr line) |
+| Empty input, not JSON, truncated JSON, `null`, a top-level array | Refused (exit 2, one stderr line) |
+| A valid event object with a very deeply nested extra field (tested 200,000 levels) | Not a refusal by itself: the event is read and its command scored as usual (a risky command is still asked about or refused) |
 | No `hook_event_name`, one that is not a string, or `PreToolUse` / `PermissionRequest` in the wrong case | Refused (exit 2). Before 2026-12-16 these got no answer, which let the call run. |
 | No `tool_name`, a `tool_input` burgee cannot read, input over 8 MiB | Refused (exit 2) |
 | A `burgee.json` that cannot be read, or a `--config` file that does not exist | Refused (exit 2) |
@@ -50,7 +51,7 @@ The reason text a harness shows (to you, or to the model after a refusal) carrie
 
 Claude Code runs `PreToolUse` hooks before each tool call ([hooks reference](https://code.claude.com/docs/en/hooks)). burgee reads `tool_name` and `tool_input` and answers with `hookSpecificOutput.permissionDecision`: no answer for tier 1, `"ask"` for tier 2, `"deny"` for tier 3. A refusal also exits 2, which Claude Code treats as blocked whatever the JSON says. Checked against Claude Code 2.1.348 (2026-12-16).
 
-Install burgee (`brew install johndfowler/tap/burgee`, or build a clone and use `node <clone>/packages/proxy/dist/cli.js`), then add the hook to `~/.claude/settings.json`:
+Install burgee (`npm i -g @johndfowler/burgee`, `brew install johndfowler/tap/burgee`, or build a clone and use `node <clone>/packages/proxy/dist/cli.js`), then add the hook to `~/.claude/settings.json`:
 
 ```json
 {

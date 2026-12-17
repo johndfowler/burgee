@@ -19,6 +19,7 @@ Start with the [main README](https://github.com/johndfowler/burgee/blob/main/REA
 - [PAARA connector audit of the scorer server (2026-12-16)](audits/paara-connector-audit-2026-12-16.md): the public scorer server scored with the PAARA connector audit kit: Moderate, driven only by its open, no-sign-in endpoint; the method note on that, the five fixes it led to, and the limits. A self-assessment.
 - [Check a download](VERIFY.md): checksums and keyless build provenance for release files, and what they do and do not prove.
 - [Releasing](RELEASING.md): the install channels a version tag feeds (GitHub Release, container image on GHCR, npm, Homebrew) and the one-time setup each needs.
+- [Quickstart from npm](quickstart.md): install with npm, run the drill, and score three commands the way a hook does, offline, in five minutes.
 - [Local development](local-development.md): build, run, and test each package and example on your own machine.
 - [COVERAGE.md](https://github.com/johndfowler/burgee/blob/main/COVERAGE.md): every Vercel product burgee touches, its role (`core`, `example`, `platform default`, `not used`, `removed`, or `skipped`), and the files that implement it.
 - [DEPENDENCIES.md](https://github.com/johndfowler/burgee/blob/main/DEPENDENCIES.md): every dependency of every package, with version, license, and why it is here.
