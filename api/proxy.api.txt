@@ -86,6 +86,7 @@ type FrameworkRecord
 value GENESIS_PREV
 type GateAnswer
 type GateConfig
+type GateEnd
 type GateEvent
 type GateInternalError
 type GateNotice

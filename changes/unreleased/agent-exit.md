@@ -1,0 +1,4 @@
+---
+section: Fixed
+---
+- **The gate no longer exits 0 when its agent dies.** When the agent was killed or exited non-zero, burgee printed its ledger line and exited 0, the editor's open prompt never got an answer, and a tier 2 question already shown to the editor stayed open. Now burgee answers each open prompt with an error, cancels each open question (`$/cancel_request`, recorded as cancelled, never allowed), prints one line (`burgee: the agent was stopped by SIGKILL ...; exit 137`, even with `--quiet`), and exits with the agent's code, or 128 plus the signal number, or 1 when the agent exited 0 with a prompt still open. `runGate` now resolves with how the run ended (`GateEnd`: which side closed first and what was left open). Found by the newcomer smoke test (2026-12-17). Tests: `packages/proxy/test/agent-exit.test.ts`.

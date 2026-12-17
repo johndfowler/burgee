@@ -360,7 +360,8 @@ const gateDone = runGate(client, agent, {
     if (status) status.note(line); else process.stderr.write(line + "\n");
   },
 });
-try { await gateDone; }
+let end: import("./proxy.js").GateEnd;
+try { end = await gateDone; }
 catch (e) {
   status?.end();
   process.stderr.write(`burgee: the gate stopped on an internal error (${errorClassOf(e)}); stopping the agent (fail closed)\n`);
@@ -372,6 +373,28 @@ if (ledger && !quiet) { const h = ledger.head(); process.stderr.write(`burgee: l
 await Promise.allSettled(pendingSinks);
 await remote?.close();
 await provider?.shutdown();
+/* The agent stopped first (it exited, was killed, or closed its output). Its exit code is not lost: a crash, a kill, or
+   an exit while the editor still waited on it ends burgee non-zero, so a CI run (--no-person) never reads as clean.
+   The gate has already answered the editor's open prompts with an error and cancelled its open questions. */
+if (end.closedBy === "agent") {
+  const exited = child.exitCode !== null || child.signalCode !== null
+    ? true
+    : await new Promise<boolean>((done) => { const t = setTimeout(() => done(false), 2000); child.once("exit", () => { clearTimeout(t); done(true); }); });
+  const { constants } = await import("node:os");
+  const sig = child.signalCode;
+  const code = child.exitCode;
+  const open = end.openPrompts + end.openPermissions;
+  const openText = open > 0 ? ` with ${end.openPrompts} prompt${end.openPrompts === 1 ? "" : "s"} and ${end.openPermissions} permission question${end.openPermissions === 1 ? "" : "s"} still open (answered with an error and cancelled)` : "";
+  let exitWith = 0, why = "";
+  if (!exited) { child.kill(); exitWith = 1; why = "closed its output but did not exit; stopped it"; }
+  else if (sig) { exitWith = 128 + (constants.signals[sig] ?? 0); why = `was stopped by ${sig}`; }
+  else if (code !== null && code !== 0) { exitWith = code; why = `exited with code ${code}`; }
+  else if (open > 0) { exitWith = 1; why = "exited (code 0)"; }
+  if (exitWith !== 0) {
+    process.stderr.write(`burgee: the agent ${why}${openText}; exit ${exitWith}\n`);
+    process.exit(exitWith);
+  }
+}
 if (child.exitCode === null) child.kill();
 /* outcomes.onMismatch "fail" (1.1, for CI with --no-person): exit 1 when any turn claimed success over an unresolved failure. */
 if (mismatches > 0 && config.outcomes.onMismatch === "fail") {
