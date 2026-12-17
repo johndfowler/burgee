@@ -776,7 +776,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       if ((status === "in_progress" || status === "completed") && facts.kind !== undefined) st.memory = learnToolRun(st.memory, facts, { cwd, call: id });
       for (const text of resultTexts(u)) st.memory = learnToolResult(st.memory, text, id);
       if (auditNow) {
-        const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+        const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, hosts: eff.scopes.hosts, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
         const { planned } = gateStep(score(mapped.answers).tier, facts, mapped.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath, plan: st.plan, now: now(), tainted: isTainted(st.memory), scopesWhileTainted: true });
         if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
         /* An unasked call cannot be handed back (it already ran), but it counts as drift, and too much drift stops the session. */
@@ -879,7 +879,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     };
     let scored;
     try {
-      const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+      const mapped = mapToolCall(facts, { cwd, routineCommands: eff.routineCommands, hosts: eff.scopes.hosts, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
       /* Remember what this call writes, whatever the decision: a later run of that file is scored on it. Same view the
          mapping used, so the command line is not analyzed again. */
       st.memory = learnToolCall(st.memory, facts, { cwd }, mapped);

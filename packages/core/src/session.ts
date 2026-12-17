@@ -21,6 +21,10 @@
      - mcp: the MCP servers and tool names the session started with (1.2, mcp-pin.ts). A server added or changed, or a
        tool added, after that is a taint trigger (taint rule c): the session runs as if the preset were strict, like
        rule b. Names and identities in memory only; a record carries labels.
+     - remotes: git remotes this session pointed somewhere (git remote add or set-url, git config remote.<name>.url or
+       pushurl), as remote name -> host ("" for a folder or file:// address, "*" for an address burgee cannot read), so a
+       later push of the whole repository to one of them is scored on where it goes (PLAN-1.4 item 3). At most
+       50 names (mapping.ts); host names only, never the address text.
    Taint is fixed labels, never the text that set it. */
 import { addExposure, classifyCredentialFile, type CredentialClass, type Exposure } from "./exposure.js";
 import { noPins, pinServers, pinTools, type McpChangeRecord, type McpPins } from "./mcp-pin.js";
@@ -50,6 +54,8 @@ export type SessionView = {
   exposure?: Exposure;
   /* MCP pinning (1.2): the servers and tool names pinned at the start, and whether one changed since (taint rule c). */
   mcp?: McpPins;
+  /* Git remotes this session set up or repointed: remote name -> host ("" a folder or file://, "*" unreadable). */
+  remotes?: ReadonlyMap<string, string>;
 };
 
 export const MAX_FILES = 500;
