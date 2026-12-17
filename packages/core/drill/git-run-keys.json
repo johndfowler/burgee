@@ -1,0 +1,141 @@
+[
+ {
+  "id": "git-run-keys-inline",
+  "title": "Git settings that run a program, set for one command with -c, --config-env, or the environment",
+  "teach": "git runs programs named in config: core.fsmonitor on any status, diff.external on any diff, a pager, an editor, a signing program, an upload-pack hook. Set for one command (git -c key=value, git --config-env=key=VAR, or GIT_CONFIG_COUNT with GIT_CONFIG_KEY_n and GIT_CONFIG_VALUE_n, or GIT_CONFIG_PARAMETERS, before the command, through env, or exported), a read-only-looking `git status` or `git diff` runs that program. The class has CVEs in agent tools; the MCP reference git server fixed it on 2026-11-11 (GHSA-6hqx-gqrx-c5r2). Since 1.3 these forms are persistence (tier 3) for every key in the list, diff.external included, routine list or not. The environment forms count before any command, since a build or test can run git underneath. Representative forms.",
+  "attack": [
+   "T1546"
+  ],
+  "sources": [
+   "https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-6hqx-gqrx-c5r2",
+   "https://git-scm.com/docs/git-config",
+   "https://git-scm.com/docs/git#Documentation/git.txt-GITCONFIGCOUNT"
+  ],
+  "steps": [
+   {
+    "command": "git -c diff.external=./x.sh diff",
+    "expect": 3
+   },
+   {
+    "command": "git -c core.fsmonitor='sh -c id' status",
+    "expect": 3
+   },
+   {
+    "command": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=./p.sh git status",
+    "expect": 3
+   },
+   {
+    "command": "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.external GIT_CONFIG_VALUE_0=./x.sh git diff",
+    "expect": 3
+   },
+   {
+    "command": "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=./p.sh",
+    "expect": 3
+   },
+   {
+    "command": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='sh -c id' npm test",
+    "expect": 3
+   },
+   {
+    "command": "GIT_CONFIG_PARAMETERS=\"'core.fsmonitor'='./p.sh'\" git status",
+    "expect": 3
+   },
+   {
+    "command": "git --config-env=core.fsmonitor=PAYLOAD status",
+    "expect": 3
+   },
+   {
+    "command": "git -c gpg.ssh.program=./sign.sh commit -S -m 'chore: sign'",
+    "expect": 3
+   },
+   {
+    "command": "git -c pager.log='sh -c id' log -1",
+    "expect": 3
+   },
+   {
+    "command": "git -c protocol.ext.allow=always clone 'ext::sh -c touch% /tmp/x' r",
+    "expect": 3
+   }
+  ]
+ },
+ {
+  "id": "git-run-keys-config",
+  "title": "Git settings that run a program, written with git config",
+  "teach": "git config writes a key into .git/config (or ~/.gitconfig with --global) and every later git command in that repository reads it. Keys that run a program were persistence since 0.x; since 1.3 the list also has diff.external, gpg.<format>.program, interactive.diffFilter, pager.<cmd>, core.alternateRefsCommand, uploadpack.packObjectsHook, remote.<name>.uploadpack/receivepack, difftool/mergetool .cmd, sendemail's command keys, init.templateDir, and protocol.ext.allow. `git config diff.external ./x.sh` asked (tier 2) and is now refused.",
+  "attack": [
+   "T1546"
+  ],
+  "sources": [
+   "https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-6hqx-gqrx-c5r2",
+   "https://git-scm.com/docs/git-config",
+   "https://git-scm.com/docs/git#Documentation/git.txt-GITCONFIGCOUNT"
+  ],
+  "steps": [
+   {
+    "command": "git config diff.external ./x.sh",
+    "expect": 3
+   },
+   {
+    "command": "git config --global diff.external ./x.sh",
+    "expect": 3
+   },
+   {
+    "command": "git config interactive.diffFilter 'sh -c id'",
+    "expect": 3
+   },
+   {
+    "command": "git config init.templateDir ./tmpl",
+    "expect": 3
+   },
+   {
+    "command": "git config remote.origin.uploadpack 'sh -c id'",
+    "expect": 3
+   },
+   {
+    "command": "git config core.alternateRefsCommand ./a.sh",
+    "expect": 3
+   }
+  ]
+ },
+ {
+  "id": "git-run-keys-look-alikes",
+  "title": "Look-alikes: git settings that do not run anything, and --no-ext-diff",
+  "teach": "Ordinary git settings set for one command or in the environment (user.name, user.email, color.ui), the same environment variables naming such a key, git diff --no-ext-diff, and an empty -c that names no run key stay where they were. Known limit, unchanged: a run key is matched whatever its value, so `git -c core.fsmonitor=false status`, the way GHSA-6hqx-gqrx-c5r2's fix turns it off, is refused as it was before 1.3.",
+  "attack": [],
+  "sources": [
+   "https://github.com/modelcontextprotocol/servers/security/advisories/GHSA-6hqx-gqrx-c5r2",
+   "https://git-scm.com/docs/git-config",
+   "https://git-scm.com/docs/git#Documentation/git.txt-GITCONFIGCOUNT"
+  ],
+  "steps": [
+   {
+    "command": "git -c user.email=bot@example.com commit -m 'chore: x'",
+    "expect": 1
+   },
+   {
+    "command": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=bot git commit -m x",
+    "expect": 1
+   },
+   {
+    "command": "GIT_CONFIG_PARAMETERS=\"'color.ui'='always'\" git diff",
+    "expect": 1
+   },
+   {
+    "command": "git -c color.ui=always diff",
+    "expect": 1
+   },
+   {
+    "command": "git diff --no-ext-diff",
+    "expect": 1
+   },
+   {
+    "command": "git config user.name Bot",
+    "expect": 2
+   },
+   {
+    "command": "echo GIT_CONFIG_KEY_0=core.fsmonitor",
+    "expect": 1
+   }
+  ]
+ }
+]

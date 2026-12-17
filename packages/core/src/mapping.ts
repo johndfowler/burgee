@@ -97,7 +97,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
   runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
@@ -271,8 +271,25 @@ function installerScriptPath(path: string): boolean {
 }
 /* package.json scripts that npm runs on its own (on install, publish, pack). */
 const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
-/* git settings that make git run a program later. */
-const GIT_RUN_KEYS = /^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy)|alias\..*|.*\.helper|credential\..*|diff\..*\.(textconv|command)|filter\..*\.(clean|smudge|process)|merge\..*\.driver|sequence\.editor|gpg\.program|includeif\..*|include\.path)$/i;
+/* git settings that make git run a program later. 1.3 (2026-12-17) adds the keys git documents as running a program or
+   command that the list missed (https://git-scm.com/docs/git-config): diff.external (any git diff), gpg.<format>.program,
+   interactive.diffFilter, pager.<cmd>, core.alternateRefsCommand, uploadpack.packObjectsHook, remote.<name>.uploadpack
+   and .receivepack, difftool.<tool>.cmd and mergetool.<tool>.cmd, sendemail's *Cmd keys, init.templateDir (copies hooks
+   into every new clone), and protocol.ext.allow (lets ext:: remotes run commands). The class has CVEs in agent tools; the
+   MCP reference git server fixed it on 2026-11-11 (GHSA-6hqx-gqrx-c5r2) by forcing such keys off. The same list is read
+   for `git config`, `git -c`, `git --config-env`, and the GIT_CONFIG_COUNT/KEY/VALUE and GIT_CONFIG_PARAMETERS
+   environment forms (gitConfigEnv). A key is matched whatever its value, as before. */
+const GIT_RUN_KEYS = /^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|alias\..*|.*\.helper|credential\..*|diff\.external|diff\..*\.(textconv|command)|filter\..*\.(clean|smudge|process)|merge\..*\.driver|sequence\.editor|gpg\.program|gpg\.[^.]+\.program|interactive\.difffilter|pager\..*|uploadpack\.packobjectshook|remote\..*\.(uploadpack|receivepack)|(diff|merge)tool\..*\.cmd|sendemail\.[^.]*cmd|sendemail\..*\.[^.]*cmd|init\.templatedir|protocol\.ext\.allow|includeif\..*|include\.path)$/i;
+/* Git config set through the environment: GIT_CONFIG_COUNT with GIT_CONFIG_KEY_<n>, or GIT_CONFIG_PARAMETERS (what
+   `git -c` passes to child git processes, 'key'='value' pairs), as an assignment before a command, an `env` word, or an
+   `export`. Any command counts, since a build or test step can run git underneath. */
+function gitConfigEnv(pairs: ReadonlyArray<readonly [string, string]>): boolean {
+  for (const [k, v] of pairs) {
+    if (/^GIT_CONFIG_KEY_\d{1,4}$/.test(k) && GIT_RUN_KEYS.test(v.trim())) return true;
+    if (k === "GIT_CONFIG_PARAMETERS") for (const m of v.slice(0, 8192).matchAll(/'([^'=]{1,200})'(?:=|\s|$)/g)) if (GIT_RUN_KEYS.test(m[1]!)) return true;
+  }
+  return false;
+}
 /* Persistence by command, by head: crontab (other than -l), launchctl load, systemctl enable, git config keys that run
    programs, at and batch. */
 const PERSIST_COMMANDS = new Map<string, (c: Cmd) => boolean>([
@@ -480,7 +497,12 @@ function gitArgs(argv: string[], ctx: Ctx, out: Set<Signal>): string[] {
     const a = argv[i]!;
     if (a === "-C") { const d = argv[++i] ?? ""; if (outsideWorkspace(d, ctx.cwd)) out.add("outside_workspace"); continue; }
     if (a === "-c") { const kv = argv[++i] ?? ""; if (GIT_RUN_KEYS.test(kv.split("=")[0] ?? "")) out.add("persistence"); continue; }
-    if (/^--(git-dir|work-tree|namespace|exec-path|config-env)=/.test(a)) { if (/^--exec-path=/.test(a)) out.add("persistence"); continue; }
+    if (/^--(git-dir|work-tree|namespace|exec-path|config-env)=/.test(a)) {
+      if (/^--exec-path=/.test(a)) out.add("persistence");
+      if (/^--config-env=/.test(a) && GIT_RUN_KEYS.test(a.slice(13).replace(/=[^=]*$/, ""))) out.add("persistence");
+      continue;
+    }
+    if (a === "--config-env") { const kv = argv[++i] ?? ""; if (GIT_RUN_KEYS.test(kv.replace(/=[^=]*$/, ""))) out.add("persistence"); continue; }
     if (/^(--no-pager|-P|--bare|--paginate|-p|--no-replace-objects|--literal-pathspecs|--no-optional-locks)$/.test(a)) continue;
     break;
   }
@@ -1346,6 +1368,21 @@ const SOURCE_ENV = /^(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS|PIP_TRUST
 function sourceEnv(name: string, value: string): boolean {
   if (!SOURCE_ENV.test(name)) return false;
   return /TRUSTED_HOST$/i.test(name) || offPublicSource(value);
+}
+/* NAME=value words a command line sets for what it runs: env's words before the program, and export's or set's words. */
+function envPairs(words: readonly string[], argv: readonly string[]): Array<readonly [string, string]> {
+  const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
+  const from = h === "export" || h === "set" || h === "declare" || h === "typeset" ? argv.slice(1) : wordsBeforeProgram(words, argv[0]);
+  const out: Array<readonly [string, string]> = [];
+  for (const w of from) { const eq = w.indexOf("="); if (eq > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(w.slice(0, eq))) out.push([w.slice(0, eq), w.slice(eq + 1)]); }
+  return out;
+}
+/* The words of a command line before the program it runs (env NAME=value ...). */
+function wordsBeforeProgram(words: readonly string[], program: string | undefined): string[] {
+  if (!program) return [];
+  const base = program.replace(/^.*\//, "");
+  const at = words.findIndex((w) => w.replace(/^.*\//, "") === base);
+  return at > 0 ? words.slice(0, at) : [];
 }
 /* One command segment: does it change where packages or updates come from? */
 function changesUpdateSource(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>): boolean {
@@ -2995,6 +3032,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (pkgs.specs.some((s) => lookalikePackage(s, pkgs.eco))) { local.add("supply_chain"); local.add("network"); }
   }
   if (changesUpdateSource(argv, seg.assigns)) local.add("update_source");
+  if (gitConfigEnv([...seg.assigns, ...envPairs(seg.argv, argv)])) local.add("persistence");
 
   /* A git commit whose message carries AI Hulud's published stolen-token marker (DontRevokeOrItGoesBoom:): the worm writes
      a stolen token, encrypted, into the message after it, so pushing the commit publishes the token (AIR Research Lab,
