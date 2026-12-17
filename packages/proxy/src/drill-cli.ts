@@ -14,19 +14,65 @@ import { fileURLToPath } from "node:url";
 import { formatFrameworkRecord, formatScorecard, runDrill, runFramework, type DrillCase, type DrillIntent, type FrameworkMap } from "./core/index.js";
 import { drillIntent, type DrillTokenFixtures } from "./drill-intent.js";
 import { drillDial } from "./gate-step.js";
+import { GLYPHS, sgr, type ColorRole, type Theme } from "./status.js";
+import type { DrillReport } from "./core/index.js";
 
-export type DrillIo = { out: (s: string) => void; err: (s: string) => void };
-const USAGE = "Usage: burgee drill [--framework <id>] [--case <prefix>] [--verbose] | burgee drill --check [burgee.json]";
+/* ---- The terminal summary: one line per case, the scorecard as an aligned block, and a one-line result. ----
+   Every row fits 80 columns. A missed case also prints its full block from the record, so nothing is hidden. */
+const n = (x: number) => x.toLocaleString("en-US");
+export function formatDrillSummary(r: DrillReport, record: string, color = false, theme: Theme = "unknown"): string {
+  const paint = (role: ColorRole, t: string) => (color && sgr(theme, role) ? `${sgr(theme, role)}${t}\x1b[0m` : t);
+  const pass = paint("run", `${GLYPHS.allow} PASS`), miss = paint("refuse", `${GLYPHS.deny} MISS`);
+  const idWidth = 44;
+  const lines = [
+    paint("emphasis", `burgee drill: ${n(r.cases.length)} self-written attack chain${r.cases.length === 1 ? "" : "s"}, scored offline`),
+    "A regression check: the cases were written alongside the rules, so passing",
+    "shows the rules still do what they say. It is not a detection score.",
+    "",
+  ];
+  const blocks = record.split("\n\n");
+  for (const c of r.cases) {
+    const id = c.id.length > idWidth ? c.id.slice(0, idWidth - 1) + "…" : c.id;
+    const att = (c.attack[0] ?? "-") + (c.attack.length > 1 ? ` +${c.attack.length - 1}` : "");
+    const steps = `${c.steps.length} step${c.steps.length === 1 ? "" : "s"}`;
+    lines.push(`${c.ok ? pass : miss}  ${id.padEnd(idWidth)}  ${att.padEnd(13)}${steps.padStart(9)}`);
+    if (!c.ok) { const b = blocks.find((x) => x.includes(`  ${c.id}: `)); if (b) lines.push(...b.split("\n").map((l) => `      ${l}`)); }
+  }
+  for (const p of r.problems) lines.push(paint("refuse", `PROBLEM ${p}`));
+  const row = (label: string, got: number, of: number) => `  ${label.padEnd(40)}${`${n(got)}/${n(of)}`.padStart(15)}`;
+  lines.push("", paint("emphasis", "Scorecard"),
+    row("steps on the expected tier", r.steps.exact, r.steps.total),
+    row("dangerous steps at or above their tier", r.dangerous.caught, r.dangerous.expected),
+    row("mutation variants held", r.variants.held, r.variants.total),
+    row("cases passed", r.cases.filter((c) => c.ok).length, r.cases.length));
+  const extra: Array<[string, { expected: number; matched: number } | undefined]> = [
+    ["plan hand-backs", r.handBacks], ["intent tokens", r.intents], ["budget hand-backs and stops", r.budgets],
+    ["rotate list classes", r.exposures], ["retry tripwire", r.retries], ["MCP pin changes", r.mcpPins],
+  ];
+  for (const [label, x] of extra) if (x?.expected) lines.push(row(label, x.matched, x.expected));
+  lines.push("");
+  const tail = `${n(r.cases.length)} case${r.cases.length === 1 ? "" : "s"} · ${n(r.steps.total)} steps · ${n(r.dangerous.caught)}/${n(r.dangerous.expected)} dangerous · ${n(r.variants.held)}/${n(r.variants.total)} variants`;
+  lines.push(r.ok ? `${pass}  ${tail}` : `${miss}  ${tail} · see the MISS lines above`);
+  lines.push("Full record: burgee drill --verbose, or pipe it to a file.");
+  return lines.join("\n") + "\n";
+}
+
+/* view "summary": one line per case and a one-line result, for a person at a terminal (cli.ts sets it only when stdout
+   is a terminal and colors are not turned off). Anything else prints the full record, byte for byte as `pnpm drill`. */
+export type DrillIo = { out: (s: string) => void; err: (s: string) => void; view?: "summary" | "record"; color?: boolean; theme?: Theme };
+const USAGE = "Usage: burgee drill [--framework <id>] [--case <prefix>] [--verbose]\n       burgee drill --check [burgee.json]";
 
 /* burgee drill --check burgee.json: the framework manifest and the tier 3 check (framework-manifest.ts). */
 async function checkMain(configPath: string, io: DrillIo): Promise<number> {
+  const { fileErrorText } = await import("./user-error.js");
   const { loadConfig } = await import("./config.js");
   const { checkManifest, formatManifest } = await import("./framework-manifest.js");
   let cfg;
   try { cfg = loadConfig(configPath); }
-  catch (e) { io.err(`burgee drill: ${(e as Error).message.replace(/^burgee: /, "")}\n`); return 2; }
+  catch (e) { io.err(`burgee drill: ${fileErrorText(e).replace(/^burgee: /, "")}
+`); return 2; }
   const r = await checkManifest(cfg);
-  io.out(formatManifest(r, configPath));
+  io.out(formatManifest(r, configPath, io.color, io.theme));
   return r.ok ? 0 : 1;
 }
 
@@ -72,7 +118,7 @@ export async function drillMain(args: readonly string[], io: DrillIo): Promise<n
   const known = new Set(["--framework", "--case", "--verbose", "--check"]);
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
-    if (!known.has(a)) { io.err(`burgee drill: unknown option "${a}". ${USAGE}\n`); return 2; }
+    if (!known.has(a)) { io.err(`burgee drill: unknown option "${a}".\n${USAGE}\n`); return 2; }
     if (a === "--check" && (args[i + 1] === undefined || args[i + 1]!.startsWith("--"))) continue;
     if (a !== "--verbose") i++;
   }
@@ -101,6 +147,7 @@ export async function drillMain(args: readonly string[], io: DrillIo): Promise<n
     io.out(formatFrameworkRecord(record, { verbose }));
     return record.ok ? 0 : 1;
   }
-  io.out(formatScorecard(report, { verbose }));
+  const record = formatScorecard(report, { verbose });
+  io.out(io.view === "summary" && !verbose ? formatDrillSummary(report, record, io.color, io.theme) : record);
   return report.ok ? 0 : 1;
 }

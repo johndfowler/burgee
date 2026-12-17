@@ -55,7 +55,7 @@ describe("hybrid signatures: the default for a new ledger", () => {
     expect(Buffer.from(recs[0].pqKey, "base64")).toHaveLength(1952);
     const r = verifyLedger(text, { publicKeyPem: readFileSync(keyFile + ".pub", "utf8"), pqPublicKeyJwk: readFileSync(keyFile + ".mldsa.pub", "utf8") });
     expect(r).toMatchObject({ ok: true, count: 4, decisions: 3, alg: HYBRID_ALG, pqKeyId: expect.stringMatching(/^[0-9a-f]{16}$/) });
-    expect(formatVerify("d.jsonl", r)).toMatch(/^burgee: ledger OK {2}d\.jsonl {2}4 records \(3 decisions\) {2}Ed25519\+ML-DSA-65 {2}key [0-9a-f]{16}$/m);
+    expect(formatVerify("d.jsonl", r)).toMatch(/^burgee: ✓ ledger OK {2}4 records \(3 decisions\), Ed25519\+ML-DSA-65\n {8}file {2}d\.jsonl\n {8}key {3}[0-9a-f]{16}$/m);
   });
 
   it("an existing hybrid ledger continues as hybrid; a mismatched ML-DSA-65 key or a request to continue as Ed25519 is an error", () => {
@@ -177,7 +177,7 @@ describe("old ledgers: version 1, Ed25519 only", () => {
     const text = fixture("ledger-v1-ed25519.jsonl");
     const r = verifyLedger(text);
     expect(r).toMatchObject({ ok: true, count: 4, decisions: 2, alg: "Ed25519", head: "48abfbf74c81fab2015d99d42c2d076c6277f2dc66b7aa5256fb4a2e05fa8313" });
-    expect(formatVerify("old.jsonl", r)).toMatch(/ {2}Ed25519 {2}key 1969f68acaa4fae3$/m);
+    expect(formatVerify("old.jsonl", r)).toMatch(/, Ed25519\n {8}file {2}old\.jsonl\n {8}key {3}1969f68acaa4fae3$/m);
     expect(verifyLedger(text.replace('"decision":"deny"', '"decision":"allow"'))).toMatchObject({ ok: false, brokenSeq: 3 });
   });
 

@@ -13,81 +13,43 @@ import { parseArgs } from "node:util";
 import type { IntentResult } from "./intent-token.js";
 import type { SelfCheck } from "./integrity.js";
 import { VERSION } from "./telemetry.js";
+import { fileErrorText } from "./user-error.js";
 
 const HELP = `burgee ${VERSION}: a host-agnostic blast-radius gate for coding agents.
-
-Before your coding agent does something, burgee checks how much damage it could do,
-and stops it past a limit you set.
+Before each step your agent takes, burgee runs it, asks you, or refuses it,
+by fixed written rules. No model, no network.
 
 Usage:
-  burgee [options] -- <agent command> [args...]
-  burgee -- fx acp --ask
+  burgee [options] -- <agent command> [args...]    gate an ACP agent
+  burgee hook claude|codex [--config <file>]       pre-action hook
   burgee drill [--framework <id>] [--case <prefix>] [--verbose]
-                         Run the bundled attack-chain drill, or a framework record (aarm, acsc-agentic,
-                         attack-enterprise, csa-aicm, csa-maestro, csa-redteam), offline. Exit 1 on a miss.
-  burgee drill --check [burgee.json]
-                         Check the "frameworks" manifest in burgee.json, and that no preset, scope, routine
-                         command, or plan in it lowers a tier 3 step. Exit 1 on a failure. For CI.
-  burgee hook claude|codex [--config burgee.json] [--no-person]
-                         A pre-action hook for Claude Code (PreToolUse) or Codex CLI (PreToolUse, PermissionRequest):
-                         reads one hook event as JSON on stdin and answers in the harness's own words (tier 1 no
-                         answer, tier 2 ask, tier 3 deny; Codex cannot ask from PreToolUse, so tier 2 is refused
-                         there). Fails closed. Setup: docs/harness-hooks.md.
-  burgee hook claude --install --preset team (--managed | --project [dir] | --file <path>) [--dry-run]
-                         Team setup in one command: Claude Code's own settings (bypass and auto mode off, network
-                         tools and credential reads denied, managed hooks only, sandbox on) plus burgee as the hook.
-                         Only tightens; shows each change and backs up the old file. burgee hook codex --install
-                         --preset team prints the Codex requirements.toml equivalent. docs/team-setup.md.
-  burgee replay <session.jsonl> [--config burgee.json]
-                         Re-score a recorded ACP session through today's rules and settings, offline: what
-                         would change, the questions you were asked and which your settings would cover.
-  burgee acs --secret-file <file> --key-id <label> [--config burgee.json] [--port 8787]
-                         Experimental: answer an OWASP Agent Control Standard (ACS) adapter as its Guardian, over
-                         HTTP on loopback. burgee acs --help for the options. Not a conformance claim.
+                                                   run the bundled drill
+  burgee drill --check [burgee.json]               check the manifest (CI)
+  burgee hook claude --install --preset team       one-command team setup
+  burgee replay <session.jsonl> [--config <file>]  re-score a recording
+  burgee acs --secret-file <f> --key-id <label>    ACS Guardian (experimental)
+  burgee --verify-ledger <file>                    check a decision ledger
+
+Examples:
+  burgee -- fx acp --ask
+  burgee drill --case attack-t1105
+  burgee hook claude < event.json
 
 Options:
-  --config <file>        Settings file (default: ./burgee.json when it exists)
-  --remote               Also ask the scorer server (mcp.johndfowler.com) for a second opinion.
-                         It can raise a tier, never lower it. Sends only eight numbers and yes/no answers.
-  --no-person            Nobody can answer prompts (for example in CI). Tier 2 is refused.
-  --trace-file <file>    Write one OpenTelemetry span per decision to a local JSON Lines file
-                         (also turns the decision ledger on beside it: spans.jsonl -> spans.ledger.jsonl)
-  --ledger <file>        Keep a signed, hash-chained decision ledger (JSON Lines). Key: <file>.key (mode 0600)
-  --verify-ledger <file> Check a ledger by replaying its chain, then exit: 0 when intact, 1 at the first broken record
-  --ledger-key <file>    With --verify-ledger: the Ed25519 public key to pin (<ledger>.key.pub)
-  --ledger-pq-key <file> With --verify-ledger: the ML-DSA-65 public key to pin (<ledger>.key.mldsa.pub); also
-                         requires the ledger to be hybrid (Ed25519+ML-DSA-65), so a downgraded rewrite fails
-  --anchor <file>        With --verify-ledger: check every head saved in <file> is still in the ledger, then add the
-                         current head. Keep the file where the agent cannot write it
-                         On exit, burgee prints the ledger's head hash; copy it off the machine.
-  --approval-url <url>   Delegate Tier-2 approvals to a remote HTTPS webhook (or localhost)
-  --events-url <url>     Ship closed-set decision and notice events off the hot path
-  --quiet                No status line and no decision notes on stderr
-                         (same as "quiet": true in burgee.json, or BURGEE_QUIET=1)
-  --no-color             No colors (same as NO_COLOR=1)
-  -h, --help             Show this help
-  -v, --version          Show the version
+  --config <file>        settings file (default ./burgee.json)
+  --no-person            nobody can answer (CI): tier 2 is refused too
+  --remote               second opinion from the scorer server; raises only
+  --ledger <file>        keep a signed, hash-chained decision ledger
+  --trace-file <file>    one OpenTelemetry span per decision (JSON Lines)
+  --approval-url <url>   send tier 2 questions to an HTTPS webhook
+  --events-url <url>     ship closed-set decision events off the hot path
+  --quiet                no status line or decision notes
+  --no-color             no colors (same as NO_COLOR=1)
+  -h, --help             this help        -v, --version   the version
 
-Self-check (on by default; "selfCheck": false in burgee.json turns it off): burgee pins the SHA-256 of its settings
-file and its own program files at start and checks them before each decision. If one changed, it refuses every action
-until it is restarted, and records the change in the ledger. It detects changes to itself and fails closed; it is
-tamper-resistant only when its files belong to another operating-system user (docs/separate-user.md).
-
-Declared plan (optional, in burgee.json "plan"): a short list of allowed actions for one task, with an
-optional expiry, or a signed intent token (intent+jwt) that carries it, verified offline against local public keys.
-A token can only narrow what burgee.json allows; an invalid or expired one is ignored and its reason recorded.
-A call outside the plan is handed back to you with a plain summary (planned versus actual); after
-plan.returnToUser.maxDrift such calls (default 3) the session is stopped. A drift summary is printed at the end.
-
-Decision notes and status line (stderr only; stdout carries the protocol):
-  burgee: REFUSED   tier 3  run a shell command           deny · tier_3 · budget 2/100
-                    ATT&CK  T1105 Ingress Tool Transfer → T1059 Command and Scripting Interpreter
-                    why     Downloads code and runs it.
-  🚩 burgee · standard · 12 ran · 1 waiting · 0 blocked
-  Redrawn in place on a terminal, one plain line per change otherwise. The words carry the meaning without colors.
-  Colors on a terminal only, or with FORCE_COLOR; NO_COLOR or --no-color turns them off. Basic ANSI colors only,
-  picked for 4.5:1 contrast on the background: set BURGEE_THEME=dark or light (or let the terminal's COLORFGBG say).
-  Without either, burgee uses bold only, no hue.
+Ledger: --verify-ledger <file> [--ledger-key <pub>] [--ledger-pq-key <pub>]
+        [--anchor <file>]
+Every option, the self-check, plans, and colors: docs/cli.md
 `;
 
 const argv = process.argv.slice(2);
@@ -95,7 +57,9 @@ const argv = process.argv.slice(2);
 if (argv[0] === "replay" || argv[0] === "--replay") {
   const { replayMain } = await import("./replay.js");
   let text = "";
-  const code = replayMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s) });
+  const { colorOn, terminalTheme } = await import("./status.js");
+  const tty = Boolean(process.stdout.isTTY);
+  const code = replayMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s), color: colorOn({ tty, env: process.env }), theme: terminalTheme(process.env) });
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
   process.exit(code);
 }
@@ -121,7 +85,12 @@ if (argv[0] === "hook") {
 if (argv[0] === "drill" || argv[0] === "--drill") {
   const { drillMain } = await import("./drill-cli.js");
   let text = "";
-  const code = await drillMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s) });
+  const { colorOn, noColor, terminalTheme } = await import("./status.js");
+  const args = argv.slice(1).filter((a) => a !== "--no-color");
+  const tty = Boolean(process.stdout.isTTY), off = noColor(process.env) || args.length !== argv.length - 1;
+  const io = { out: (s: string) => { text += s; }, err: (s: string) => process.stderr.write(s), view: tty && !off ? "summary" as const : "record" as const,
+    color: colorOn({ tty, env: process.env, noColorFlag: off }), theme: terminalTheme(process.env) };
+  const code = await drillMain(args, io);
   /* Exit only after a long record piped to another program (| less, | tail) is written out in full. */
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
   process.exit(code);
@@ -134,7 +103,9 @@ if (argv[0] === "acs") {
 const split = argv.indexOf("--");
 const own = split === -1 ? argv : argv.slice(0, split);
 const agentCmd = split === -1 ? [] : argv.slice(split + 1);
-const { values } = parseArgs({
+let parsed: ReturnType<typeof parseOwn>;
+function parseOwn(args: string[]) {
+  return parseArgs({
   args: own,
   options: {
     config: { type: "string" }, remote: { type: "boolean" }, "no-person": { type: "boolean" },
@@ -144,7 +115,16 @@ const { values } = parseArgs({
     quiet: { type: "boolean" }, "no-color": { type: "boolean" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
   strict: true,
-});
+  });
+}
+/* A mistyped option is a user error: one plain line and the exit code for usage, never a stack trace. */
+try { parsed = parseOwn(own); }
+catch (e) {
+  const m = /'([^']+)'/.exec((e as Error).message);
+  process.stderr.write(`burgee: ${m ? `unknown or incomplete option ${m[1]}` : "could not read the options"}. Run burgee --help.\n`);
+  process.exit(2);
+}
+const { values } = parsed;
 if (values.help) { process.stdout.write(HELP); process.exit(0); }
 if (values.version) { process.stdout.write(VERSION + "\n"); process.exit(0); }
 const { checkAnchor, formatAnchor, formatVerify, loadOrCreateKey, openLedger, parseAnchor, receiptIdentity, verifyLedger } = await import("./ledger.js");
@@ -169,7 +149,7 @@ if (values["verify-ledger"]) {
       process.exit(a.ok ? 0 : 1);
     }
     process.exit(0);
-  } catch (e) { process.stderr.write(`burgee: ${(e as Error).message}\n`); process.exit(2); }
+  } catch (e) { process.stderr.write(`burgee: ${fileErrorText(e).replace(/^burgee: /, "")}\n`); process.exit(2); }
 }
 if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
 

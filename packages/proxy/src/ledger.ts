@@ -440,9 +440,10 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
 
 /* What --verify-ledger prints: two lines. OK names the head hash to ship off the machine; BROKEN names the first bad record. */
 export function formatVerify(file: string, r: VerifyResult): string {
+  /* Short rows that fit 80 columns: the verdict first, then the file, key, and head (or the problem) under it. */
   return r.ok
-    ? `burgee: ledger OK  ${file}  ${r.count} records (${r.decisions} decisions)  ${r.alg}  key ${r.keyId}\n        head ${r.head}`
-    : `burgee: ledger BROKEN  ${file}  at seq ${r.brokenSeq} (line ${r.line}), ${r.count} records before it verified\n        ${r.problem}`;
+    ? `burgee: ✓ ledger OK  ${r.count} records (${r.decisions} decisions), ${r.alg}\n        file  ${file}\n        key   ${r.keyId}\n        head  ${r.head}`
+    : `burgee: ✗ ledger BROKEN at seq ${r.brokenSeq} (line ${r.line}), ${r.count} records before it verified\n        file  ${file}\n        why   ${r.problem}`;
 }
 
 /* 1.0 item 11: anchoring. An anchor file is JSON Lines of {"seq","hash"} heads, one per verify, kept where the agent
@@ -489,6 +490,6 @@ export function checkAnchor(ledgerText: string, anchors: readonly AnchorHead[]):
 
 export function formatAnchor(file: string, r: AnchorResult): string {
   return r.ok
-    ? `burgee: anchor OK  ${file}  ${r.checked} anchored head${r.checked === 1 ? "" : "s"} matched${r.appended ? `; head seq ${r.head.seq} added` : "; nothing new to add"}`
-    : `burgee: anchor BROKEN  ${file}  after ${r.checked} matched\n        ${r.problem}`;
+    ? `burgee: ✓ anchor OK  ${r.checked} anchored head${r.checked === 1 ? "" : "s"} matched${r.appended ? `; head seq ${r.head.seq} added` : "; nothing new to add"}\n        file  ${file}`
+    : `burgee: ✗ anchor BROKEN after ${r.checked} matched\n        file  ${file}\n        why   ${r.problem}`;
 }

@@ -37,7 +37,7 @@ export type HookAnswer = { code: number; stdout: string; stderr: string; tier?: 
 
 /* The most a hook reads from stdin. A larger payload is refused (fail closed), not cut. */
 export const MAX_HOOK_INPUT = 8 * 1024 * 1024;
-const USAGE = "Usage: burgee hook claude|codex [--config burgee.json] [--no-person]   (reads one hook event as JSON on stdin)\n       burgee hook claude|codex --install --preset team ...   (team setup in one command: docs/team-setup.md)";
+const USAGE = "Usage: burgee hook claude|codex [--config burgee.json] [--no-person]\n       (reads one hook event as JSON on stdin)\n       burgee hook claude|codex --install --preset team ...\n       (team setup in one command: docs/team-setup.md)";
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
@@ -165,8 +165,9 @@ function drivingSignal(signals: readonly Signal[]): Signal | undefined {
 function reasonOf(tier: 1 | 2 | 3, signals: readonly Signal[], attack: readonly string[], noPerson: boolean): string {
   const head = tier === 3 ? "burgee refused this step (tier 3)" : noPerson ? "burgee refused this step (tier 2: it needs a person's yes, and nobody can answer here)" : "burgee asks a person before this step (tier 2)";
   const d = drivingSignal(signals);
-  const why = d ? ` ${FACTS[d].means.split(/(?<=\.)\s/)[0]}` : "";
-  return `${head}. Signals: ${signals.join(", ") || "none"}.${attack.length ? ` ATT&CK: ${attack.join(", ")}.` : ""}${why}`;
+  /* Why first (the rule's short first sentence), then the codes, so the person and the model read the reason before the ids. */
+  const why = d ? ` Why: ${FACTS[d].means.split(/(?<=\.)\s/)[0]}` : "";
+  return `${head}.${why} Signals: ${signals.join(", ") || "none"}.${attack.length ? ` ATT&CK: ${attack.join(", ")}.` : ""}`;
 }
 
 const refuseLine = (why: string): HookAnswer => ({ code: 2, stdout: "", stderr: `burgee: ${why}; refused (fail closed)\n`, action: "refuse" });

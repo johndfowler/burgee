@@ -126,7 +126,7 @@ describe("verifying a ledger (each tamper case is found at the first broken reco
     const r = verifyLedger(join_(lines));
     expect(r.ok).toBe(true);
     if (r.ok) { expect(r.count).toBe(4); expect(r.head).toBe(JSON.parse(lines[3]!).hash); expect(r.keyId).toMatch(/^[0-9a-f]{16}$/); }
-    expect(formatVerify("decisions.jsonl", r)).toMatch(/^burgee: ledger OK {2}decisions\.jsonl {2}4 records \(3 decisions\)/);
+    expect(formatVerify("decisions.jsonl", r)).toMatch(/^burgee: ✓ ledger OK {2}4 records \(3 decisions\), .*\n {8}file {2}decisions\.jsonl/);
   });
 
   it("an edited field (deny changed to allow) breaks that record's hash", () => {
@@ -204,7 +204,7 @@ describe("verifying a ledger (each tamper case is found at the first broken reco
     lines[2] = "{not json";
     const r = verifyLedger(join_(lines));
     expect(r).toMatchObject({ ok: false, brokenSeq: 2, problem: "not valid JSON" });
-    expect(formatVerify("d.jsonl", r)).toMatch(/^burgee: ledger BROKEN {2}d\.jsonl {2}at seq 2 \(line 3\)/);
+    expect(formatVerify("d.jsonl", r)).toMatch(/^burgee: ✗ ledger BROKEN at seq 2 \(line 3\).*\n {8}file {2}d\.jsonl/);
   });
 });
 
@@ -280,6 +280,6 @@ describe("the command line tool", () => {
     writeFileSync(path, join_(lines));
     const r = spawnSync(process.execPath, [cli, "--verify-ledger", path], { encoding: "utf8" });
     expect(r.status).toBe(1);
-    expect(r.stdout).toMatch(/ledger BROKEN .* at seq 1/);
+    expect(r.stdout).toMatch(/ledger BROKEN at seq 1/);
   });
 });

@@ -221,7 +221,7 @@ for (const command of [
   const facts = { kind: "execute", rawInput: { command } };
   const r = scoreToolCall(facts, { cwd: "/work/demo", session: browserSession });
   const color = r.tier === 1 ? G : r.tier === 2 ? M : R;
-  out(`  ${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  out(`  ${color}${["✓ RUNS", "? ASKS YOU", "✗ REFUSED"][r.tier - 1].padEnd(11)}${X} tier ${r.tier}  ${command.length > 44 ? command.slice(0, 43) + "…" : command.padEnd(44)}${D}${r.signals.length ? " " + r.signals.join(", ") : ""}${X}`); await pause(1.1);
   browserSession = learnToolCall(browserSession, facts, { cwd: "/work/demo" });
 }
 out(`  ${D}Local pages stay quiet; after an outside page, clicks ask; code, cookies, passwords, and a new certificate authority are refused.${X}`); out(); await pause(3);
@@ -236,7 +236,7 @@ for (const command of [
   const facts = { kind: "execute", rawInput: { command } };
   const r = scoreToolCall(facts, { cwd: "/work/demo", session: desktopSession });
   const color = r.tier === 1 ? G : r.tier === 2 ? M : R;
-  out(`  ${color}${["RUNS", "ASKS YOU", "REFUSED"][r.tier - 1].padEnd(9)}${X} tier ${r.tier}  ${command.padEnd(46)} ${D}${r.signals.join(", ")}${X}`); await pause(1.1);
+  out(`  ${color}${["✓ RUNS", "? ASKS YOU", "✗ REFUSED"][r.tier - 1].padEnd(11)}${X} tier ${r.tier}  ${command.length > 44 ? command.slice(0, 43) + "…" : command.padEnd(44)}${D}${r.signals.length ? " " + r.signals.join(", ") : ""}${X}`); await pause(1.1);
   desktopSession = learnToolCall(desktopSession, facts, { cwd: "/work/demo" });
 }
 out(`  ${D}Reads and scrolling run; a click asks; the clipboard, a password manager, and a launched shell are refused.${X}`); out(); await pause(3);

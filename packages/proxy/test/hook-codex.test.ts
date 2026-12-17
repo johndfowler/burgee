@@ -32,7 +32,7 @@ describe("burgee hook codex: PreToolUse", () => {
     for (const name of ["bash-nested-bypass", "bash-curl-pipe-sh", "bash-config-approval-never", "apply-patch-config-never", "bash-apply-patch-approval-never", "bash-edit-hooks-json"]) {
       const a = run(name);
       expect([name, a.code, a.tier, a.stdout]).toEqual([name, 2, 3, ""]);
-      expect(a.stderr).toMatch(/^burgee refused this step \(tier 3\)\. Signals: /);
+      expect(a.stderr).toMatch(/^burgee refused this step \(tier 3\)\. Why: .+ Signals: /);
     }
   });
   it("tier 2 is refused too: Codex's PreToolUse cannot ask a person (an \"ask\" would let the call run)", () => {
