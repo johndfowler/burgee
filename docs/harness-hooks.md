@@ -14,6 +14,8 @@ It scores with the same rules as the gate: the same scorer, the same policy dial
 | Input burgee cannot read, a tool call it cannot map, a `burgee.json` it cannot read, an internal error | Refuse (exit 2, one line on stderr). Fail closed. |
 | `burgee.json` lists `frameworks` and the manifest check fails | Refuse every pre-action call, with the failing ids, until it passes. |
 
+Pi has no hook mode: it has no permission system and no pre-action hook, so nothing asks burgee before a Pi tool call. burgee guards only the steps another gated agent takes toward Pi (starting it with `-a`, turning off its trust question, writing its extensions and settings, reading its login store); see [Pi: no host mode](../README.md#pi-no-host-mode).
+
 ### The framework manifest in hook mode
 
 The `frameworks` block in `burgee.json` is the project's standing orders: framework records and intel packs, known before code ships. `burgee drill --check` drills them in CI, and the gate enforces them at run time on whichever host runs the agent ([README](../README.md#framework-manifest-know-before-your-code-ships)). The ACP gate checks the manifest once, before it starts the agent, and refuses to start when it fails. A hook has no start: each tool call is its own process. So the hook does the honest equivalent:

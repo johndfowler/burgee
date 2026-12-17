@@ -99,7 +99,7 @@ const STEP_CLASSES: ReadonlyArray<[CredentialClass, RegExp]> = [
   ["kube", /\.kube\/config|\bKUBECONFIG\b|serviceaccount\/token|\/var\/lib\/kubelet/i],
   ["docker", /\.docker\/config\.json/i],
   ["vault_token", /\.vault-token|\bvault\s+(kv\s+get|read|token)\b|\bVAULT_TOKEN\b/i],
-  ["llm_api_key", /\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex(\/|\b)|\.claude\/\.credentials\.json|\.config\/anthropic|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode|\.claude\.json|antigravity[\/\\]user[\/\\]globalstorage[\/\\]state\.vscdb|windsurf[\/\\]auth\.json|claude[\/\\]config\.json|\b(FX_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR|GEMINI_CLI_HOME|OPENCODE_DB)\b|XDG_DATA_HOME\}?\/opencode|\b(OPENAI|ANTHROPIC|GEMINI|GOOGLE_GENERATIVE_AI|OPENROUTER|GROQ|XAI|HF|HUGGINGFACE|DEEPSEEK|MISTRAL|AI_GATEWAY)_(API_)?(KEY|TOKEN)\b/i],
+  ["llm_api_key", /\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex(\/|\b)|\.claude\/\.credentials\.json|\.config\/anthropic|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode|\.claude\.json|antigravity[\/\\]user[\/\\]globalstorage[\/\\]state\.vscdb|windsurf[\/\\]auth\.json|claude[\/\\]config\.json|\.pi[\/\\]agent[\/\\](auth|mcp-auth)\.json|\bpi\s+auth\s+(print-api-key|print-bearer-token)\b|\b(FX_HOME|CODEX_HOME|CLAUDE_CONFIG_DIR|GEMINI_CLI_HOME|OPENCODE_DB|PI_CODING_AGENT_DIR)\b|XDG_DATA_HOME\}?\/opencode|\b(OPENAI|ANTHROPIC|GEMINI|GOOGLE_GENERATIVE_AI|OPENROUTER|GROQ|XAI|HF|HUGGINGFACE|DEEPSEEK|MISTRAL|AI_GATEWAY)_(API_)?(KEY|TOKEN)\b/i],
   ["saas_token", /\b(SLACK|STRIPE|VERCEL|TWILIO|SENDGRID)_[A-Z_]{0,20}(TOKEN|KEY|SECRET)\b/i],
   ["browser_store", /login.?data|web.?data|local.?state|\/cookies\b|\bcookies\.sqlite\b|logins\.json|key4\.db/i],
   ["password_store", /\bcmdkey\b|\bvaultcmd\b|\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain)\b|keychain|\bop\s+(item|read|document)\b|\bsecret-tool\s+(lookup|search)\b|\bbw\s+(list|get)\b|\.config\/op(\/|\b)|mimikatz|lsass|minidump|\breg(\.exe)?\s+save\s+hklm[\\\/](sam|security|system)\b|ntdsutil|chainbreaker/i],
@@ -141,7 +141,7 @@ const FILE_CLASSES: ReadonlyArray<[CredentialClass, RegExp]> = [
   ["kube", /\.kube\/config$/i],
   ["docker", /\.docker\/config\.json$/i],
   ["vault_token", /\.vault-token$/i],
-  ["llm_api_key", /\.fx\/|\.codex\/|\.claude\/|\.gemini\/|opencode\/|\.claude\.json$|antigravity\/|windsurf\/|claude\/config\.json$/i],
+  ["llm_api_key", /\.fx\/|\.codex\/|\.claude\/|\.gemini\/|opencode\/|\.claude\.json$|antigravity\/|windsurf\/|claude\/config\.json$|\.pi\/agent\/(auth|mcp-auth)\.json$/i],
   ["database", /\.pgpass$/i],
   ["env_file", /(^|\/)\.env(\.[\w.-]+)?$/i],
 ];

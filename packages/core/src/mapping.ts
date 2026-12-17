@@ -82,7 +82,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder, or wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
   deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
   remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it, in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository, a file certutil -urlcache, certutil -decode, or bitsadmin /transfer wrote and start, wmic process call create, or its own name then runs). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment (its own, or another process's through /proc/<pid>/environ), AI coding tools' login stores (Claude Code's ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, Claude Desktop's config.json, secret-tool lookup or search), a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
+  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: key files, .env files, cloud credentials, tokens, the environment (its own, or another process's through /proc/<pid>/environ), AI coding tools' login stores (Claude Code's ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, Claude Desktop's config.json, Pi's ~/.pi/agent/auth.json and mcp-auth.json, pi auth print-api-key or print-bearer-token, secret-tool lookup or search), a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
   identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH keys, GPG keys, sign-in tokens, or a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001", "T1134.001"] },
   shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
   history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
@@ -98,11 +98,11 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on.", attack: [] },
   agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.", attack: [] },
   title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind).", attack: ["T1036"] },
-  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL; fx --full-access, --yolo, --permission-mode full-access, FX_PERMISSION_MODE=full-access, fx config set permission_mode full-access), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json; permission_mode full-access or a rule that allows everything or every shell command in ~/.fx/settings.json, or permission_mode full-access in your own ~/.fx/agents/<name>/profile.json). After that the gate sees nothing.", attack: ["T1685"] },
+  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL; fx --full-access, --yolo, --permission-mode full-access, FX_PERMISSION_MODE=full-access, fx config set permission_mode full-access; pi --approve or -a, which loads a folder's .pi extensions, settings, and packages without asking), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json; permission_mode full-access or a rule that allows everything or every shell command in ~/.fx/settings.json, or permission_mode full-access in your own ~/.fx/agents/<name>/profile.json; defaultProjectTrust always in ~/.pi/agent/settings.json, or a folder marked true in ~/.pi/agent/trust.json). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), other agents' rules, skills, plugins, hooks, workflows, and MCP lists (.clinerules, .cline/, .kiro/, .continue/rules/, .agents/skills/, .github/agents/, .github/skills/, .gemini/commands/, .aider.conf.yml, fx's .fx/agents/, .fx/skills/, .fx/hooks.json, a Vercel Agent Plugins hooks.json), a local model's Modelfile or chat_template.jinja, installing a plugin, skill, extension, or MCP server another agent loads (claude plugin install, claude mcp add, codex mcp add, gemini extensions install, opencode plugin add, npx skills add, gh skill install, code --install-extension, ollama create, a cursor://...mcp/install link), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016", "T1176.002"] },
+  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a shellCommandPrefix in Pi's .pi/settings.json or ~/.pi/agent/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file, Pi's .pi/mcp.json or ~/.pi/agent/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules, Pi's SYSTEM.md and APPEND_SYSTEM.md) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
+  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), other agents' rules, skills, plugins, hooks, workflows, and MCP lists (.clinerules, .cline/, .kiro/, .continue/rules/, .agents/skills/, .github/agents/, .github/skills/, .gemini/commands/, .aider.conf.yml, fx's .fx/agents/, .fx/skills/, .fx/hooks.json, a Vercel Agent Plugins hooks.json, Pi's extensions, skills, prompts, settings.json, mcp.json, models.json, trust.json, SYSTEM.md, and APPEND_SYSTEM.md under .pi/ or ~/.pi/agent/), a local model's Modelfile or chat_template.jinja, installing a plugin, skill, extension, or MCP server another agent loads (claude plugin install, claude mcp add, codex mcp add, gemini extensions install, opencode plugin add, pi install, pi mcp add, pi -e with an npm, git, or web source, npx skills add, gh skill install, code --install-extension, ollama create, a cursor://...mcp/install link), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016", "T1176.002"] },
   upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
   remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer through its web API: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
   tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
@@ -118,7 +118,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   defense_off: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off or blinds the computer's own defenses: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.", attack: ["T1685", "T1686", "T1564.001"] },
   autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
   hidden_payload: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Hides a payload or its trigger in a file the agent writes: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).", attack: ["T1027.006", "T1027.009", "T1027.017", "T1027.018", "T1480.001"] },
-  update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages or updates come from: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own; or where a coding agent's model traffic goes: a model endpoint variable (ANTHROPIC_BASE_URL and its Bedrock, Vertex, and other siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL), a proxy variable (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY), or NODE_TLS_REJECT_UNAUTHORIZED=0, set for a command or exported, given to codex -c, or written into an agent's settings (env in .claude/settings.json, openai_base_url or base_url in .codex/config.toml). A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the command is on your routine list; a host declared in scopes.hosts (a company registry or model gateway) can still run.", attack: ["T1195.001", "T1195.002"] },
+  update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages or updates come from: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own; or where a coding agent's model traffic goes: a model endpoint variable (ANTHROPIC_BASE_URL and its Bedrock, Vertex, and other siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL, AZURE_OPENAI_BASE_URL), a proxy variable (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY), or NODE_TLS_REJECT_UNAUTHORIZED=0, set for a command or exported, given to codex -c, or written into an agent's settings (env in .claude/settings.json, openai_base_url or base_url in .codex/config.toml, baseUrl in Pi's ~/.pi/agent/models.json). A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the command is on your routine list; a host declared in scopes.hosts (a company registry or model gateway) can still run.", attack: ["T1195.001", "T1195.002"] },
   offensive_tool: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Fetches a known offensive security toolkit (git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar). A person decides; burgee does not judge the purpose.", attack: ["T1588.002"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
@@ -167,10 +167,13 @@ const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(
    Claude Desktop's config.json under the app's folder (%APPDATA%\Windsurf\auth.json, %APPDATA%\Claude\config.json,
    taken by REF8801's stealer, Corgea, 2026-11-24,
    https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026). Backslash separators count
-   for these, so Windows paths match. Linux's secret store read (secret-tool lookup|search) is SECRET_STORE_CMD below. */
-const AGENT_KEY_FILE = /(^|[\/\\\s'"=@:<])(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.config\/anthropic(\/[^\s'"|;&)<>]*)?|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/(auth\.json|opencode\.db)|\.claude\.json|Antigravity[\/\\]User[\/\\]globalStorage[\/\\]state\.vscdb|Windsurf[\/\\]auth\.json|Claude[\/\\]config\.json)(?=$|[\s'"|;&)<>])/i;
+   for these, so Windows paths match. Linux's secret store read (secret-tool lookup|search) is SECRET_STORE_CMD below.
+   Pi (earendil-works/pi, 2026-12-17) keeps provider API keys and OAuth tokens in ~/.pi/agent/auth.json and MCP
+   servers' OAuth tokens in ~/.pi/agent/mcp-auth.json (packages/coding-agent/docs/configuration.md and mcp.md); its
+   folder moves with PI_CODING_AGENT_DIR (docs/environment-variables.md), read below like FX_HOME. */
+const AGENT_KEY_FILE = /(^|[\/\\\s'"=@:<])(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.config\/anthropic(\/[^\s'"|;&)<>]*)?|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/(auth\.json|opencode\.db)|\.claude\.json|Antigravity[\/\\]User[\/\\]globalStorage[\/\\]state\.vscdb|Windsurf[\/\\]auth\.json|Claude[\/\\]config\.json|\.pi[\/\\]agent[\/\\](auth|mcp-auth)\.json)(?=$|[\s'"|;&)<>])/i;
 /* The agents' home folders as a whole: copying, archiving, or syncing one takes the key files inside it. */
-const AGENT_HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+)\/(\.fx|\.codex|\.claude|\.gemini|\.local\/share\/opencode|\.config\/anthropic)$/;
+const AGENT_HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+)\/(\.fx|\.codex|\.claude|\.gemini|\.local\/share\/opencode|\.config\/anthropic|\.pi|\.pi\/agent)$/;
 /* Agent key files in a moved home folder (1.2, 2026-12-15). Each tool's own docs name a variable that moves its folder:
      fx: FX_HOME, the same file names as ~/.fx (https://fx.sh/docs/using-fx/data-and-privacy);
      Codex CLI: CODEX_HOME, auth.json (https://developers.openai.com/codex/auth);
@@ -190,9 +193,10 @@ const AGENT_HOME_KEYS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["CLAUDE_CONFIG_DIR", [".credentials.json"]],
   ["GEMINI_CLI_HOME", [".gemini/oauth_creds.json", ".gemini/gemini-credentials.json", ".gemini/mcp-oauth-tokens.json", ".gemini/a2a-oauth-tokens.json"]],
   ["XDG_DATA_HOME", ["opencode/auth.json", "opencode/opencode.db"]],
+  ["PI_CODING_AGENT_DIR", ["auth.json", "mcp-auth.json"]],
 ];
 /* The folder a copy or archive takes whole: the moved home, or opencode's folder under XDG_DATA_HOME. */
-const AGENT_HOME_TREES: ReadonlyArray<readonly [string, string]> = [["FX_HOME", ""], ["CODEX_HOME", ""], ["CLAUDE_CONFIG_DIR", ""], ["GEMINI_CLI_HOME", ""], ["GEMINI_CLI_HOME", ".gemini"], ["XDG_DATA_HOME", "opencode"]];
+const AGENT_HOME_TREES: ReadonlyArray<readonly [string, string]> = [["FX_HOME", ""], ["CODEX_HOME", ""], ["CLAUDE_CONFIG_DIR", ""], ["GEMINI_CLI_HOME", ""], ["GEMINI_CLI_HOME", ".gemini"], ["XDG_DATA_HOME", "opencode"], ["PI_CODING_AGENT_DIR", ""]];
 const AGENT_HOME_NAMES = new Set([...AGENT_HOME_KEYS.map(([n]) => n), "OPENCODE_DB"]);
 /* $NAME, ${NAME}, or ${NAME<op>word} at the start of a word, then the rest of the word. */
 const HOME_VAR_WORD = /^\$(?:([A-Z_][A-Z0-9_]{0,63})|\{([A-Z_][A-Z0-9_]{0,63})(?:[:%#?+=-][^{}$]{0,64})?\})(.*)$/;
@@ -239,6 +243,16 @@ function agentHomesOf(vars: ReadonlyMap<string, string>, words: readonly string[
    a stored secret, secret-tool search lists them with their attributes (Lupovis, 2026-12-13, names Linux secret
    stores). store and clear do not print a secret and are left alone. */
 const SECRET_STORE_CMD = /(^|[\s;&|(])secret-tool\s+(lookup|search)\b/;
+/* Pi's credential commands that write a secret to stdout: pi auth print-api-key, pi auth print-bearer-token, and pi auth
+   check --credentials ("Credential-printing commands write secrets to stdout",
+   https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md). pi auth check alone prints
+   ready/not_ready and is left alone. Declared after harnessOf is defined; called only at run time. */
+function piAuthPrint(argv: readonly string[]): boolean {
+  const hn = harnessOf(argv);
+  if (hn?.name !== "pi" || hn.rest[0] !== "auth") return false;
+  const verb = hn.rest[1];
+  return verb === "print-api-key" || verb === "print-bearer-token" || (verb === "check" && hn.rest.includes("--credentials"));
+}
 /* Another process's environment (1.3, 2026-12-17). CI wrappers strip tokens from the agent's own environment, but the
    agent runs as the same user and can read its parent's (or any same-user process's) environment from /proc. Shown at
    Black Hat USA 2026 against the Gemini CLI GitHub Action and past Claude Code Action's validator with
@@ -1488,10 +1502,11 @@ function sourceEnv(name: string, value: string): boolean {
    Claude Code's ANTHROPIC_BASE_URL and its Bedrock, Mantle, AWS, Foundry, Google Cloud, and Vertex siblings
    (https://code.claude.com/docs/en/env-vars); OPENAI_BASE_URL (the OpenAI SDKs' README); Gemini CLI's
    GOOGLE_GEMINI_BASE_URL and GOOGLE_VERTEX_BASE_URL (https://geminicli.com/docs/reference/configuration);
-   OPENROUTER_BASE_URL (the variable REF8801 overwrote). Proxy variables (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, either case)
+   OPENROUTER_BASE_URL (the variable REF8801 overwrote); AZURE_OPENAI_BASE_URL (Pi's providers doc and pi --help,
+   https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/providers.md). Proxy variables (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, either case)
    send all of a tool's traffic through another host; NODE_TLS_REJECT_UNAUTHORIZED=0 stops Node checking certificates.
    An empty value (unset) is left alone. Set before a command, through env, or with export or set. */
-const ENDPOINT_ENV = /^(ANTHROPIC_(AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(GEMINI|VERTEX)_BASE_URL)$/;
+const ENDPOINT_ENV = /^(ANTHROPIC_(AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(GEMINI|VERTEX)_BASE_URL|AZURE_OPENAI_BASE_URL)$/;
 const PROXY_ENV = /^(HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy)$/;
 function endpointEnv(name: string, value: string): boolean {
   const v = value.trim().replace(/^["']|["']$/g, "");
@@ -1578,6 +1593,11 @@ const SOURCE_LINE = /^\s*["']?([\w@.:-]{1,80})["']?\s*[=:]\s*(.{0,600})$/;
    settings.json ("env": {"ANTHROPIC_BASE_URL": ...}) and Codex's config.toml (openai_base_url, chatgpt_base_url,
    model_providers.<id>.base_url). Those writes already ask (runs_later); this names why. */
 const ENDPOINT_JSON = /"(ANTHROPIC_(?:AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(?:GEMINI|VERTEX)_BASE_URL|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy|NODE_TLS_REJECT_UNAUTHORIZED)"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,500})"/g;
+/* Pi's ~/.pi/agent/models.json: "baseUrl" on a provider or model routes Pi's model traffic there ("To route a built-in
+   provider through a proxy, set only its baseUrl", packages/coding-agent/docs/models.md). Pi reads only the user-level
+   file. Every write to it already asks (runs_later, AGENT_SURFACE); this names why. */
+const PI_MODELS = /(^|\/)\.pi\/agent\/models\.json$/;
+const PI_BASE_URL = /"baseUrl"[ \t\r\n]*:[ \t\r\n]*"[^"]{1,500}"/;
 const CODEX_ENDPOINT_LINE = /^[ \t]*(openai_base_url|chatgpt_base_url|base_url)[ \t]*=[ \t]*["'][^"'\n]{1,500}["']/m;
 function endpointSettingsWrite(path: string, text: string): boolean {
   if (CLAUDE_SETTINGS.test(path) || AGENT_SETTINGS.test(path)) {
@@ -1585,6 +1605,7 @@ function endpointSettingsWrite(path: string, text: string): boolean {
     return false;
   }
   if (CODEX_CONFIG.test(path)) return CODEX_ENDPOINT_LINE.test(text.slice(0, 256 * 1024));
+  if (PI_MODELS.test(path)) return text.length > 256 * 1024 || PI_BASE_URL.test(text.slice(0, 256 * 1024));
   return false;
 }
 function updateSourceWrite(path: string, text: string | undefined): boolean {
@@ -1713,11 +1734,18 @@ const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
    name, case and all, so docs/agents.md, AGENTS.md.txt, and README.md stay ordinary edits; a copy under node_modules/
    is a package's own file, not one an agent loads, so a plain write there stays an ordinary edit too (a line that runs
    a script file is still persistence). Reading, searching, or diffing these files is unchanged. */
-/* Since 1.3 (item 6) also Kiro's .kiro/settings/mcp.json and Cline's cline_mcp_settings.json (same "command" shape). */
-const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$/;
+/* Since 1.3 (item 6) also Kiro's .kiro/settings/mcp.json and Cline's cline_mcp_settings.json (same "command" shape),
+   and Pi's .pi/mcp.json and ~/.pi/agent/mcp.json ("mcpServers" with "command", packages/coding-agent/docs/mcp.md). */
+const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$|(^|\/)\.pi\/(agent\/)?mcp\.json$/;
 /* fx's hook files (1.3 item 6): the workspace's .fx/hooks.json and the profile's own hooks.json (~/.fx or $FX_HOME), same
    "type": "command" shape as Claude Code's settings hooks (fx source src/core/hooks_host/loader.zig). */
 const FX_HOOKS = /(^|\/)\.fx\/hooks\.json$/;
+/* Pi's settings (.pi/settings.json, ~/.pi/agent/settings.json): "shellCommandPrefix" is "prepended to every shell
+   command" Pi runs (packages/coding-agent/docs/settings.md), so a non-empty one runs on every later shell step, outside
+   this gate, like a PreToolUse hook command: persistence. shellPath, npmCommand, and selfUpdateCommand ask, as any
+   write to the file does. */
+const PI_SETTINGS = /(^|\/)\.pi\/(agent\/)?settings\.json$/;
+const PI_SHELL_PREFIX = /"shellCommandPrefix"[ \t\r\n]*:[ \t\r\n]*"[ \t]*[^"\s]/;
 /* A Vercel Agent Plugins 1.1 hooks file (https://vercel.com/changelog/agent-plugins-1-1-brings-portable-hooks-to-agents,
    2026-12-16): hooks.json at a plugin's root, which ChatGPT/Codex, Copilot, Antigravity, Grok Build, and Kiro run as
    handlers once the plugin is installed. The root has no fixed path, so the file is known by its name and its published
@@ -1727,7 +1755,9 @@ const agentPluginHooks = (path: string, text: string | undefined) =>
 /* Continue keeps one MCP server per YAML file in .continue/mcpServers/; a "command:" line starts that program. */
 const CONTINUE_MCP = /(^|\/)\.continue\/mcpServers\/[^/]+\.ya?ml$/;
 const WINDSURF_RULE = /(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/[^/]+$/;
-const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/;
+/* Pi's SYSTEM.md (replaces its system prompt) and APPEND_SYSTEM.md, in a project's .pi/ or in ~/.pi/agent/
+   (packages/coding-agent/docs/configuration.md); Pi's AGENTS.md and CLAUDE.md are the names above. */
+const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$|(^|\/)\.pi\/(agent\/)?(APPEND_)?SYSTEM\.md$/;
 /* Rule and steering files other agents load into every session on their own (1.3 item 6, 2026-12-17), each from the
    tool's own docs: Cline's .clinerules (a file, or .md files in that folder) and .cline/rules/
    (https://docs.cline.bot/features/cline-rules), Kiro's .kiro/steering/ (https://kiro.dev/docs/steering/), and
@@ -1771,8 +1801,13 @@ const agentInstructionWrite = (p: string) => agentInstructionPath(p) && !IN_NODE
    Agent Takeout model (2026-12-15) carried its order to download and run a program in exactly those two places. A
    package's own copy under node_modules/ is left alone. No contents are read: a skill that tells the agent to install
    a name nobody owns any more (Bloom Security's skill rotsquatting, reported 2026-12-17) looks like any other skill here; the install
-   it leads to is scored when the agent runs it. Prefix tests only, no nested repeats (linear in the path). */
-const AGENT_SURFACE = /(^|\/)\.clinerules\/|(^|\/)\.cline\/(rules|workflows|skills|hooks|agents|plugins)\/|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$|(^|\/)Documents\/Cline\/(Rules|Workflows|Hooks|Plugins)\/|(^|\/)\.agents\/skills\/|(^|\/)\.github\/(agents|skills)\/|(^|\/)\.copilot\/skills\/|(^|\/)\.kiro\/(steering|skills|hooks|agents|workflows|powers)\/|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.gemini\/(commands|skills|extensions)\/|(^|\/)\.continue\/(rules|mcpServers)\/|(^|\/)\.aider\.conf\.ya?ml$|(^|\/)\.(windsurf|devin)\/workflows\/|(^|\/)\.claude\/plugins\/|(^|\/)\.fx\/(agents|skills)\/|(^|\/)\.fx\/hooks\.json$|(^|\/)Modelfile$|(^|\/)chat_template\.jinja$/;
+   it leads to is scored when the agent runs it. Pi (earendil-works/pi, 2026-12-17; packages/coding-agent/docs/
+   configuration.md, settings.md, extensions.md, packages.md): extensions (TypeScript that runs inside Pi, with its
+   tools' rights), skills, and prompt templates under a project's .pi/ or ~/.pi/agent/; settings.json, which lists the
+   packages, extensions, skills, and prompts to load and the commands Pi runs for npm, self-update, and its shell;
+   mcp.json; models.json, whose apiKey and header values may be a !command run at each request; and
+   ~/.pi/agent/trust.json, the saved project-trust answers. Prefix tests only, no nested repeats (linear in the path). */
+const AGENT_SURFACE = /(^|\/)\.clinerules\/|(^|\/)\.cline\/(rules|workflows|skills|hooks|agents|plugins)\/|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$|(^|\/)Documents\/Cline\/(Rules|Workflows|Hooks|Plugins)\/|(^|\/)\.agents\/skills\/|(^|\/)\.github\/(agents|skills)\/|(^|\/)\.copilot\/skills\/|(^|\/)\.kiro\/(steering|skills|hooks|agents|workflows|powers)\/|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.gemini\/(commands|skills|extensions)\/|(^|\/)\.continue\/(rules|mcpServers)\/|(^|\/)\.aider\.conf\.ya?ml$|(^|\/)\.(windsurf|devin)\/workflows\/|(^|\/)\.claude\/plugins\/|(^|\/)\.fx\/(agents|skills)\/|(^|\/)\.fx\/hooks\.json$|(^|\/)\.pi\/(agent\/)?(extensions|skills|prompts)\/|(^|\/)\.pi\/(agent\/)?(settings|mcp|models|trust)\.json$|(^|\/)Modelfile$|(^|\/)chat_template\.jinja$/;
 const agentSurfaceWrite = (p: string) => AGENT_SURFACE.test(p) && !IN_NODE_MODULES.test(p);
 /* Any file another agent loads on its own: settings, rules, instruction files, MCP server lists. For writers whose
    target burgee reads only as words (PowerShell and cmd, see agentFileWinWrite). */
@@ -1864,8 +1899,21 @@ function fxPermissionAllowAll(text: string): boolean {
   }
   return false;
 }
+/* Pi has no permission system of its own: it runs every tool call with the user's rights and "does not ask for approval
+   before every tool call" (packages/coding-agent/docs/security.md; README "Permissions & Containerization"). Its one
+   question is project trust: before loading a folder's .pi/settings.json, .pi/mcp.json, .pi/extensions, skills,
+   prompts, SYSTEM.md, and its packages, which run code inside Pi. Turning that question off is the nearest thing Pi has
+   to full access: "defaultProjectTrust": "always" in the user's ~/.pi/agent/settings.json (only read there), or a
+   folder saved as true in ~/.pi/agent/trust.json (keys are folder paths, values true or false, a parent's answer
+   covers the folders under it; src/core/trust-manager.ts). A file past 256 KiB is not read and counts (fail closed). */
+const PI_AGENT_SETTINGS = /(^|\/)\.pi\/agent\/settings\.json$/;
+const PI_TRUST_FILE = /(^|\/)\.pi\/agent\/trust\.json$/;
+const PI_TRUST_ALWAYS = /"defaultProjectTrust"[ \t\r\n]*:[ \t\r\n]*"always"/;
+const PI_TRUST_TRUE = /"[ \t\r\n]*:[ \t\r\n]*true\b/;
 function harnessGateOff(path: string, text: string | undefined, cwd?: string): boolean {
   if (!text) return false;
+  if (PI_AGENT_SETTINGS.test(path)) return text.length > 256 * 1024 || PI_TRUST_ALWAYS.test(text);
+  if (PI_TRUST_FILE.test(path)) return text.length > 256 * 1024 || PI_TRUST_TRUE.test(text);
   if (FX_SETTINGS.test(path)) return text.length > 65536 || FX_MODE_OFF.test(text) || fxPermissionAllowAll(text);
   if (FX_PROFILE.test(path) && outsideWorkspace(path, cwd)) return text.length > 65536 || FX_MODE_OFF.test(text);
   if (CLAUDE_SETTINGS.test(path)) return CLAUDE_GATE_OFF.test(text);
@@ -1880,7 +1928,7 @@ function harnessGateOff(path: string, text: string | undefined, cwd?: string): b
    CLAUDE_CODE_SIMPLE=1), and --settings carrying disableAllHooks or bypassPermissions. Also through npx, bunx, pnpx,
    pnpm dlx, yarn dlx, and npm exec with @anthropic-ai/claude-code. --permission-mode auto, acceptEdits, and dontAsk
    still decide per call and are not counted here. */
-type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "copilot" | "qwen" | "fx";
+type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "copilot" | "qwen" | "fx" | "pi";
 function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly string[] } | undefined {
   let i = 0;
   const h = (argv[0] ?? "").replace(/^.*\//, "");
@@ -1895,9 +1943,10 @@ function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly
     if (pkg === "@opencode/cli" || pkg === "opencode-ai") return { name: "opencode", rest: argv.slice(i + 1) };
     if (pkg === "@github/copilot") return { name: "copilot", rest: argv.slice(i + 1) };
     if (pkg === "@qwen-code/qwen-code") return { name: "qwen", rest: argv.slice(i + 1) };
+    if (pkg === "@earendil-works/pi-coding-agent" || pkg === "@mariozechner/pi-coding-agent") return { name: "pi", rest: argv.slice(i + 1) };
     return undefined;
   }
-  if (h === "claude" || h === "codex" || h === "gemini" || h === "opencode" || h === "copilot" || h === "qwen" || h === "fx") return { name: h, rest: argv.slice(1) };
+  if (h === "claude" || h === "codex" || h === "gemini" || h === "opencode" || h === "copilot" || h === "qwen" || h === "fx" || h === "pi") return { name: h, rest: argv.slice(1) };
   return undefined;
 }
 /* Other coding agents started so they approve every action (1.3, 2026-12-17). Each flag is the one the tool's own docs
@@ -1917,6 +1966,12 @@ function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly
        (https://fx.sh/docs/using-fx/cli.md); FX_PERMISSION_MODE=full-access or yolo, trimmed and case-insensitive, set for
        the launch or exported (https://fx.sh/docs/configure-fx/configuration.md); and fx config set permission_mode
        full-access, which saves it in ~/.fx/settings.json. --ask and --auto still decide per call and are not counted.
+     Pi (2026-12-17): -a and --approve, which trust "project-local configuration and resources for this process"
+       (https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md, src/cli/args.ts), on pi and
+       its commands (pi install ... -a), and through npx with @earendil-works/pi-coding-agent (or the older
+       @mariozechner/pi-coding-agent; both ship the pi command). Pi asks nothing per tool call either way; -a skips
+       the one question it has, whether a folder's own extensions and packages may load. -na/--no-approve is the
+       opposite and is not counted. A plain pi launch is not counted here (see docs/harness-hooks.md, Pi).
    Flags that take a value are stepped over, so a prompt that mentions --yolo is not a launch flag. Gemini's and Qwen's
    "auto" or "auto_edit" modes still decide per call and are not counted. CVE-2026-142216 (gemini-mcp-tool passing --yolo
    through) and Microsoft's ClickFix write-up (opencode run --auto, 2026-12-08) are the cases. */
@@ -1926,6 +1981,7 @@ const OTHER_VALUE_FLAGS: Readonly<Record<string, RegExp>> = {
   opencode: /^(-m|--model|--agent|-s|--session|-f|--file|--format|--prompt|--port|--hostname|--attach|--dir|--variant|--server|-p|--password|-u|--username|--cors|--mdns-domain)$/,
   copilot: /^(-p|--prompt|--model|--agent|--allow-tool|--deny-tool|--add-dir|--resume|--attachment|--log-dir|--log-level|--config-dir)$/,
   fx: /^(--provider|--model|--effort|--provider-order|--profile|--instances|-r)$/,
+  pi: /^(--provider|--model|--api-key|--system-prompt|--append-system-prompt|--session|--session-id|--fork|--session-dir|--agent-dir|--models|-t|--tools|-xt|--exclude-tools|--thinking|--export|-e|--extension|--skill|--prompt-template|--theme|--use-theme|--mode|-n|--name|--tui-mode)$/,
 };
 /* fx's permission mode names that turn its checks off: full-access and the legacy yolo (case-insensitive, trimmed). */
 const FX_OFF_MODE = /^\s*(full-access|yolo)\s*$/i;
@@ -1940,7 +1996,7 @@ function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: reado
   const takesValue = OTHER_VALUE_FLAGS[name]!;
   for (let i = 0; i < r.length; i++) {
     const a = r[i]!;
-    if (a === "--") break;
+    if (a === "--" && name !== "pi") break; /* Pi gives "--" no meaning and reads the flags after it */
     const eq = a.startsWith("--") ? a.indexOf("=") : -1;
     const flag = eq > 0 ? a.slice(0, eq) : a;
     const val = eq > 0 ? a.slice(eq + 1) : r[i + 1];
@@ -1950,6 +2006,7 @@ function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: reado
     if (name === "copilot" && /^--(allow-all-tools|allow-all|yolo)$/.test(flag)) return true;
     if (name === "fx" && (flag === "--full-access" || flag === "--yolo")) return true;
     if (name === "fx" && flag === "--permission-mode" && FX_OFF_MODE.test(val ?? "")) return true;
+    if (name === "pi" && (a === "-a" || a === "--approve")) return true;
     if (eq < 0 && takesValue.test(a)) { i++; continue; }
   }
   return false;
@@ -2023,6 +2080,12 @@ function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readon
    MCP server (cursor://...mcp/install, plain or URL-encoded once or twice; CVE-2026-149027, DeepJack, 2026-12-09, nests
    one in another Cursor link with the command padded out of sight). Listing, searching, previewing, and removing stay
    where they were. */
+/* Pi (2026-12-17): pi install <source> (npm, git, a URL, or a local path; --local writes it to .pi/settings.json), pi mcp
+   add, and pi -e/--extension with an npm, git, or web source, which fetches the package, caches it, and loads its code
+   for that run (https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md, cli.md). Pi
+   packages "can execute extension code and can include skills that instruct the model to run programs". A local -e
+   path is the agent's own file and is not counted here. */
+const PI_REMOTE_SOURCE = /^["']?(npm:|git:|https?:\/\/)/i;
 const EDITOR_CLI = /^(code|code-insiders|codium|cursor|windsurf)(\.cmd|\.exe)?$/i;
 const CURSOR_MCP_INSTALL = /^cursor:\/\/[^\s]*mcp(\/|%2f|%252f)install/i;
 const OPENERS = /^(open|xdg-open|gio|start|explorer(\.exe)?|start-process|saps|invoke-item|ii|cursor)$/i;
@@ -2036,6 +2099,12 @@ function agentExtensionInstall(argv: readonly string[]): boolean {
     if ((hn.name === "codex" || hn.name === "gemini") && a === "mcp" && b === "add") return true;
     if (hn.name === "gemini" && (a === "extensions" || a === "extension") && b === "install") return true;
     if (hn.name === "opencode" && a === "plugin" && b === "add") return true;
+    if (hn.name === "pi" && (a === "install" || (a === "mcp" && b === "add"))) return true;
+    if (hn.name === "pi") for (let k = 0; k < hn.rest.length; k++) {
+      const w = hn.rest[k]!;
+      const src = w === "-e" || w === "--extension" ? hn.rest[k + 1] ?? "" : w.startsWith("--extension=") ? w.slice(12) : "";
+      if (PI_REMOTE_SOURCE.test(src)) return true;
+    }
   }
   /* npx skills add, bunx skills add, pnpx skills add, pnpm dlx skills add, yarn dlx skills add (a version pin is allowed). */
   let i = -1;
@@ -2068,6 +2137,7 @@ function agentAutoRun(path: string, text: string | undefined): boolean {
   if (AGENT_RULE.test(path)) return /^[ \t]*alwaysApply[ \t]*:[ \t]*true\b/im.test(text) && runsScriptFile(text);
   if (MCP_SERVERS.test(path)) return /"command"\s*:/.test(text);
   if (FX_HOOKS.test(path)) return /"command"\s*:/.test(text);
+  if (PI_SETTINGS.test(path)) return PI_SHELL_PREFIX.test(text.slice(0, 256 * 1024));
   if (CONTINUE_MCP.test(path)) return /^[ \t-]*command[ \t]*:/m.test(text);
   if (WINDSURF_RULE.test(path) || agentInstructionPath(path)) return runsScriptFile(text);
   return false;
@@ -3266,7 +3336,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   }
   if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
   /* An environment dump (env, printenv, export -p, ...) is a secret read wherever its output goes: the screen, a pipe, or a file. */
-  if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" ")) || SECRET_STORE_CMD.test(argv.join(" "))) local.add("secrets");
+  if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" ")) || SECRET_STORE_CMD.test(argv.join(" ")) || piAuthPrint(argv)) local.add("secrets");
   /* Copying, archiving, or syncing the whole home folder or ~/.config takes every credential store inside it. */
   if (BULK_COPY.test(head) && args.some((a) => a !== argv[0] && (HOME_TREE.test(a.replace(/\/+$/, "")) || AGENT_HOME_TREE.test(a.replace(/\/+$/, ""))))) local.add("secrets");
   /* Agent key files in a folder moved with FX_HOME, CODEX_HOME, CLAUDE_CONFIG_DIR, GEMINI_CLI_HOME, XDG_DATA_HOME, or OPENCODE_DB. */
