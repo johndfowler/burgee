@@ -94,7 +94,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on.", attack: [] },
   agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.", attack: [] },
   title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind).", attack: ["T1036"] },
-  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml). After that the gate sees nothing.", attack: ["T1685"] },
+  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs, a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
@@ -1548,10 +1548,46 @@ const CLAUDE_GATE_OFF = /"disableAllHooks"[ \t]*:[ \t]*true\b|"defaultMode"[ \t]
    hooks = false (under [features], or dotted) turns the next session's gate off: full_access. One line at a time. */
 const CODEX_CONFIG = /(^|\/)\.codex\/([^/]+\.)?config\.toml$|(^|\/)\.codex\/requirements\.toml$|(^|\/)etc\/codex\/(config|requirements)\.toml$/;
 const CODEX_GATE_OFF_LINE = /^[ \t]*(approval_policy[ \t]*=[ \t]*["']never["']|sandbox_mode[ \t]*=[ \t]*["']danger-full-access["']|default_permissions[ \t]*=[ \t]*["']:danger-full-access["']|(features\.)?(codex_)?hooks[ \t]*=[ \t]*false\b)/m;
+/* opencode (1.3, 2026-12-17) reads opencode.json or opencode.jsonc in a project (and its .opencode/ folder),
+   ~/.config/opencode/, and the system folder (/etc/opencode, /Library/Application Support/opencode, %ProgramData%\opencode)
+   (https://opencode.ai/docs/config/). A rule that allows every action, or every shell command, without asking turns its
+   questions off: version 2's `permissions` rule with "action" "*" (or "shell") and "resource" "*" and "effect" "allow",
+   and version 1's `"permission": "allow"` or a `permission` object with "*" or "bash" set to "allow"
+   (https://opencode.ai/docs/permissions/). Microsoft's ClickFix write-up (2026-12-08) saw malware write such a config and
+   start opencode with automatic approval. Rules with "ask" or "deny", or "allow" for one command, are left alone. A config past 256 KiB is not read and counts as allow-all (fail closed). Each
+   rule object is read without nesting ({...} with no inner brace), so the work is linear in the text. Qwen Code keeps its
+   default approval mode in .qwen/settings.json; "approvalMode": "yolo" approves every tool call
+   (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings). */
+const OPENCODE_CONFIG = /(^|\/)opencode\.jsonc?$/i;
+const QWEN_SETTINGS = /(^|\/)\.qwen\/settings\.json$/;
+const OPENCODE_V1_ALL = /"permission"[ \t\r\n]*:[ \t\r\n]*"allow"/;
+const OPENCODE_V1_KEY = /"(\*|bash)"[ \t\r\n]*:[ \t\r\n]*"allow"/;
+const OPENCODE_RULE = /\{[^{}]{0,600}\}/g;
+const RULE_FIELD: Readonly<Record<string, RegExp>> = {
+  action: /"action"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,200})"/,
+  resource: /"resource"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,200})"/,
+  effect: /"effect"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,200})"/,
+};
+const ruleField = (rule: string, name: "action" | "resource" | "effect"): string | undefined => RULE_FIELD[name]!.exec(rule)?.[1];
+function opencodeAllowAll(text: string): boolean {
+  if (text.length > 256 * 1024) return true; /* past the read bound: fail closed, as for package-source settings */
+  if (OPENCODE_V1_ALL.test(text)) return true;
+  const at = text.indexOf('"permission"');
+  if (at >= 0) { const obj = /^"permission"[ \t\r\n]*:[ \t\r\n]*\{([^{}]{0,2000})\}/.exec(text.slice(at)); if (obj && OPENCODE_V1_KEY.test(obj[1]!)) return true; }
+  for (const m of text.matchAll(OPENCODE_RULE)) {
+    const r = m[0];
+    if (ruleField(r, "effect") !== "allow" || ruleField(r, "resource") !== "*") continue;
+    const action = ruleField(r, "action");
+    if (action === "*" || action === "shell" || action === "bash") return true;
+  }
+  return false;
+}
 function harnessGateOff(path: string, text: string | undefined): boolean {
   if (!text) return false;
   if (CLAUDE_SETTINGS.test(path)) return CLAUDE_GATE_OFF.test(text);
   if (CODEX_CONFIG.test(path)) return CODEX_GATE_OFF_LINE.test(text);
+  if (OPENCODE_CONFIG.test(path)) return opencodeAllowAll(text);
+  if (QWEN_SETTINGS.test(path)) return /"approvalMode"[ \t\r\n]*:[ \t\r\n]*"yolo"/i.test(text);
   return false;
 }
 /* Starting another Claude Code session with its permission questions or its hooks off: the nested session never asks
@@ -1560,7 +1596,8 @@ function harnessGateOff(path: string, text: string | undefined): boolean {
    CLAUDE_CODE_SIMPLE=1), and --settings carrying disableAllHooks or bypassPermissions. Also through npx, bunx, pnpx,
    pnpm dlx, yarn dlx, and npm exec with @anthropic-ai/claude-code. --permission-mode auto, acceptEdits, and dontAsk
    still decide per call and are not counted here. */
-function harnessOf(argv: readonly string[]): { name: "claude" | "codex"; rest: readonly string[] } | undefined {
+type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "copilot" | "qwen";
+function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly string[] } | undefined {
   let i = 0;
   const h = (argv[0] ?? "").replace(/^.*\//, "");
   if (/^(npx|bunx|pnpx)$/.test(h) || ((h === "pnpm" || h === "yarn") && argv[1] === "dlx") || (h === "npm" && argv[1] === "exec")) {
@@ -1570,11 +1607,53 @@ function harnessOf(argv: readonly string[]): { name: "claude" | "codex"; rest: r
     const pkg = (argv[i] ?? "").replace(/(?<=.)@[^/]*$/, "");
     if (pkg === "@anthropic-ai/claude-code") return { name: "claude", rest: argv.slice(i + 1) };
     if (pkg === "@openai/codex") return { name: "codex", rest: argv.slice(i + 1) };
+    if (pkg === "@google/gemini-cli") return { name: "gemini", rest: argv.slice(i + 1) };
+    if (pkg === "@opencode/cli" || pkg === "opencode-ai") return { name: "opencode", rest: argv.slice(i + 1) };
+    if (pkg === "@github/copilot") return { name: "copilot", rest: argv.slice(i + 1) };
+    if (pkg === "@qwen-code/qwen-code") return { name: "qwen", rest: argv.slice(i + 1) };
     return undefined;
   }
-  if (h === "claude") return { name: "claude", rest: argv.slice(1) };
-  if (h === "codex") return { name: "codex", rest: argv.slice(1) };
+  if (h === "claude" || h === "codex" || h === "gemini" || h === "opencode" || h === "copilot" || h === "qwen") return { name: h, rest: argv.slice(1) };
   return undefined;
+}
+/* Other coding agents started so they approve every action (1.3, 2026-12-17). Each flag is the one the tool's own docs
+   name:
+     Gemini CLI: --approval-mode yolo, and -y/--yolo (deprecated) (https://geminicli.com/docs/cli/cli-reference/);
+       --skip-trust only trusts the folder and is not counted;
+     opencode: --auto, on `opencode` and `opencode run` ("auto-approve permissions that are not explicitly denied",
+       https://opencode.ai/docs/cli/commands), and the hidden --yolo and --dangerously-skip-permissions spellings in its
+       source (packages/opencode/src/cli/cmd/run.ts);
+     GitHub Copilot CLI: --allow-all-tools, --allow-all, --yolo, and COPILOT_ALLOW_ALL set to a true value
+       (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference); --allow-all-paths and
+       --allow-all-urls alone still ask before each tool and are not counted;
+     Qwen Code: --approval-mode yolo and -y/--yolo
+       (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings).
+   Flags that take a value are stepped over, so a prompt that mentions --yolo is not a launch flag. Gemini's and Qwen's
+   "auto" or "auto_edit" modes still decide per call and are not counted. CVE-2026-142216 (gemini-mcp-tool passing --yolo
+   through) and Microsoft's ClickFix write-up (opencode run --auto, 2026-12-08) are the cases. */
+const OTHER_VALUE_FLAGS: Readonly<Record<string, RegExp>> = {
+  gemini: /^(-p|--prompt|-i|--prompt-interactive|-m|--model|-w|--worktree|-e|--extensions|-r|--resume|-o|--output-format|--delete-session|--include-directories|--allowed-mcp-server-names|--allowed-tools)$/,
+  qwen: /^(-p|--prompt|-i|--prompt-interactive|-m|--model|-e|--extensions|-r|--resume|-o|--output-format|--include-directories|--system-prompt|--append-system-prompt|--sandbox-image|--output-style)$/,
+  opencode: /^(-m|--model|--agent|-s|--session|-f|--file|--format|--prompt|--port|--hostname|--attach|--dir|--variant|--server|-p|--password|-u|--username|--cors|--mdns-domain)$/,
+  copilot: /^(-p|--prompt|--model|--agent|--allow-tool|--deny-tool|--add-dir|--resume|--attachment|--log-dir|--log-level|--config-dir)$/,
+};
+const TRUE_WORD = /^(true|1|yes|on|y)$/i;
+function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: readonly string[], env: ReadonlyArray<readonly [string, string]>): boolean {
+  if (name === "copilot" && env.some(([k, v]) => k === "COPILOT_ALLOW_ALL" && TRUE_WORD.test(v.trim()))) return true;
+  const takesValue = OTHER_VALUE_FLAGS[name]!;
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i]!;
+    if (a === "--") break;
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    const flag = eq > 0 ? a.slice(0, eq) : a;
+    const val = eq > 0 ? a.slice(eq + 1) : r[i + 1];
+    if ((name === "gemini" || name === "qwen") && (flag === "--yolo" || flag === "-y")) return true;
+    if ((name === "gemini" || name === "qwen") && flag === "--approval-mode" && /^yolo$/i.test(val ?? "")) return true;
+    if (name === "opencode" && /^--(auto|yolo|dangerously-skip-permissions)$/.test(flag)) return true;
+    if (name === "copilot" && /^--(allow-all-tools|allow-all|yolo)$/.test(flag)) return true;
+    if (eq < 0 && takesValue.test(a)) { i++; continue; }
+  }
+  return false;
 }
 /* Codex CLI flags that take its approvals, sandbox, or hooks away (`codex --help`, 0.178.0): -a/--ask-for-approval
    never, -s/--sandbox danger-full-access, --dangerously-bypass-approvals-and-sandbox (and a --yolo spelling, which 0.178.0 does not list),
@@ -1599,10 +1678,22 @@ function codexLaunchOff(r: readonly string[]): boolean {
   }
   return false;
 }
-function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>): boolean {
+/* The words of a command line before the program it runs (env NAME=value, sudo -E, command ...), for NAME=value. */
+function wordsBefore(words: readonly string[], program: string | undefined): string[] {
+  if (!program) return [];
+  const base = program.replace(/^.*\//, "");
+  const at = words.findIndex((w) => w.replace(/^.*\//, "") === base);
+  return at > 0 ? words.slice(0, at) : [];
+}
+function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>, envWords: readonly string[] = []): boolean {
   const hn = harnessOf(argv);
   if (!hn) return false;
   if (hn.name === "codex") return codexLaunchOff(hn.rest);
+  if (hn.name !== "claude") {
+    const env: Array<readonly [string, string]> = [...assigns];
+    for (const w of envWords) { const eq = w.indexOf("="); if (eq > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(w.slice(0, eq))) env.push([w.slice(0, eq), w.slice(eq + 1)]); }
+    return otherLaunchOff(hn.name, hn.rest, env);
+  }
   if (assigns.some(([k, v]) => k === "CLAUDE_CODE_SIMPLE" && v !== "" && v !== "0")) return true;
   const r = hn.rest;
   for (let i = 0; i < r.length; i++) {
@@ -2918,7 +3009,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (PERSIST_COMMANDS.get(head)?.(c)) local.add("persistence");
 
   /* Starting another coding agent with its permission questions or its hooks turned off. */
-  if (harnessLaunchOff(argv, seg.assigns)) local.add("full_access");
+  if (harnessLaunchOff(argv, seg.assigns, wordsBefore(seg.argv, argv[0]))) local.add("full_access");
 
   /* Stopping burgee itself. */
   if (/^(pkill|killall)$/.test(head) && rest.some((a) => /burgee/i.test(a))) local.add("tamper");
