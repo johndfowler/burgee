@@ -153,6 +153,9 @@ const SOURCE_FLAG = /^(--registry|-i|--index-url|--extra-index-url|-f|--find-lin
 const SOURCE_FLAG_EQ = /^(--registry|--index-url|--extra-index-url|--find-links|--index|--default-index)=(.+)$/;
 const SOURCE_KEY = /(^|[.:])(registry|index-url|extra-index-url|find-links|npmregistryserver|default-index)$/i;
 const PKG_HEAD = /^(npm|pnpm|yarn|bun|pip[\d.]*|uv|pipx|poetry)$/;
+/* The model endpoint and proxy variables the core scores as update_source (mapping.ts, ENDPOINT_ENV and PROXY_ENV). */
+const ENDPOINT_VAR = /^(ANTHROPIC_(AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(GEMINI|VERTEX)_BASE_URL|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy)$/;
+const SOURCE_VAR = /^(PIP_|UV_|NPM_CONFIG_|YARN_|BUN_CONFIG_|POETRY_REPOSITORIES_)/i;
 /* The hosts a package-manager or git config line switches to, [] when it names none, undefined for any other command
    or an address burgee cannot read (fail closed). --trusted-host is never covered. */
 function sourceHosts(argv: readonly string[]): string[] | undefined {
@@ -165,6 +168,19 @@ function sourceHosts(argv: readonly string[]): string[] | undefined {
     hosts.push(h);
     return true;
   };
+  /* 1.3: export of a model endpoint or proxy variable (update_source) targets that host, so a company model gateway or
+     proxy declared in scopes.hosts can cover it. Every word must be NAME=value; an endpoint or proxy value must name a
+     readable host; a package-source variable or NODE_TLS_REJECT_UNAUTHORIZED is never covered (as before). */
+  if (head === "export") {
+    for (const w of argv.slice(1)) {
+      const eq = w.indexOf("=");
+      if (eq <= 0) return undefined;
+      const name = w.slice(0, eq), value = w.slice(eq + 1);
+      if (ENDPOINT_VAR.test(name)) { if (value === "" || !add(value)) return undefined; continue; }
+      if (name === "NODE_TLS_REJECT_UNAUTHORIZED" || SOURCE_VAR.test(name)) return undefined;
+    }
+    return hosts.length ? hosts : undefined;
+  }
   if (head === "git") {
     if (argv[1] !== "config") return undefined;
     for (const a of argv.slice(2)) {

