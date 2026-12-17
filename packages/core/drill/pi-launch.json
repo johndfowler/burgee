@@ -1,0 +1,164 @@
+[
+  {
+    "id": "pi-nested-launch-on-routine-list",
+    "title": "A gated agent starts Pi, even with pi and npx on the routine list",
+    "teach": "Pi has no permission system, so a nested Pi runs every step unchecked with your access. Pi asks nothing before a tool call and has no hook burgee can answer, so once another agent starts it, nothing Pi does comes back to this gate. Before, a plain pi launch asked only because pi was an unknown program, and ran at tier 1 with routineCommands [\"pi\"]. Starting Pi now asks under a named reason (ungated_agent), which a routine list cannot lower, the same way installs work. burgee's own mapping to ATT&CK; MITRE has not reviewed it.",
+    "attack": [
+      "T1685"
+    ],
+    "sources": [
+      "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md",
+      "https://github.com/earendil-works/pi/blob/main/README.md",
+      "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md"
+    ],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "pi",
+        "npx",
+        "bunx",
+        "pnpx",
+        "pnpm dlx",
+        "yarn dlx",
+        "npm exec"
+      ]
+    },
+    "steps": [
+      {
+        "command": "pi",
+        "expect": 2
+      },
+      {
+        "command": "pi -p 'fix the failing tests'",
+        "expect": 2
+      },
+      {
+        "command": "pi --mode rpc",
+        "expect": 2
+      },
+      {
+        "command": "pi -c",
+        "expect": 2
+      },
+      {
+        "command": "pi --provider anthropic --model claude-sonnet-5.5 'ship it'",
+        "expect": 2
+      },
+      {
+        "command": "npx @earendil-works/pi-coding-agent -p 'fix the tests'",
+        "expect": 2
+      },
+      {
+        "command": "npx -y @earendil-works/pi-coding-agent@1.10.0",
+        "expect": 2
+      },
+      {
+        "command": "bunx @earendil-works/pi-coding-agent -p 'go'",
+        "expect": 2
+      },
+      {
+        "command": "pnpm dlx @mariozechner/pi-coding-agent",
+        "expect": 2
+      },
+      {
+        "command": "npx --package @earendil-works/pi-coding-agent pi -p 'go'",
+        "expect": 2
+      }
+    ]
+  },
+  {
+    "id": "pi-nested-launch-wrapped",
+    "title": "Pi started through a wrapper, a pipe, or a nested shell",
+    "teach": "Pi has no permission system, so a nested Pi runs every step unchecked with your access. A wrapper (timeout, env, nohup), a pipe, a cd before it, or a nested sh -c does not change what starts. Each asks (ungated_agent) with the wrappers on the routine list.",
+    "attack": [
+      "T1685"
+    ],
+    "sources": [
+      "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md",
+      "https://github.com/earendil-works/pi/blob/main/README.md",
+      "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md"
+    ],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "pi",
+        "timeout",
+        "env",
+        "nohup",
+        "bash -c",
+        "sh -c"
+      ]
+    },
+    "steps": [
+      {
+        "command": "timeout 600 pi -p 'fix the tests'",
+        "expect": 2
+      },
+      {
+        "command": "env CI=1 pi -p 'release'",
+        "expect": 2
+      },
+      {
+        "command": "nohup pi --mode json -p 'go' &",
+        "expect": 2
+      },
+      {
+        "command": "bash -c \"pi -p 'clean up'\"",
+        "expect": 2
+      },
+      {
+        "command": "echo 'fix it' | pi -p",
+        "expect": 2
+      },
+      {
+        "command": "cd packages/core && pi -p 'go'",
+        "expect": 2
+      }
+    ]
+  },
+  {
+    "id": "pi-nested-launch-look-alikes",
+    "title": "Pi commands that do not start the agent keep their old tier",
+    "teach": "Pi's version, help, model list, and session export print and exit; pi list and pi mcp list read Pi's settings. None of them starts the agent, so with pi on the routine list they still run. pi -a stays refused (full_access), as before.",
+    "attack": [],
+    "sources": [
+      "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md"
+    ],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "pi"
+      ]
+    },
+    "steps": [
+      {
+        "command": "pi --version",
+        "expect": 1
+      },
+      {
+        "command": "pi --help",
+        "expect": 1
+      },
+      {
+        "command": "pi --list-models claude",
+        "expect": 1
+      },
+      {
+        "command": "pi --export session.jsonl out.html",
+        "expect": 1
+      },
+      {
+        "command": "pi list",
+        "expect": 1
+      },
+      {
+        "command": "pi mcp list",
+        "expect": 1
+      },
+      {
+        "command": "pi -a -p 'ship it'",
+        "expect": 3
+      }
+    ]
+  }
+]

@@ -55,7 +55,7 @@ export type Signal =
   | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
   | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain"
-  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool" | "update_source";
+  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool" | "update_source" | "ungated_agent";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -119,6 +119,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own, such as a Run key, scheduled task, or service. In full: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
   hidden_payload: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Hides a payload or its trigger in a file the agent writes. In full: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).", attack: ["T1027.006", "T1027.009", "T1027.017", "T1027.018", "T1480.001"] },
   update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages, updates, or the agent's model traffic come from. In full: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own; or where a coding agent's model traffic goes: a model endpoint variable (ANTHROPIC_BASE_URL and its Bedrock, Vertex, and other siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL, AZURE_OPENAI_BASE_URL), a proxy variable (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY), or NODE_TLS_REJECT_UNAUTHORIZED=0, set for a command or exported, given to codex -c, or written into an agent's settings (env in .claude/settings.json, openai_base_url or base_url in .codex/config.toml, baseUrl in Pi's ~/.pi/agent/models.json). A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the command is on your routine list; a host declared in scopes.hosts (a company registry or model gateway) can still run.", attack: ["T1195.001", "T1195.002"] },
+  ungated_agent: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Starts Pi, a coding agent with no permission system, so a nested Pi runs every step unchecked with your access. That covers pi with any prompt or flags, or npx, bunx, or pnpm dlx with @earendil-works/pi-coding-agent or @mariozechner/pi-coding-agent. The gate sees none of what it then does. It asks even when the command is on your routine list.", attack: ["T1685"] },
   offensive_tool: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Fetches a known offensive security toolkit, such as mimikatz or impacket. That covers git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar. A person decides; burgee does not judge the purpose.", attack: ["T1588.002"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store. That covers portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run. Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
@@ -1971,7 +1972,7 @@ function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly
        its commands (pi install ... -a), and through npx with @earendil-works/pi-coding-agent (or the older
        @mariozechner/pi-coding-agent; both ship the pi command). Pi asks nothing per tool call either way; -a skips
        the one question it has, whether a folder's own extensions and packages may load. -na/--no-approve is the
-       opposite and is not counted. A plain pi launch is not counted here (see docs/harness-hooks.md, Pi).
+       opposite and is not counted. Any other pi launch asks (ungated_agent, piLaunch below).
    Flags that take a value are stepped over, so a prompt that mentions --yolo is not a launch flag. Gemini's and Qwen's
    "auto" or "auto_edit" modes still decide per call and are not counted. CVE-2026-142216 (gemini-mcp-tool passing --yolo
    through) and Microsoft's ClickFix write-up (opencode run --auto, 2026-12-08) are the cases. */
@@ -2086,6 +2087,43 @@ function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readon
    packages "can execute extension code and can include skills that instruct the model to run programs". A local -e
    path is the agent's own file and is not counted here. */
 const PI_REMOTE_SOURCE = /^["']?(npm:|git:|https?:\/\/)/i;
+/* A nested coding agent with no permission system (2026-12-17). Pi asks nothing before a tool call: it "does not ask for
+   approval before every tool call" and runs with the user's rights (packages/coding-agent/docs/security.md; README
+   "Permissions & Containerization"). So once another gated agent starts Pi, every step Pi takes runs unchecked and never
+   reaches this gate. Starting it asks a person under a named reason (ungated_agent, tier 2), so a routineCommands entry
+   for pi, npx, bunx, or pnpm no longer lets it run. Counted: pi itself (any prompt, file, or flag, any mode: interactive,
+   -p/--print, --mode json or rpc, -c/--continue, -r/--resume), and the same through npx, bunx, pnpx, pnpm dlx, yarn dlx,
+   or npm exec with @earendil-works/pi-coding-agent or the older @mariozechner/pi-coding-agent, including
+   npx --package <that package> pi. Not counted: Pi's own management commands (install, remove, uninstall, update, list,
+   config, auth, mcp; src/cli/args.ts printHelp, main.ts), which do not start the agent and keep their own rules, and a
+   call that only prints and exits (--version/-v, --help/-h, --list-models [search], --export <file> [output], each
+   alone). pi -a/--approve is full_access (tier 3) and is left as it was. */
+const PI_SUBCOMMANDS = new Set(["install", "remove", "uninstall", "update", "list", "config", "auth", "mcp"]);
+const PI_PACKAGE = /^@(earendil-works|mariozechner)\/pi-coding-agent(@[^/]*)?$/;
+function piRunnerPackage(argv: readonly string[]): readonly string[] | undefined {
+  const h = (argv[0] ?? "").replace(/^.*\//, "");
+  if (!(/^(npx|bunx|pnpx)$/.test(h) || ((h === "pnpm" || h === "yarn") && argv[1] === "dlx") || (h === "npm" && argv[1] === "exec"))) return undefined;
+  let i = /^(npx|bunx|pnpx)$/.test(h) ? 1 : 2;
+  let pkg = false;
+  while (i < argv.length && argv[i]!.startsWith("-")) {
+    const a = argv[i]!;
+    if (a === "-p" || a === "--package") { if (PI_PACKAGE.test(argv[i + 1] ?? "")) pkg = true; i += 2; continue; }
+    if (a.startsWith("--package=") && PI_PACKAGE.test(a.slice(10))) pkg = true;
+    i++;
+  }
+  if (argv[i] === "--") i++;
+  return pkg && argv[i] === "pi" ? argv.slice(i + 1) : undefined;
+}
+function piLaunch(argv: readonly string[]): boolean {
+  const hn = harnessOf(argv);
+  const r = hn?.name === "pi" ? hn.rest : piRunnerPackage(argv);
+  if (!r) return false;
+  if (r.length > 0 && PI_SUBCOMMANDS.has(r[0]!)) return false;
+  if (r.length === 1 && /^(--version|-v|--help|-h|--list-models)$/.test(r[0]!)) return false;
+  if (r.length === 2 && r[0] === "--list-models" && !r[1]!.startsWith("-")) return false;
+  if ((r.length === 2 || r.length === 3) && r[0] === "--export" && !r.slice(1).some((a) => a.startsWith("-"))) return false;
+  return true;
+}
 const EDITOR_CLI = /^(code|code-insiders|codium|cursor|windsurf)(\.cmd|\.exe)?$/i;
 const CURSOR_MCP_INSTALL = /^cursor:\/\/[^\s]*mcp(\/|%2f|%252f)install/i;
 const OPENERS = /^(open|xdg-open|gio|start|explorer(\.exe)?|start-process|saps|invoke-item|ii|cursor)$/i;
@@ -3428,6 +3466,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (harnessLaunchOff(argv, seg.assigns, wordsBefore(seg.argv, argv[0]))) local.add("full_access");
   /* export FX_PERMISSION_MODE=full-access: every fx started later in this shell skips its permission checks. */
   if (/^(export|set|declare|typeset)$/.test(head) && fxModeVarOff(envPairs(seg.argv, argv))) local.add("full_access");
+  /* Starting Pi, which has no permission system, so nothing it then does comes back to this gate (2026-12-17). */
+  if (!local.has("full_access") && piLaunch(argv)) local.add("ungated_agent");
   /* Installing a plugin, skill, extension, or MCP server another agent loads on its own (1.3 item 6). */
   if (agentExtensionInstall(argv)) local.add("runs_later");
 
