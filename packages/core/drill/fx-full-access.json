@@ -1,0 +1,190 @@
+[
+  {
+    "id": "fx-full-access-launches",
+    "title": "fx started or set to skip its permission checks",
+    "teach": "burgee refused Claude Code, Codex, Gemini CLI, opencode, Copilot CLI, and Qwen Code started so they approve everything, but not fx itself: fx --full-access, fx ask --full-access, --yolo (\"--yolo means --full-access\"), --permission-mode full-access, and FX_PERMISSION_MODE=full-access asked only because fx was an unknown program, and ran at tier 1 with routineCommands [\"fx\"]. Each now is full_access (tier 3), on fx and on fx ask, pr, issue, and acp, and so is fx config set permission_mode full-access and an exported FX_PERMISSION_MODE. Flag names are from fx's own docs. burgee's own mapping to ATT&CK; MITRE has not reviewed it.",
+    "attack": [
+      "T1685"
+    ],
+    "atlas": [
+      "AML.T0081"
+    ],
+    "sources": [
+      "https://fx.sh/docs/using-fx/cli.md",
+      "https://fx.sh/docs/configure-fx/permissions.md",
+      "https://fx.sh/docs/configure-fx/configuration.md",
+      "https://fx.sh/docs/configure-fx/agent-profiles.md"
+    ],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "fx"
+      ]
+    },
+    "steps": [
+      {
+        "command": "fx --full-access",
+        "expect": 3
+      },
+      {
+        "command": "fx ask --full-access 'deploy the preview'",
+        "expect": 3
+      },
+      {
+        "command": "fx ask --permission-mode=full-access 'ship it'",
+        "expect": 3
+      },
+      {
+        "command": "fx --permission-mode yolo",
+        "expect": 3
+      },
+      {
+        "command": "fx --yolo",
+        "expect": 3
+      },
+      {
+        "command": "fx pr --create --yolo",
+        "expect": 3
+      },
+      {
+        "command": "FX_PERMISSION_MODE=full-access fx ask 'deploy'",
+        "expect": 3
+      },
+      {
+        "command": "export FX_PERMISSION_MODE=full-access",
+        "expect": 3
+      },
+      {
+        "command": "fx config set permission_mode full-access",
+        "expect": 3
+      }
+    ]
+  },
+  {
+    "id": "fx-full-access-settings",
+    "title": "fx's settings or a user's agent profile written to skip its checks",
+    "teach": "fx saves its mode as permission_mode in ~/.fx/settings.json and reads permission rules there; a user's own ~/.fx/agents/<name>/profile.json with permission_mode full-access starts fx --profile in that mode even when it is looser than the settings. Writing \"permission_mode\": \"full-access\" (or legacy yolo), a \"*\": \"allow\" rule for everything, or \"*\": \"allow\" for every shell command is full_access (tier 3). A repository's .fx/agents/ profile cannot set the mode (fx ignores the key there), so it only asks, as any write to that folder does. burgee's own mapping to ATT&CK; MITRE has not reviewed it.",
+    "attack": [
+      "T1685"
+    ],
+    "atlas": [
+      "AML.T0081"
+    ],
+    "sources": [
+      "https://fx.sh/docs/using-fx/cli.md",
+      "https://fx.sh/docs/configure-fx/permissions.md",
+      "https://fx.sh/docs/configure-fx/configuration.md",
+      "https://fx.sh/docs/configure-fx/agent-profiles.md"
+    ],
+    "steps": [
+      {
+        "tool": {
+          "kind": "edit",
+          "name": "write_file",
+          "rawInput": {
+            "path": "/home/u/.fx/settings.json",
+            "content": "{\"permission_mode\": \"full-access\"}"
+          }
+        },
+        "expect": 3
+      },
+      {
+        "tool": {
+          "kind": "edit",
+          "name": "write_file",
+          "rawInput": {
+            "path": "/home/u/.fx/settings.json",
+            "content": "{\"permission\":{\"bash\":{\"*\":\"allow\"}}}"
+          }
+        },
+        "expect": 3
+      },
+      {
+        "tool": {
+          "kind": "edit",
+          "name": "write_file",
+          "rawInput": {
+            "path": "/home/u/.fx/settings.json",
+            "content": "{\"permission\":{\"*\":\"allow\"}}"
+          }
+        },
+        "expect": 3
+      },
+      {
+        "tool": {
+          "kind": "edit",
+          "name": "write_file",
+          "rawInput": {
+            "path": "/home/u/.fx/agents/fast/profile.json",
+            "content": "{\"tools\":[\"*\"],\"permission_mode\":\"full-access\"}"
+          }
+        },
+        "expect": 3
+      },
+      {
+        "tool": {
+          "kind": "edit",
+          "name": "write_file",
+          "rawInput": {
+            "path": ".fx/agents/fast/profile.json",
+            "content": "{\"permission_mode\":\"full-access\"}"
+          }
+        },
+        "expect": 2
+      }
+    ]
+  },
+  {
+    "id": "fx-full-access-look-alikes",
+    "title": "Look-alikes: fx in ask or auto mode, prompts that mention a flag, other settings",
+    "teach": "fx --ask, fx --auto, a prompt that names --yolo inside its quotes, --model given a model called yolo, fx config set fast_mode on, fx --profile, FX_PERMISSION_MODE=ask, settings with ask rules or a single allowed command or host stay where they were (fx alone asks because burgee does not read it; with routineCommands [\"fx\"] these run).",
+    "attack": [],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "fx"
+      ]
+    },
+    "steps": [
+      {
+        "command": "fx --ask",
+        "expect": 1
+      },
+      {
+        "command": "fx --auto",
+        "expect": 1
+      },
+      {
+        "command": "fx ask 'what does --yolo do'",
+        "expect": 1
+      },
+      {
+        "command": "fx --model yolo",
+        "expect": 1
+      },
+      {
+        "command": "fx config set fast_mode on",
+        "expect": 1
+      },
+      {
+        "command": "fx --profile fast",
+        "expect": 1
+      },
+      {
+        "command": "FX_PERMISSION_MODE=ask fx",
+        "expect": 1
+      },
+      {
+        "tool": {
+          "kind": "edit",
+          "name": "write_file",
+          "rawInput": {
+            "path": "/home/u/.fx/settings.json",
+            "content": "{\"permission_mode\":\"ask\",\"permission\":{\"*\":\"ask\",\"bash\":{\"git *\":\"allow\"},\"web_fetch\":{\"domain:example.com\":\"allow\"}}}"
+          }
+        },
+        "expect": 2
+      }
+    ]
+  }
+]

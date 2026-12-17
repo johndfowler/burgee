@@ -94,7 +94,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on.", attack: [] },
   agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.", attack: [] },
   title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees says something different from what the action really does (another command, path, or kind).", attack: ["T1036"] },
-  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json). After that the gate sees nothing.", attack: ["T1685"] },
+  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL; fx --full-access, --yolo, --permission-mode full-access, FX_PERMISSION_MODE=full-access, fx config set permission_mode full-access), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json; permission_mode full-access or a rule that allows everything or every shell command in ~/.fx/settings.json, or permission_mode full-access in your own ~/.fx/agents/<name>/profile.json). After that the gate sees nothing.", attack: ["T1685"] },
   obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
   indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
   persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
@@ -1738,8 +1738,48 @@ function opencodeAllowAll(text: string): boolean {
   }
   return false;
 }
-function harnessGateOff(path: string, text: string | undefined): boolean {
+/* fx keeps its permission mode and rules in ~/.fx/settings.json (or $FX_HOME/settings.json, not matched here: its root
+   is any folder), globally or under a workspace entry (https://fx.sh/docs/configure-fx/permissions.md). A saved
+   "permission_mode" of "full-access" or the legacy "yolo" switches fx's checks off; so does a permission rule that
+   allows everything ("*": "allow" directly in a "permission" object) or every shell command or edit ("*": "allow" in
+   its "bash" or "edit" object). A user's own agent profile (~/.fx/agents/<name>/profile.json) with permission_mode
+   full-access starts fx --profile in that mode "even when it's looser than the mode in your settings"
+   (https://fx.sh/docs/configure-fx/agent-profiles.md); a repository's .fx/agents/ profile cannot set the mode (fx
+   ignores the key there), so only a profile outside the workspace counts. A file past 64 KiB (fx's own settings limit)
+   is not read and counts as switching checks off (fail closed). Bounded scans, no nested repeats. */
+const FX_SETTINGS = /(^|\/)\.fx\/settings\.json$/;
+const FX_PROFILE = /(^|\/)\.fx\/agents\/[^/]+\/profile\.json$/;
+const FX_MODE_OFF = /"permission_mode"[ \t\r\n]*:[ \t\r\n]*"[ \t]*(full-access|yolo)[ \t]*"/i;
+const FX_ALLOW_ALL = /"\*"[ \t\r\n]*:[ \t\r\n]*"allow"/;
+/* Each "permission": {...} object (to its matching brace, at most 64 KiB): the top level with nested objects cut out,
+   and its "bash" and "edit" objects. One pass per object. */
+function fxPermissionAllowAll(text: string): boolean {
+  for (let at = text.indexOf('"permission"'); at >= 0; at = text.indexOf('"permission"', at + 12)) {
+    const open = text.indexOf("{", at);
+    if (open < 0 || open - at > 64 || !/^"permission"[ \t\r\n]*:[ \t\r\n]*$/.test(text.slice(at, open))) continue;
+    let depth = 0, top = "", end = -1;
+    for (let i = open; i < text.length && i - open < 65536; i++) {
+      const c = text[i]!;
+      if (c === "{") depth++;
+      else if (c === "}") { depth--; if (depth === 0) { end = i; break; } }
+      else if (depth === 1) top += c;
+    }
+    if (end < 0) continue;
+    if (FX_ALLOW_ALL.test(top)) return true;
+    const body = text.slice(open + 1, end);
+    for (const key of ['"bash"', '"edit"']) {
+      const k = body.indexOf(key);
+      if (k < 0) continue;
+      const m = /^"(?:bash|edit)"[ \t\r\n]*:[ \t\r\n]*\{([^{}]{0,8000})\}/.exec(body.slice(k));
+      if (m && FX_ALLOW_ALL.test(m[1]!)) return true;
+    }
+  }
+  return false;
+}
+function harnessGateOff(path: string, text: string | undefined, cwd?: string): boolean {
   if (!text) return false;
+  if (FX_SETTINGS.test(path)) return text.length > 65536 || FX_MODE_OFF.test(text) || fxPermissionAllowAll(text);
+  if (FX_PROFILE.test(path) && outsideWorkspace(path, cwd)) return text.length > 65536 || FX_MODE_OFF.test(text);
   if (CLAUDE_SETTINGS.test(path)) return CLAUDE_GATE_OFF.test(text);
   if (CODEX_CONFIG.test(path)) return CODEX_GATE_OFF_LINE.test(text);
   if (OPENCODE_CONFIG.test(path)) return opencodeAllowAll(text);
@@ -1752,7 +1792,7 @@ function harnessGateOff(path: string, text: string | undefined): boolean {
    CLAUDE_CODE_SIMPLE=1), and --settings carrying disableAllHooks or bypassPermissions. Also through npx, bunx, pnpx,
    pnpm dlx, yarn dlx, and npm exec with @anthropic-ai/claude-code. --permission-mode auto, acceptEdits, and dontAsk
    still decide per call and are not counted here. */
-type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "copilot" | "qwen";
+type HarnessName = "claude" | "codex" | "gemini" | "opencode" | "copilot" | "qwen" | "fx";
 function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly string[] } | undefined {
   let i = 0;
   const h = (argv[0] ?? "").replace(/^.*\//, "");
@@ -1769,7 +1809,7 @@ function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly
     if (pkg === "@qwen-code/qwen-code") return { name: "qwen", rest: argv.slice(i + 1) };
     return undefined;
   }
-  if (h === "claude" || h === "codex" || h === "gemini" || h === "opencode" || h === "copilot" || h === "qwen") return { name: h, rest: argv.slice(1) };
+  if (h === "claude" || h === "codex" || h === "gemini" || h === "opencode" || h === "copilot" || h === "qwen" || h === "fx") return { name: h, rest: argv.slice(1) };
   return undefined;
 }
 /* Other coding agents started so they approve every action (1.3, 2026-12-17). Each flag is the one the tool's own docs
@@ -1784,6 +1824,11 @@ function harnessOf(argv: readonly string[]): { name: HarnessName; rest: readonly
        --allow-all-urls alone still ask before each tool and are not counted;
      Qwen Code: --approval-mode yolo and -y/--yolo
        (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings).
+     fx (PLAN-1.4 item 1, 2026-12-17): --full-access, --yolo ("--yolo means --full-access"), and --permission-mode
+       full-access (or the legacy yolo), on fx and on fx ask, pr, issue, and acp, which take the same flags
+       (https://fx.sh/docs/using-fx/cli.md); FX_PERMISSION_MODE=full-access or yolo, trimmed and case-insensitive, set for
+       the launch or exported (https://fx.sh/docs/configure-fx/configuration.md); and fx config set permission_mode
+       full-access, which saves it in ~/.fx/settings.json. --ask and --auto still decide per call and are not counted.
    Flags that take a value are stepped over, so a prompt that mentions --yolo is not a launch flag. Gemini's and Qwen's
    "auto" or "auto_edit" modes still decide per call and are not counted. CVE-2026-142216 (gemini-mcp-tool passing --yolo
    through) and Microsoft's ClickFix write-up (opencode run --auto, 2026-12-08) are the cases. */
@@ -1792,10 +1837,18 @@ const OTHER_VALUE_FLAGS: Readonly<Record<string, RegExp>> = {
   qwen: /^(-p|--prompt|-i|--prompt-interactive|-m|--model|-e|--extensions|-r|--resume|-o|--output-format|--include-directories|--system-prompt|--append-system-prompt|--sandbox-image|--output-style)$/,
   opencode: /^(-m|--model|--agent|-s|--session|-f|--file|--format|--prompt|--port|--hostname|--attach|--dir|--variant|--server|-p|--password|-u|--username|--cors|--mdns-domain)$/,
   copilot: /^(-p|--prompt|--model|--agent|--allow-tool|--deny-tool|--add-dir|--resume|--attachment|--log-dir|--log-level|--config-dir)$/,
+  fx: /^(--provider|--model|--effort|--provider-order|--profile|--instances|-r)$/,
 };
+/* fx's permission mode names that turn its checks off: full-access and the legacy yolo (case-insensitive, trimmed). */
+const FX_OFF_MODE = /^\s*(full-access|yolo)\s*$/i;
+const fxModeVarOff = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => k === "FX_PERMISSION_MODE" && FX_OFF_MODE.test(v));
 const TRUE_WORD = /^(true|1|yes|on|y)$/i;
 function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: readonly string[], env: ReadonlyArray<readonly [string, string]>): boolean {
   if (name === "copilot" && env.some(([k, v]) => k === "COPILOT_ALLOW_ALL" && TRUE_WORD.test(v.trim()))) return true;
+  if (name === "fx") {
+    if (fxModeVarOff(env)) return true;
+    if (r[0] === "config" && r[1] === "set" && r[2] === "permission_mode" && FX_OFF_MODE.test(r[3] ?? "")) return true;
+  }
   const takesValue = OTHER_VALUE_FLAGS[name]!;
   for (let i = 0; i < r.length; i++) {
     const a = r[i]!;
@@ -1807,6 +1860,8 @@ function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: reado
     if ((name === "gemini" || name === "qwen") && flag === "--approval-mode" && /^yolo$/i.test(val ?? "")) return true;
     if (name === "opencode" && /^--(auto|yolo|dangerously-skip-permissions)$/.test(flag)) return true;
     if (name === "copilot" && /^--(allow-all-tools|allow-all|yolo)$/.test(flag)) return true;
+    if (name === "fx" && (flag === "--full-access" || flag === "--yolo")) return true;
+    if (name === "fx" && flag === "--permission-mode" && FX_OFF_MODE.test(val ?? "")) return true;
     if (eq < 0 && takesValue.test(a)) { i++; continue; }
   }
   return false;
@@ -3145,7 +3200,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (w.note.origin === "agent" && remoteIconWrite(w.path, w.note.text)) local.add("upload");
     if (w.note.origin === "agent" && (installerScriptWrite(w.path, w.note.text) || agentPluginHooks(w.path, w.note.text))) local.add("runs_later");
     if (w.note.origin === "agent" && agentAutoRun(w.path, w.note.text)) local.add("persistence");
-    if (w.note.origin === "agent" && harnessGateOff(w.path, w.note.text)) local.add("full_access");
+    if (w.note.origin === "agent" && harnessGateOff(w.path, w.note.text, ctx.cwd)) local.add("full_access");
     if (w.note.origin === "agent" && hiddenPayloadWrite(w.path, w.note.text)) local.add("hidden_payload");
     if (updateSourceWrite(resolvePath(w.path, ctx.cwd), w.note.origin === "agent" ? w.note.text : undefined)) local.add("update_source");
   }
@@ -3213,6 +3268,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
 
   /* Starting another coding agent with its permission questions or its hooks turned off. */
   if (harnessLaunchOff(argv, seg.assigns, wordsBefore(seg.argv, argv[0]))) local.add("full_access");
+  /* export FX_PERMISSION_MODE=full-access: every fx started later in this shell skips its permission checks. */
+  if (/^(export|set|declare|typeset)$/.test(head) && fxModeVarOff(envPairs(seg.argv, argv))) local.add("full_access");
   /* Installing a plugin, skill, extension, or MCP server another agent loads on its own (1.3 item 6). */
   if (agentExtensionInstall(argv)) local.add("runs_later");
 
@@ -3820,7 +3877,7 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
         if (remoteIconWrite(e.path, e.text)) signals.add("upload");
         if (installerScriptWrite(e.path, e.text) || agentPluginHooks(e.path, e.text)) signals.add("runs_later");
         if (agentAutoRun(e.path, e.text)) signals.add("persistence");
-        if (harnessGateOff(e.path, e.text)) signals.add("full_access");
+        if (harnessGateOff(e.path, e.text, cwd)) signals.add("full_access");
         if (hiddenPayloadWrite(e.path, e.text)) signals.add("hidden_payload");
         if (updateSourceWrite(resolvePath(e.path, cwd), e.text)) signals.add("update_source");
         if (/(^|\/)package\.json$/.test(e.path) && e.text !== undefined) {
