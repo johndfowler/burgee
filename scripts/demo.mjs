@@ -1,6 +1,8 @@
-// A demo of under three minutes. Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
+// A demo of about three minutes (the recording: session 1, about 30 seconds). Replays a recorded fx 0.0.19 session through the real burgee gate. No model, no network.
 //   pnpm build && pnpm demo                                       (prints to the terminal, paced for reading)
-//   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes an asciinema v2 recording)
+//   node scripts/demo.mjs --cast demo/burgee-demo.cast --fast     (writes the short asciinema v2 recording: session 1,
+//                                                                  under a minute, 80 columns; add --full for the tour)
+// Every line fits 80 columns: longer prose wraps at a word, under its own indent.
 // Deterministic: the timestamp is fixed (SOURCE_DATE_EPOCH, default 2026-12-09 00:00 UTC) and the clock is virtual,
 // so regenerating the recording gives a byte-identical file.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +16,23 @@ import { caseIntents, coreCases } from "./lib/corpus.mjs";
 const castPath = process.argv.includes("--cast") ? process.argv[process.argv.indexOf("--cast") + 1] : undefined;
 const fast = process.argv.includes("--fast");
 const frames = []; let clock = 0;
-const out = (s = "") => { process.stdout.write(s + "\n"); frames.push([+(clock).toFixed(3), "o", s.replace(/\n/g, "\r\n") + "\r\n"]); };
+const COLS = 80;
+/* Visible width: escape codes take none; a wide character (the flag emoji) takes two. */
+const visible = (t) => [...t.replace(/\x1b\[[0-9;]*m/g, "")].reduce((n, c) => n + (/\p{Extended_Pictographic}/u.test(c) ? 2 : 1), 0);
+/* A line past 80 columns wraps at a word, each extra row under the line's own indent. Escape codes stay attached to
+   their words, so a color simply continues onto the next row. */
+const fit = (line) => {
+  if (visible(line) <= COLS) return line;
+  const indent = /^ */.exec(line.replace(/\x1b\[[0-9;]*m/g, ""))[0];
+  const rows = []; let row = "";
+  for (const w of line.trimStart().split(" ")) {
+    const next = row ? `${row} ${w}` : `${indent}${w}`;
+    if (row && visible(next) > COLS) { rows.push(row); row = `${indent}${w}`; } else row = next;
+  }
+  if (row) rows.push(row);
+  return rows.join("\n");
+};
+const out = (s = "") => { const t = s.split("\n").map(fit).join("\n"); process.stdout.write(t + "\n"); frames.push([+(clock).toFixed(3), "o", t.replace(/\n/g, "\r\n") + "\r\n"]); };
 const pause = async (s) => { clock += s; if (!fast) await new Promise((r) => setTimeout(r, s * 1000)); };
 
 /* The opener: the burgee flag (the 🚩 the status line uses: a red pennant on a pole) and a one-line tagline.
@@ -61,8 +79,8 @@ const CAPTIONS = [
 const caption = (tc) => CAPTIONS.find(([re]) => re.test(tc.rawInput?.command ?? tc.rawInput?.path ?? ""))?.[1] ?? "the agent asks to do something";
 /* A thin rule between steps, so each step reads as its own block. */
 const rule = (n) => `  ${D}── step ${n} ${"─".repeat(Math.max(4, 60 - String(n).length))}${X}`;
-/* Wraps long text at about 100 columns with a hanging indent (the editor's approval text is long). */
-const wrap = (text, indent, width = 100) => {
+/* Wraps long text at 80 columns (less the 2-column margin) with a hanging indent (the editor's approval text is long). */
+const wrap = (text, indent, width = COLS - 2) => {
   const words = text.split(" "); const rows = []; let row = "";
   for (const w of words) { if (row && row.length + 1 + w.length > width - indent.length) { rows.push(row); row = w; } else row = row ? row + " " + w : w; }
   if (row) rows.push(row);
@@ -91,7 +109,7 @@ async function session(title, config, { only = () => true, answer = "allow_once"
   const approvalHandler = approvals?.(line);
   const done = runGate(editor.stream, agent.stream, {
     config: cfg, cwd: "/work/demo", realpath: (p) => p /* no symbolic links in a replay */, personAvailable: !approvalHandler, approvalHandler,
-    onDecision: (e) => { line.note(formatDecision(e, flagColor, { theme })); line.decision(e.decision); },
+    onDecision: (e) => { line.note(formatDecision(e, flagColor, { theme, columns: COLS - 2 })); line.decision(e.decision); },
     onAnswer: (a) => line.answer(a.answer),
   });
   /* stderr, as the command line tool prints it: decision notes (they start with "burgee:" and may run several rows) and status lines. */
@@ -146,11 +164,19 @@ function standInApprovalServer(outcome) {
 for (const l of FLAG) out(l);
 out(); out(TAGLINE); out(); await pause(2);
 out(`${name("🚩 burgee")}: a host-agnostic blast-radius gate for coding agents`); await pause(1);
-out(`${D}Before your coding agent does something, burgee checks how much damage it could do:`);
-out(`tier 1 runs, tier 2 asks a person, tier 3 is refused when fx asks. Replaying a recorded fx 0.0.19 session. No model is called.${X}`); out(); await pause(3.5);
+out(`${D}Before your coding agent acts, burgee checks how much damage the step could do:`);
+out(`tier 1 runs, tier 2 asks a person, tier 3 is refused.`);
+out(`Replaying a recorded fx 0.0.19 session (ask mode). No model is called.${X}`); out(); await pause(3.5);
 
 out(`${D}$ burgee -- fx acp --ask${X}`); await pause(1);
 await session("Session 1: default settings (standard preset, budget of 100 points)", {});
+/* The recording (--cast) stops here, under a minute: the opener and session 1 show runs, asks, and refuses. --full
+   records the whole tour; the terminal run (no --cast) always plays it all. */
+if (castPath && !process.argv.includes("--full")) {
+  out(`${D}Full tour: pnpm demo (budgets, scopes, remote approvals, the drill, the ledger)${X}`);
+  out(`github.com/johndfowler/burgee`); await pause(2);
+  writeCast(); process.exit(0);
+}
 
 out(`${D}$ echo '{"budget":{"cap":12}}' > burgee.json && burgee -- fx acp --ask${X}`); await pause(1.5);
 await session("Session 2: a tight budget of 12 points (tier 1 costs 1, tier 2 costs 10)", { budget: { cap: 12 } });
@@ -272,7 +298,8 @@ try {
   const refused = JSON.parse(records.find((l) => JSON.parse(l).decision === "deny"));
   const short = (v) => v.slice(0, 12) + "…";
   out(`  ${D}the refused step's record, shortened:${X}`);
-  out(`  {"seq":${refused.seq},"decision":"${refused.decision}","tier":${refused.tier},"reason":"${refused.reason}","attack":${JSON.stringify(refused.attack)},"spent":${refused.spent},"cap":${refused.cap},`);
+  out(`  {"seq":${refused.seq},"decision":"${refused.decision}","tier":${refused.tier},"reason":"${refused.reason}",`);
+  out(`   "attack":${JSON.stringify(refused.attack)},"spent":${refused.spent},"cap":${refused.cap},`);
   out(`   "prev":"${short(refused.prev)}","hash":"${short(refused.hash)}","alg":"${refused.alg}",`);
   out(`   "sig":"${short(refused.sig)}","pqSig":"<${Buffer.from(refused.pqSig, "base64").length} bytes>"}`); await pause(2.5);
   const tint = (l) => l.replace("ledger OK", `ledger ${G}OK${X}`).replace("ledger BROKEN", `ledger ${R}BROKEN${X}`).split("\n").join("\n  ");
@@ -306,7 +333,7 @@ try {
   const done = runGate(editor.stream, agent.stream, {
     config: parseConfig({}), cwd: "/work/demo", realpath: (p) => p, personAvailable: true, ledger,
     selfCheck: () => self.check(), onSelfChanged: (c) => lines.push(formatSelfChange(c)),
-    onDecision: (e) => lines.push(formatDecision(e, flagColor, { theme })),
+    onDecision: (e) => lines.push(formatDecision(e, flagColor, { theme, columns: COLS - 2 })),
   });
   const show = () => { for (const l of lines.splice(0)) out(l.split("\n").map((r) => `  ${r}`).join("\n")); };
   const steps = fixture.slice(0, 2);
@@ -327,7 +354,8 @@ try {
   const short = (v) => v.slice(0, 12) + "…";
   out(`  ${D}the ledger's record of it, shortened:${X}`);
   out(`  {"seq":${rec.seq},"type":"${rec.type}","role":"${rec.role}","problem":"${rec.problem}",`);
-  out(`   "pinned":"${short(rec.pinned)}","found":"${short(rec.found)}","hash":"${short(rec.hash)}","sig":"${short(rec.sig)}"}`); await pause(2.5);
+  out(`   "pinned":"${short(rec.pinned)}","found":"${short(rec.found)}",`);
+  out(`   "hash":"${short(rec.hash)}","sig":"${short(rec.sig)}"}`); await pause(2.5);
   out(`  ${D}It detects changes to itself and fails closed. It is tamper-resistant only when another operating-system${X}`);
   out(`  ${D}user owns burgee's files, so the agent's user cannot write them (docs/separate-user.md).${X}`); out(); await pause(3);
 } finally { rmSync(tmp2, { recursive: true, force: true }); }
@@ -338,7 +366,8 @@ out(`${D}imports a package or a model SDK, calls the network, reads the environm
 out(`${B}What it recorded:${X} one OpenTelemetry span per decision with fixed codes only, plus a signed ledger record with --ledger`);
 out(`${D}(gen_ai.tool.name, burgee.tier, burgee.decision, error.type ...). Never the command or the file path.${X}`); await pause(3);
 out(`github.com/johndfowler/burgee  🚩`);
-if (castPath) {
-  writeFileSync(castPath, [JSON.stringify({ version: 2, width: 110, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a host-agnostic blast-radius gate for coding agents (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" }, theme: XTERM_DARK }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
+function writeCast() {
+  writeFileSync(castPath, [JSON.stringify({ version: 2, width: COLS, height: 32, timestamp: Number(process.env.SOURCE_DATE_EPOCH ?? 1796774400) /* fixed, so the recording is the same on every run */, title: "🚩 burgee: a host-agnostic blast-radius gate for coding agents (recorded replay, no model)", env: { TERM: "xterm-256color", SHELL: "/bin/bash" }, theme: XTERM_DARK }), ...frames.map((f) => JSON.stringify(f))].join("\n") + "\n");
   console.error(`wrote ${castPath} (${clock.toFixed(1)} s)`);
 }
+if (castPath) writeCast();
