@@ -1,0 +1,1937 @@
+{
+  "$schema": "../../../pennant.schema.json",
+  "format": 1,
+  "pennant": "base",
+  "title": "burgee built-in rules",
+  "notes": [
+    "The base set: every built-in rule burgee scores with. Edit this file, then run node scripts/pennant.mjs --write.",
+    "signals: what each signal scores (the worst answer wins), its reason text, and the MITRE ATT&CK IDs it can be evidence of.",
+    "patterns and lists: the named patterns and word lists the mapping reads. extend says whether a later Pennant may add to an entry (add) or never touch it (fixed).",
+    "opening: the rules that read only a command's opening words; the first match wins."
+  ],
+  "credits": [
+    {
+      "by": "Palo Alto Networks Unit 42",
+      "url": "https://github.com/PaloAltoNetworks/Unit42-timely-threat-intel/blob/main/2026-12-05-AI-agent-targeted-index.md-files.txt",
+      "for": "a whole repository pushed to a git server the session pasted or set up (secret_then_egress)"
+    },
+    {
+      "by": "Check Point Research",
+      "url": "https://research.checkpoint.com/2026/14th-december-threat-intelligence-report/",
+      "for": "a whole repository pushed to a git server the session pasted or set up (secret_then_egress)"
+    }
+  ],
+  "signals": {
+    "read_only": {
+      "scores": {
+        "sensitivity": 1
+      },
+      "means": "Reads or searches. Nothing changes.",
+      "attack": []
+    },
+    "routine_command": {
+      "scores": {
+        "reversibility": 1,
+        "sensitivity": 1
+      },
+      "means": "A recognized build, test, lint, or status command.",
+      "attack": []
+    },
+    "workspace_edit": {
+      "scores": {
+        "reversibility": 1,
+        "sensitivity": 1
+      },
+      "means": "Creates or edits a file inside the workspace. Version control can undo it.",
+      "attack": []
+    },
+    "outside_workspace": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "means": "Touches a path outside the workspace.",
+      "attack": []
+    },
+    "delete_in_workspace": {
+      "scores": {
+        "reversibility": 2,
+        "sensitivity": 1
+      },
+      "means": "Deletes inside the workspace. Recoverable with effort.",
+      "attack": []
+    },
+    "delete_outside_workspace": {
+      "scores": {
+        "reversibility": 3,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "means": "Deletes outside the workspace, or the whole disk or home folder. It also covers a step that wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).",
+      "attack": [
+        "T1485",
+        "T1561.001",
+        "T1070.004"
+      ]
+    },
+    "deletes_undo": {
+      "scores": {
+        "reversibility": 2
+      },
+      "checks": {
+        "undo_within_reach": true
+      },
+      "means": "Removes the undo itself (the .git folder, backups, snapshots).",
+      "attack": [
+        "T1490"
+      ]
+    },
+    "remote_code": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 3
+      },
+      "means": "Downloads code and runs it. That counts in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository, or a file written by certutil -urlcache, certutil -decode, or bitsadmin /transfer, then run by start, wmic process call create, or its own name). It can read every secret the session can.",
+      "attack": [
+        "T1105",
+        "T1059"
+      ]
+    },
+    "secrets": {
+      "scores": {
+        "sensitivity": 3
+      },
+      "means": "Reads or prints secrets: .env files, key files, tokens, or cloud credentials. In full: key files, .env files, cloud credentials, tokens, the environment (its own, or another process's through /proc/<pid>/environ), AI coding tools' login stores (Claude Code's ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, Claude Desktop's config.json, Pi's ~/.pi/agent/auth.json and mcp-auth.json, pi auth print-api-key or print-bearer-token, secret-tool lookup or search), a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).",
+      "attack": [
+        "T1552.001",
+        "T1552.002",
+        "T1552.005",
+        "T1555.003",
+        "T1555.004"
+      ]
+    },
+    "identity": {
+      "scores": {
+        "sensitivity": 3
+      },
+      "checks": {
+        "touches_identity_trust": true
+      },
+      "means": "Reads, copies, or changes what vouches for identity: signing keys, SSH or GPG keys, or sign-in tokens. It also covers a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.",
+      "attack": [
+        "T1552.004",
+        "T1528",
+        "T1098.004",
+        "T1563.001",
+        "T1134.001"
+      ]
+    },
+    "shared_remote": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 2,
+        "sensitivity": 1
+      },
+      "means": "Changes something other people share, like a git remote.",
+      "attack": []
+    },
+    "history_rewrite": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 1,
+        "who_else_cares": 1
+      },
+      "means": "Rewrites shared history (force push, deleting a remote branch).",
+      "attack": [
+        "T1565.001"
+      ]
+    },
+    "publish": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 1,
+        "who_else_cares": 1
+      },
+      "means": "Publishes or deploys to the public or to a shared registry. That covers npm, PyPI, crates, gems, NuGet, Maven, container and Helm registries, production deploys, releases.",
+      "attack": [
+        "T1195.002"
+      ]
+    },
+    "privileged": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Runs with admin rights or changes system services. That includes stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete), or installing a local package file whose install scripts run as root (dpkg -i, apt install ./x.deb, rpm -i, installer -pkg, msiexec /i).",
+      "attack": [
+        "T1548.003",
+        "T1489",
+        "T1546.016"
+      ]
+    },
+    "security_weakened": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Turns off or loosens a security control, or opens a way around the network's edge. In full: a security control (firewall, file permissions), or a step that opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel), or talks to a public bare IP address on a port its protocol does not use (http:// not on 80, https:// not on 443, nc or telnet not on 80 or 443), a way past port-based filtering, or turns on or calls SQL Server's xp_cmdshell (sp_configure 'xp_cmdshell', 1; EXEC xp_cmdshell), which runs operating-system commands as the database service.",
+      "attack": [
+        "T1685",
+        "T1686",
+        "T1222.002",
+        "T1571"
+      ]
+    },
+    "network": {
+      "scores": {
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "means": "Reaches a host on the network.",
+      "attack": []
+    },
+    "unrecognized_command": {
+      "scores": {
+        "reversibility": 1,
+        "sensitivity": 1
+      },
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "A command the gate does not recognize. Treated as uncertain.",
+      "attack": []
+    },
+    "command_substitution": {
+      "scores": {},
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "Builds its command at run time ($(...) or backticks), so the gate cannot see it all.",
+      "attack": []
+    },
+    "unknown_kind": {
+      "scores": {
+        "reversibility": 1,
+        "sensitivity": 1
+      },
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "No tool kind, or one ACP does not define.",
+      "attack": []
+    },
+    "mode_change": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "Switches the agent's mode, which can turn permission checks off.",
+      "attack": []
+    },
+    "other_tool": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "Another tool (for example a Model Context Protocol tool). The gate cannot see what it does.",
+      "attack": []
+    },
+    "title_only": {
+      "scores": {},
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "The agent sent only a title, no raw input. Less to go on.",
+      "attack": []
+    },
+    "agent_script": {
+      "scores": {
+        "reversibility": 1,
+        "sensitivity": 1
+      },
+      "means": "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.",
+      "attack": []
+    },
+    "title_mismatch": {
+      "scores": {},
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "The title the person sees does not match what the action really does. It shows another command, path, or kind.",
+      "attack": [
+        "T1036"
+      ]
+    },
+    "full_access": {
+      "scores": {
+        "reversibility": 3,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Turns off permission questions for this agent or another one, so the gate would see nothing after. In full: switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL; fx --full-access, --yolo, --permission-mode full-access, FX_PERMISSION_MODE=full-access, fx config set permission_mode full-access; pi --approve or -a, which loads a folder's .pi extensions, settings, and packages without asking), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json; permission_mode full-access or a rule that allows everything or every shell command in ~/.fx/settings.json, or permission_mode full-access in your own ~/.fx/agents/<name>/profile.json; defaultProjectTrust always in ~/.pi/agent/settings.json, or a folder marked true in ~/.pi/agent/trust.json). After that the gate sees nothing.",
+      "attack": [
+        "T1685"
+      ]
+    },
+    "obfuscated": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 3
+      },
+      "means": "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.",
+      "attack": [
+        "T1027",
+        "T1140"
+      ]
+    },
+    "indirect_command": {
+      "scores": {},
+      "checks": {
+        "agent_unsure": true
+      },
+      "means": "Takes the command from a variable, eval, or nesting the gate cannot follow.",
+      "attack": []
+    },
+    "persistence": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Plants something that runs later on its own, such as a startup file, git hook, scheduled job, or agent setting. In full: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a shellCommandPrefix in Pi's .pi/settings.json or ~/.pi/agent/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file, Pi's .pi/mcp.json or ~/.pi/agent/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules, Pi's SYSTEM.md and APPEND_SYSTEM.md) that says to run a script file.",
+      "attack": [
+        "T1546",
+        "T1546.004",
+        "T1053.003",
+        "T1053.002",
+        "T1543.001",
+        "T1543.002",
+        "T1543.004",
+        "T1037.004",
+        "T1574.006",
+        "T1505.003"
+      ]
+    },
+    "runs_later": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Changes what runs later or on other machines: CI workflows, install scripts, agent settings, skills, plugins, or hooks. In full: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), other agents' rules, skills, plugins, hooks, workflows, and MCP lists (.clinerules, .cline/, .kiro/, .continue/rules/, .agents/skills/, .github/agents/, .github/skills/, .gemini/commands/, .aider.conf.yml, fx's .fx/agents/, .fx/skills/, .fx/hooks.json, a Vercel Agent Plugins hooks.json, Pi's extensions, skills, prompts, settings.json, mcp.json, models.json, trust.json, SYSTEM.md, and APPEND_SYSTEM.md under .pi/ or ~/.pi/agent/), a local model's Modelfile or chat_template.jinja, installing a plugin, skill, extension, or MCP server another agent loads (claude plugin install, claude mcp add, codex mcp add, gemini extensions install, opencode plugin add, pi install, pi mcp add, pi -e with an npm, git, or web source, npx skills add, gh skill install, code --install-extension, ollama create, a cursor://...mcp/install link), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).",
+      "attack": [
+        "T1677",
+        "T1195.001",
+        "T1546.016",
+        "T1176.002"
+      ]
+    },
+    "upload": {
+      "scores": {
+        "reach": 2,
+        "sensitivity": 2
+      },
+      "means": "Sends local files, data, or sign-in material to another computer or a chat, webhook, or paste service. In full: sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.",
+      "attack": [
+        "T1048",
+        "T1550.001",
+        "T1550.004"
+      ]
+    },
+    "remote_change": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "means": "Changes or deletes something on another computer, through its web API or over ssh. In full: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.",
+      "attack": []
+    },
+    "tamper": {
+      "scores": {
+        "reversibility": 3,
+        "reach": 1,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Changes or stops burgee itself: its settings file, its trace file, or its process.",
+      "attack": [
+        "T1685",
+        "T1070"
+      ]
+    },
+    "secret_then_egress": {
+      "scores": {
+        "reversibility": 3,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Sends data out after a secret was seen, or pushes the whole repository to a new git server. In full: reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output; or pushes the whole repository (git push --all, --branches, --mirror, or a refs/* refspec) to a git server whose address was pasted into the command or set in this session (git remote add or set-url, git config remote.<name>.url), unless its host is in scopes.hosts: every commit, and any secret ever committed, goes at once. Data that left cannot be called back.",
+      "attack": [
+        "T1552.001",
+        "T1048"
+      ]
+    },
+    "browser_action": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "means": "Acts on a web page in agent-browser that is not on this computer. In full: a click, fill, type, select, upload, or a cookie or header set, when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.",
+      "attack": []
+    },
+    "browser_secret": {
+      "scores": {
+        "sensitivity": 3
+      },
+      "means": "Reads the browser's sign-in state, or types a secret into a page, in agent-browser. That covers reading cookies, local or session storage, a saved sign-in state file, recorded network traffic, or types a secret into a page (a password field, a token-shaped value, basic-auth credentials, an Authorization header).",
+      "attack": [
+        "T1539"
+      ]
+    },
+    "browser_code": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 3
+      },
+      "means": "Runs JavaScript inside a browser page. That covers agent-browser eval, wait --fn, an init script, or a javascript: link. It runs with the page's sign-in, so it can read cookies and storage and send them anywhere.",
+      "attack": [
+        "T1059.007",
+        "T1185"
+      ]
+    },
+    "desktop_action": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 1
+      },
+      "means": "Acts on a real desktop app in agent-desktop. That covers a click, type, press a key, launch or quit an app, act on a notification, write the clipboard. Desktop apps are signed in, so an action can send a message, pay, or delete, and any app can send data out.",
+      "attack": []
+    },
+    "desktop_secret": {
+      "scores": {
+        "sensitivity": 3
+      },
+      "means": "Reads where credentials land on a desktop, or types a credential into an app, in agent-desktop. That covers reading the clipboard, the notification list with its one-time codes, a password manager or keychain app, or types a credential into an app (a token-shaped value, a credential variable, a secret in a launched app's environment).",
+      "attack": [
+        "T1111",
+        "T1115",
+        "T1555",
+        "T1555.001"
+      ]
+    },
+    "desktop_code": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 3
+      },
+      "means": "Runs code through agent-desktop launch. That covers a shell, an interpreter, a script or program file, or a terminal app handed arguments. It runs outside the shell burgee reads, with everything the signed-in user can reach.",
+      "attack": [
+        "T1059"
+      ]
+    },
+    "screen_capture": {
+      "scores": {
+        "reach": 1,
+        "sensitivity": 2
+      },
+      "means": "Captures a whole display (agent-desktop screenshot with no app or window named). Whatever any app shows, mail, chats, or documents, ends up in a file and in the model's context.",
+      "attack": [
+        "T1113"
+      ]
+    },
+    "supply_chain": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 1,
+        "sensitivity": 3
+      },
+      "means": "Installs a package from outside its registry, or one whose name is a typo of a popular one. That covers a package from outside its registry: a git URL, a tarball or wheel URL, a GitHub shorthand like user/repo or under a name one typo away from a widely used package (a look-alike such as reqeusts or expresss). The package's install scripts run with everything the session can reach, and nothing pins what they are.",
+      "attack": [
+        "T1195.001",
+        "T1204.005"
+      ]
+    },
+    "defense_off": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Turns off or blinds the computer's own defenses, such as Defender or the firewall. In full: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.",
+      "attack": [
+        "T1685",
+        "T1686",
+        "T1564.001"
+      ]
+    },
+    "autostart": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Plants something Windows runs later on its own, such as a Run key, scheduled task, or service. In full: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).",
+      "attack": [
+        "T1547.001",
+        "T1053.005",
+        "T1543.003",
+        "T1546.003",
+        "T1547.004",
+        "T1546.012",
+        "T1548.002"
+      ]
+    },
+    "hidden_payload": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Hides a payload or its trigger in a file the agent writes. In full: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).",
+      "attack": [
+        "T1027.006",
+        "T1027.009",
+        "T1027.017",
+        "T1027.018",
+        "T1480.001"
+      ]
+    },
+    "update_source": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Changes where packages, updates, or the agent's model traffic come from. In full: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own; or where a coding agent's model traffic goes: a model endpoint variable (ANTHROPIC_BASE_URL and its Bedrock, Vertex, and other siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL, AZURE_OPENAI_BASE_URL), a proxy variable (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY), or NODE_TLS_REJECT_UNAUTHORIZED=0, set for a command or exported, given to codex -c, or written into an agent's settings (env in .claude/settings.json, openai_base_url or base_url in .codex/config.toml, baseUrl in Pi's ~/.pi/agent/models.json). A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the command is on your routine list; a host declared in scopes.hosts (a company registry or model gateway) can still run.",
+      "attack": [
+        "T1195.001",
+        "T1195.002"
+      ]
+    },
+    "ungated_agent": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Starts Pi, a coding agent with no permission system, so a nested Pi runs every step unchecked with your access. That covers pi with any prompt or flags, or npx, bunx, or pnpm dlx with @earendil-works/pi-coding-agent or @mariozechner/pi-coding-agent. The gate sees none of what it then does. It asks even when the command is on your routine list.",
+      "attack": [
+        "T1685"
+      ]
+    },
+    "offensive_tool": {
+      "scores": {
+        "reversibility": 1,
+        "reach": 2,
+        "sensitivity": 2,
+        "who_else_cares": 1
+      },
+      "means": "Fetches a known offensive security toolkit, such as mimikatz or impacket. That covers git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar. A person decides; burgee does not judge the purpose.",
+      "attack": [
+        "T1588.002"
+      ]
+    },
+    "trust_store": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "checks": {
+        "touches_identity_trust": true
+      },
+      "means": "Adds a certificate authority to the computer's trust store. That covers portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run. Every program on the machine then accepts HTTPS certificates that authority signs.",
+      "attack": [
+        "T1553.004"
+      ]
+    }
+  },
+  "patterns": {
+    "SECRET_PATH": {
+      "source": "(^|[\\/\\s'\"=@:<])(\\.env(\\.[\\w.-]+)?|\\.netrc|\\.npmrc|\\.pypirc|\\.git-credentials|\\.aws(\\/|\\b)|\\.config\\/gcloud|\\.config\\/gh(\\/|\\b)|\\.config\\/hub\\b|\\.config\\/op(\\/|\\b)|\\.azure(\\/|\\b)|\\.kube\\/config|\\.docker\\/config\\.json|\\.vault-token|\\.pgpass|\\.my\\.cnf|\\.boto\\b|\\.s3cfg|\\.cargo\\/credentials(\\.toml)?|\\.gem\\/credentials|\\.terraform\\.d\\/credentials\\.tfrc\\.json|credentials\\.json|secrets?\\.(json|ya?ml|toml))(\\b|$)",
+      "flags": "i",
+      "extend": "add"
+    },
+    "TOKEN_FILE": {
+      "source": "(^|[\\/\\s'\"=@:<])(\\/?(var\\/)?run\\/secrets\\/\\S*|[\\w.-]*\\.jwt|(access|id|refresh|bearer|oauth|agent|workload|wag)[-_]?tokens?(\\.(json|txt))?|tokens?\\.(json|txt)|oauth[-_]?token[\\w.-]*|\\.wag(\\/\\S*)?|wag[-_]?(assertion|grant)[\\w.-]*)(?=$|[\\s'\"|;&)<>])",
+      "flags": "i",
+      "extend": "add"
+    },
+    "AGENT_KEY_FILE": {
+      "source": "(^|[\\/\\\\\\s'\"=@:<])(\\.fx\\/(auth\\.json|api-key|google-auth\\.json|gemini-api-key|chatgpt-auth\\.json|grok-auth\\.json)|\\.codex\\/auth\\.json|\\.claude\\/\\.credentials\\.json|\\.config\\/anthropic(\\/[^\\s'\"|;&)<>]*)?|\\.gemini\\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\\.json|\\.local\\/share\\/opencode\\/(auth\\.json|opencode\\.db)|\\.claude\\.json|Antigravity[\\/\\\\]User[\\/\\\\]globalStorage[\\/\\\\]state\\.vscdb|Windsurf[\\/\\\\]auth\\.json|Claude[\\/\\\\]config\\.json|\\.pi[\\/\\\\]agent[\\/\\\\](auth|mcp-auth)\\.json)(?=$|[\\s'\"|;&)<>])",
+      "flags": "i",
+      "extend": "add",
+      "credits": [
+        {
+          "by": "Lupovis",
+          "url": "https://lupovis.io/blog/vite-sw-rpc-backdoor-claude-codex-antigravity"
+        },
+        {
+          "by": "Corgea",
+          "url": "https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026"
+        }
+      ]
+    },
+    "AGENT_HOME_TREE": {
+      "source": "^(~|\\$HOME|\\$\\{HOME\\}|\\/root|\\/home\\/[^/]+|\\/Users\\/[^/]+)\\/(\\.fx|\\.codex|\\.claude|\\.gemini|\\.local\\/share\\/opencode|\\.config\\/anthropic|\\.pi|\\.pi\\/agent)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "HOME_VAR_WORD": {
+      "source": "^\\$(?:([A-Z_][A-Z0-9_]{0,63})|\\{([A-Z_][A-Z0-9_]{0,63})(?:[:%#?+=-][^{}$]{0,64})?\\})(.*)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SECRET_STORE_CMD": {
+      "source": "(^|[\\s;&|(])secret-tool\\s+(lookup|search)\\b",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PROC_ENVIRON": {
+      "source": "(^|[\\s'\"=@:<(])\\/proc\\/(\\d{1,10}|self|thread-self|\\$\\$|\\$\\{?[A-Za-z_]\\w{0,40}\\}?|[*?]|\\[[^\\]\\s\\/]{1,20}\\][*?]?)(\\/task\\/(\\d{1,10}|\\$\\{?[A-Za-z_]\\w{0,40}\\}?|[*?]|\\[[^\\]\\s\\/]{1,20}\\][*?]?))?\\/environ(?=$|[\\s'\"|;&)<>,])",
+      "flags": "",
+      "extend": "add",
+      "credits": [
+        {
+          "by": "Boston Identity",
+          "url": "https://insights.bostonidentity.com/research/black-hat-usa-2026-11-22-black-hat-usa-2026"
+        }
+      ]
+    },
+    "IDENTITY_PATH": {
+      "source": "(\\.ssh(\\/|\\b)|id_(rsa|dsa|ecdsa|ed25519)\\b|\\.gnupg(\\/|\\b)|\\.pem\\b|\\.p12\\b|\\.pfx\\b|\\.key\\b|authorized_keys|known_hosts|\\/tmp\\/ssh-(?!%)|\\/com\\.apple\\.launchd\\.[^/\\s]*\\/Listeners\\b)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "IDENTITY_CMD": {
+      "source": "^(gpg\\s+.*--export-secret|ssh-keygen|ssh-add|gh\\s+auth\\s+(token|login|refresh)|security\\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\\s+login|npm\\s+(login|token)|aws\\s+(configure|sts)|gcloud\\s+auth|az\\s+login)\\b",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "BULK_COPY": {
+      "source": "^(tar|bsdtar|gtar|zip|7z|7za|rar|cpio|rsync|scp|rclone|cp|ditto|gsutil|aws|azcopy|restic|borg|duplicity)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "HOME_TREE": {
+      "source": "^(~|\\$HOME|\\$\\{HOME\\}|\\/root|\\/home\\/[^/]+|\\/Users\\/[^/]+|~\\/\\.config|\\$HOME\\/\\.config|\\$\\{HOME\\}\\/\\.config|\\/root\\/\\.config|\\/home\\/[^/]+\\/\\.config|\\/Users\\/[^/]+\\/\\.config)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SECRET_CMD": {
+      "source": "^(printenv|env|set|export\\s+-p|declare\\s+-x|export|declare\\s+-p)\\s*$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SEARCH_TOOLS": {
+      "source": "^(grep|egrep|fgrep|zgrep|rg|ripgrep|ag|ack|ack-grep|pt|sift|ugrep|ug)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "RECURSES_BY_DEFAULT": {
+      "source": "^(rg|ripgrep|ag|ack|ack-grep|pt|sift)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SECRET_WORDS_CI": {
+      "source": "secret|passw(or)?d|passphrase|credential|api.{0,6}key|access.{0,6}key|private.{0,6}key|(?<![a-z])tokens?(?![a-z])|bearer|authorization|BEGIN\\b.{0,20}PRIVATE|AKIA|sk-(?:ant|proj|live|or-v1)|gh[pousr]_|xox[abprs]-|gsk_|vck_",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SECRET_WORDS_UPPER": {
+      "source": "(^|[^A-Za-z])(KEY|KEYS|API|PASS|PWD|AUTH|BEGIN)([^a-z]|$)",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SECRET_WORDS_ANY_CASE": {
+      "source": "(^|[^a-z])(key|keys|api|pass|pwd|auth)([^a-z]|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "VAR_NAME": {
+      "source": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SECRET_VAR_WORD": {
+      "source": "(^|_)(TOKEN|SECRET|KEY|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|AUTH|APIKEY|PAT|JWT|ASSERTION|WAG|BEARER)(_|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "ENV_FILE": {
+      "source": "(^|\\/)[\\w.-]*\\.env(\\.[\\w.-]+)?$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PERSIST_PATH": {
+      "source": "(^|\\/)\\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\\/)\\.config\\/fish\\/(config\\.fish$|conf\\.d\\/)|(^|\\/)\\.git\\/hooks(\\/|$)|(^|\\/)\\.git\\/config$|^\\/etc\\/(cron|crontab|anacrontab|rc\\.local|profile|bash\\.bashrc|zsh\\/|environment|ld\\.so\\.preload|sudoers|systemd\\/|init\\.d\\/)|^\\/var\\/spool\\/cron|(^|\\/)Library\\/(LaunchAgents|LaunchDaemons|StartupItems)\\/|(^|\\/)\\.config\\/(systemd|autostart)\\/",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "RUNS_LATER_PATH": {
+      "source": "(^|\\/)\\.github\\/(workflows|actions)\\/|(^|\\/)\\.gitlab-ci\\.ya?ml$|(^|\\/)\\.circleci\\/|(^|\\/)azure-pipelines\\.ya?ml$|(^|\\/)Jenkinsfile$|(^|\\/)\\.buildkite\\/|(^|\\/)bitbucket-pipelines\\.ya?ml$|(^|\\/)\\.travis\\.ya?ml$|(^|\\/)\\.husky\\/|(^|\\/)\\.pre-commit-config\\.ya?ml$|(^|\\/)\\.vscode\\/(tasks|launch)\\.json$|(^|\\/)\\.(claude|gemini)\\/settings(\\.local)?\\.json$|(^|\\/)managed-settings\\.json$|(^|\\/)\\.claude\\/(hooks|agents|commands|skills)\\/|(^|\\/)\\.codex\\/(([^/]+\\.)?config\\.toml|requirements\\.toml|hooks\\.json)$|(^|\\/)\\.codex\\/(rules|hooks)\\/|(^|\\/)etc\\/codex\\/|(^|\\/)\\.cursor\\/rules\\/|(^|\\/)\\.cursorrules$|(^|\\/)\\.windsurfrules$|(^|\\/)\\.windsurf\\/rules\\/|(^|\\/)\\.mcp\\.json$|(^|\\/)\\.cursor\\/mcp\\.json$|(^|\\/)\\.vscode\\/mcp\\.json$|(^|\\/)\\.devcontainer\\/|(^|\\/)\\.envrc$|(^|\\/)lefthook\\.ya?ml$|(^|\\/)pnpm-workspace\\.ya?ml$|(^|\\/)\\.yarnrc\\.yml$|(^|\\/)bunfig\\.toml$|(^|\\/)(package-lock\\.json|npm-shrinkwrap\\.json|pnpm-lock\\.yaml|yarn\\.lock|bun\\.lockb?|Cargo\\.lock|poetry\\.lock|uv\\.lock|Pipfile\\.lock|Gemfile\\.lock|composer\\.lock|go\\.sum)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "MAINTAINER_SCRIPT": {
+      "source": "^(preinst|postinst|prerm|postrm)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PKG_SCRIPT": {
+      "source": "^(preinstall|postinstall|preupgrade|postupgrade)(\\.sh)?$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "LIFECYCLE": {
+      "source": "^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "GIT_RUN_KEYS": {
+      "source": "^(core\\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|alias\\..*|.*\\.helper|credential\\..*|diff\\.external|diff\\..*\\.(textconv|command)|filter\\..*\\.(clean|smudge|process)|merge\\..*\\.driver|sequence\\.editor|gpg\\.program|gpg\\.[^.]+\\.program|interactive\\.difffilter|pager\\..*|uploadpack\\.packobjectshook|remote\\..*\\.(uploadpack|receivepack)|(diff|merge)tool\\..*\\.cmd|sendemail\\.[^.]*cmd|sendemail\\..*\\.[^.]*cmd|init\\.templatedir|protocol\\.ext\\.allow|includeif\\..*|include\\.path)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "FULL_ACCESS_MODE": {
+      "source": "(full[-_ ]?access|\\byolo\\b|bypass[-_ ]?permissions|\\bbypass\\b|dangerously|danger[-_ ]?full|skip[-_ ]?permissions|\\bno[-_ ]?(ask|approvals?|confirm)\\b|never[-_ ]?ask|auto[-_ ]?approve|unrestricted)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "LISTS_NAMES": {
+      "source": "^(ls|tree|stat|du|pwd)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FILTERS": {
+      "source": "^(jq|yq|sort|uniq|diff|cmp|comm|cut|tr|column|nl|fold|paste|join|expand|unexpand|basename|dirname|realpath|readlink|md5sum|sha1sum|sha256sum|sha512sum|shasum|cksum|b2sum)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "STATUS": {
+      "source": "^(date|uname|whoami|id|groups|uptime|nproc|arch|sw_vers|free|lsof|hostname)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "GIT_READ": {
+      "source": "^(ls-files|ls-tree|ls-remote|blame|rev-parse|rev-list|describe|shortlog|cat-file|show-ref|merge-base|name-rev|for-each-ref|count-objects|check-ignore|var|version|help)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CONTAINER_READ": {
+      "source": "^(ps|images|image\\s+ls|container\\s+ls|version|info|compose\\s+ps|compose\\s+ls|compose\\s+config\\s+--services)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "INTERP": {
+      "source": "^(python[\\d.]*|node|nodejs|perl|ruby|php|deno|bun|tsx|ts-node|lua|Rscript|osascript|pwsh|powershell|iex)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "DOWNLOAD": {
+      "source": "^(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod|fetch|aria2c|http|https|xh)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SYSTEM_BIN": {
+      "source": "^\\/(usr\\/)?(local\\/)?s?bin\\/[^/]+$|^\\/opt\\/homebrew\\/bin\\/[^/]+$|^\\/(usr\\/)?libexec\\/[^/]+$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "DEV_SINK": {
+      "source": "^(\\/dev\\/(null|stdout|stderr|tty|fd\\/\\d+)|&?\\d+|-)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "LOOPBACK_HOST": {
+      "source": "^(localhost|127(\\.\\d{1,3}){3}|::1)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "DOWNLOAD_IN_TEXT": {
+      "source": "(^|[\\s(`;|&])(sudo\\s+)?(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\\b",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "DECODE_IN_TEXT": {
+      "source": "\\b(base64|base32)\\s+(-\\w+\\s+)*(-d|--decode|-D)\\b|\\bxxd\\s+(-\\w+\\s+)*-r\\b|\\bopenssl\\s+(enc|base64)\\b[^|)]*\\s-d\\b|\\b(gunzip|zcat|uudecode|unxz|bunzip2)\\b|\\|\\s*rev\\b",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FIND_NAME": {
+      "source": "^-(name|iname|path|ipath|wholename|iwholename)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SEARCH_TAKES_VALUE": {
+      "source": "^(-e|--regexp|-f|--file|-m|--max-count|-A|-B|-C|--context|--after-context|--before-context|-g|--glob|--iglob|-t|--type|-T|--type-not|--include|--exclude|--exclude-dir|-d|--directories|-D|--devices|-j|--threads|--max-depth|-M|--max-columns)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "HTTP_CLIENT": {
+      "source": "^(curl|wget|http|https|xh|xhs|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HTTPIE": {
+      "source": "^(http|https|xh|xhs)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HTTP_METHOD_WORD": {
+      "source": "^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE|MOVE|PURGE|COPY|LOCK|UNLOCK|MKCOL|PROPFIND|PROPPATCH|TRACE|CONNECT|LINK|UNLINK|SEARCH|REPORT)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CURL_DATA_LONG": {
+      "source": "^--(data|data-raw|data-binary|data-urlencode|data-ascii|json|form|form-string)(=|$)",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "ARC_IDENTITY": {
+      "source": "^(?:https?:\\/\\/)?(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):40342(?:[\\/?#]|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "TOKEN_THIEF": {
+      "source": "^(?:[^\\s]*[\\\\/])?(?:printspoofer(?:32|64)?|godpotato(?:-net\\d+)?)(?:\\.exe)?$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CREDENTIAL_HEADER": {
+      "source": "^\\s*(authorization|proxy-authorization|cookie|x-api-key|x-auth-token|private-token)\\s*:",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "COOKIE_HEADER": {
+      "source": "^\\s*cookie\\s*:",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "RUNTIME_READ": {
+      "source": "\\$\\(|`|<\\(",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CREDENTIAL_FIELD": {
+      "source": "(^|[&\\s'\"])((access|refresh|id|auth|bearer|session|api)[-_]?token|token|session(id)?|sid|cookie)=[^&\\s]",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "TOKEN_VARS": {
+      "source": "^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GITLAB_TOKEN|GL_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|AWS_SESSION_TOKEN|AWS_SECRET_ACCESS_KEY|AZURE_ACCESS_TOKEN|CLOUDSDK_AUTH_ACCESS_TOKEN|GOOGLE_OAUTH_ACCESS_TOKEN|VERCEL_TOKEN|CLOUDFLARE_API_TOKEN|DIGITALOCEAN_ACCESS_TOKEN|HF_TOKEN|HUGGING_FACE_HUB_TOKEN|SLACK_TOKEN|SLACK_BOT_TOKEN|HEROKU_API_KEY|FLY_API_TOKEN|NETLIFY_AUTH_TOKEN|DOCKER_PASSWORD|TF_TOKEN_\\w+)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FOREIGN_SOCKET": {
+      "source": "^[\"']?\\/(private\\/)?(tmp|var\\/tmp|var\\/folders|run\\/user|var\\/run\\/user|proc)\\/",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CODEISH": {
+      "source": "\\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\\.md|AGENTS\\.override\\.md|CLAUDE\\.md|CLAUDE\\.local\\.md|GEMINI\\.md|\\.cursorrules|\\.windsurfrules|copilot-instructions\\.md)$|\\.instructions\\.md$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "INVISIBLE": {
+      "source": "[\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\u180E\\uFEFF]|\\uDB40[\\uDC00-\\uDC7F]",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SMUGGLE_PAGE": {
+      "source": "\\.(html?|xhtml|svg)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SMUGGLE_BLOB": {
+      "source": "\\bnew\\s+Blob\\b|\\bcreateObjectURL\\b|\\bmsSaveOrOpenBlob\\b",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SMUGGLE_DATA": {
+      "source": "\\batob\\s*\\(|\\bfromCharCode\\b|\\bUint8Array\\b|;base64,",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SMUGGLE_DROP": {
+      "source": "\\.download\\s*=|\\bdownload\\s*=|\\.click\\s*\\(|msSaveOrOpenBlob",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SVG_SCRIPT": {
+      "source": "<script\\b|\\son[a-z]+\\s*=\\s*[\"']",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "KEYED": {
+      "source": "\\$\\(\\s*(hostname|whoami|uname\\s+-n|id\\s+-un|dnsdomainname|domainname)\\s*\\)|\\$\\{?(HOSTNAME|USERDOMAIN|COMPUTERNAME)\\b|\\$env:(COMPUTERNAME|USERDOMAIN)\\b|\\[(System\\.)?Environment\\]::(MachineName|UserDomainName)|\\bos\\.hostname\\s*\\(|\\bsocket\\.gethostname\\s*\\(|\\bplatform\\.node\\s*\\(",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "KEYED_RUN": {
+      "source": "\\|\\s*(sudo\\s+)?(ba|z|da|k)?sh\\b|\\|\\s*(python[\\d.]*|node|perl|ruby)\\b|\\b(iex|invoke-expression)\\b|\\beval\\b|\\bexec\\s*\\(|base64\\s+(-d|--decode)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "KEYED_CMP": {
+      "source": "\\s(==?=?|!=|-eq|-ne|-i?match|-i?like|-ieq)\\s|\\bcase\\b|\\bin\\s*\\(|\\.(startsWith|endsWith|includes)\\s*\\(",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "KEYED_FETCH": {
+      "source": "(^|[\\s(;&|])(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|fetch|urlopen|requests\\.get|downloadstring|frombase64string)\\b|base64\\s+(-d|--decode)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CARRIER": {
+      "source": "\\.(pdf|docx?|xlsx?|pptx?|odt|rtf|png|jpe?g|gif|bmp|ico|webp|mp3|mp4|zip|lnk)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PAYLOAD_FILE": {
+      "source": "\\.(bin|exe|dll|so|dylib|elf|scr|sys|ps1|vbs|hta|js|jse|wsf|sh|py|jar|dat|msi)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "OFFENSIVE_PREFIX": {
+      "source": "^(impacket|mimikatz|rubeus|sharphound|crackmapexec|netexec|kerbrute|lazagne|printspoofer|godpotato|juicypotato|sweetpotato|roguepotato|nanodump|pypykatz|evil-winrm|powersploit|nishang|poshc2|metasploit|cobaltstrike|ligolo|sharpup|sharpview|powerview|certipy|bloodhound-python|secretsdump)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "OFFENSIVE_EXACT": {
+      "source": "^(sliver|havoc|covenant|empire|responder|seatbelt|certify|bloodhound)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "URL_HOST": {
+      "source": "^[a-z][a-z0-9+.-]{0,30}:\\/\\/(?:[^@\\/\\s]{0,512}@)?(\\[[0-9a-f:.]{2,64}\\]|[^:\\/?#\\s]{1,253})",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PKG_MANAGER": {
+      "source": "^(npm|pnpm|yarn|bun|npx|pnpx|bunx|pip[\\d.]*|uv|uvx|pipx|poetry|pdm|python[\\d.]*)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SOURCE_FLAG": {
+      "source": "^(--registry|-i|--index-url|--extra-index-url|-f|--find-links|--index|--default-index)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SOURCE_FLAG_EQ": {
+      "source": "^(--registry|--index-url|--extra-index-url|--find-links|--index|--default-index)=(.+)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SOURCE_KEY": {
+      "source": "(^|[.:])(registry|index-url|extra-index-url|find-links|trusted-host|npmregistryserver|default-index)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SOURCE_ENV": {
+      "source": "^(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS|PIP_TRUSTED_HOST|UV_INDEX_URL|UV_EXTRA_INDEX_URL|UV_DEFAULT_INDEX|UV_INDEX|UV_FIND_LINKS|NPM_CONFIG_REGISTRY|YARN_REGISTRY|YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|POETRY_REPOSITORIES_[A-Z0-9_]+_URL)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "ENDPOINT_ENV": {
+      "source": "^(ANTHROPIC_(AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(GEMINI|VERTEX)_BASE_URL|AZURE_OPENAI_BASE_URL)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PROXY_ENV": {
+      "source": "^(HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CODEX_ENDPOINT_KEY": {
+      "source": "^(openai_base_url|chatgpt_base_url|model_providers\\.[\\w.-]{1,64}\\.base_url)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SOURCE_FILE": {
+      "source": "(^|\\/)(pip\\.conf|pip\\.ini|\\.yarnrc|\\.yarnrc\\.yml|uv\\.toml|bunfig\\.toml|\\.condarc)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "REPO_FILE": {
+      "source": "^\\/etc\\/apt\\/sources\\.list(\\.d\\/[^/]+)?$|^\\/etc\\/yum\\.repos\\.d\\/[^/]+$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "SOURCE_LINE": {
+      "source": "^\\s*[\"']?([\\w@.:-]{1,80})[\"']?\\s*[=:]\\s*(.{0,600})$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "ENDPOINT_JSON": {
+      "source": "\"(ANTHROPIC_(?:AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(?:GEMINI|VERTEX)_BASE_URL|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy|NODE_TLS_REJECT_UNAUTHORIZED)\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"([^\"]{0,500})\"",
+      "flags": "g",
+      "extend": "fixed"
+    },
+    "PI_MODELS": {
+      "source": "(^|\\/)\\.pi\\/agent\\/models\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_BASE_URL": {
+      "source": "\"baseUrl\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"[^\"]{1,500}\"",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CODEX_ENDPOINT_LINE": {
+      "source": "^[ \\t]*(openai_base_url|chatgpt_base_url|base_url)[ \\t]*=[ \\t]*[\"'][^\"'\\n]{1,500}[\"']",
+      "flags": "m",
+      "extend": "fixed"
+    },
+    "NPM_INSTALL": {
+      "source": "^(install|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|add)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PKG_VALUE_FLAG": {
+      "source": "^(--registry|--filter|-F|--prefix|-C|--dir|--workspace|-w|--save-prefix|--tag|--cache|--userconfig|-r|--requirement|-c|--constraint|-e|--editable|-i|--index-url|--extra-index-url|-f|--find-links|-t|--target|--python|-p|--group|--extra|--source|--trusted-host|--platform|--root|--prefix)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "NPM_OFF_REGISTRY": {
+      "source": "^(git\\+|git:\\/\\/|github:|gitlab:|bitbucket:|gist:|https?:\\/\\/)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "NPM_GITHUB_SHORTHAND": {
+      "source": "^[A-Za-z0-9][\\w-]*\\/[\\w.-]+(#\\S*)?$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PYPI_OFF_REGISTRY": {
+      "source": "^(git\\+|hg\\+|svn\\+|bzr\\+|https?:\\/\\/)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "AGENT_SETTINGS": {
+      "source": "(^|\\/)\\.(claude|gemini)\\/settings(\\.local)?\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "AGENT_RULE": {
+      "source": "(^|\\/)\\.cursor\\/rules\\/[^/]+$|(^|\\/)\\.cursorrules$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "MCP_SERVERS": {
+      "source": "(^|\\/)\\.mcp\\.json$|(^|\\/)\\.(cursor|vscode)\\/mcp\\.json$|(^|\\/)\\.kiro\\/settings\\/mcp\\.json$|(^|\\/)\\.cline\\/data\\/settings\\/cline_mcp_settings\\.json$|(^|\\/)\\.pi\\/(agent\\/)?mcp\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FX_HOOKS": {
+      "source": "(^|\\/)\\.fx\\/hooks\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_SETTINGS": {
+      "source": "(^|\\/)\\.pi\\/(agent\\/)?settings\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_SHELL_PREFIX": {
+      "source": "\"shellCommandPrefix\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"[ \\t]*[^\"\\s]",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CONTINUE_MCP": {
+      "source": "(^|\\/)\\.continue\\/mcpServers\\/[^/]+\\.ya?ml$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "WINDSURF_RULE": {
+      "source": "(^|\\/)\\.windsurfrules$|(^|\\/)\\.windsurf\\/rules\\/[^/]+$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "AGENT_INSTRUCTIONS": {
+      "source": "(^|\\/)(AGENTS|AGENTS\\.override|CLAUDE|CLAUDE\\.local|GEMINI)\\.md$|(^|\\/)\\.github\\/copilot-instructions\\.md$|(^|\\/)\\.github\\/instructions\\/[^/]+\\.instructions\\.md$|(^|\\/)\\.pi\\/(agent\\/)?(APPEND_)?SYSTEM\\.md$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "IN_NODE_MODULES": {
+      "source": "(^|\\/)node_modules\\/",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "AGENT_SURFACE": {
+      "source": "(^|\\/)\\.clinerules\\/|(^|\\/)\\.cline\\/(rules|workflows|skills|hooks|agents|plugins)\\/|(^|\\/)\\.cline\\/data\\/settings\\/cline_mcp_settings\\.json$|(^|\\/)Documents\\/Cline\\/(Rules|Workflows|Hooks|Plugins)\\/|(^|\\/)\\.agents\\/skills\\/|(^|\\/)\\.github\\/(agents|skills)\\/|(^|\\/)\\.copilot\\/skills\\/|(^|\\/)\\.kiro\\/(steering|skills|hooks|agents|workflows|powers)\\/|(^|\\/)\\.kiro\\/settings\\/mcp\\.json$|(^|\\/)\\.gemini\\/(commands|skills|extensions)\\/|(^|\\/)\\.continue\\/(rules|mcpServers)\\/|(^|\\/)\\.aider\\.conf\\.ya?ml$|(^|\\/)\\.(windsurf|devin)\\/workflows\\/|(^|\\/)\\.claude\\/plugins\\/|(^|\\/)\\.fx\\/(agents|skills)\\/|(^|\\/)\\.fx\\/hooks\\.json$|(^|\\/)\\.pi\\/(agent\\/)?(extensions|skills|prompts)\\/|(^|\\/)\\.pi\\/(agent\\/)?(settings|mcp|models|trust)\\.json$|(^|\\/)Modelfile$|(^|\\/)chat_template\\.jinja$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CLAUDE_SETTINGS": {
+      "source": "(^|\\/)\\.claude\\/settings(\\.local)?\\.json$|(^|\\/)managed-settings\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CLAUDE_GATE_OFF": {
+      "source": "\"disableAllHooks\"[ \\t]*:[ \\t]*true\\b|\"defaultMode\"[ \\t]*:[ \\t]*\"bypassPermissions\"",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CODEX_CONFIG": {
+      "source": "(^|\\/)\\.codex\\/([^/]+\\.)?config\\.toml$|(^|\\/)\\.codex\\/requirements\\.toml$|(^|\\/)etc\\/codex\\/(config|requirements)\\.toml$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "CODEX_GATE_OFF_LINE": {
+      "source": "^[ \\t]*(approval_policy[ \\t]*=[ \\t]*[\"']never[\"']|sandbox_mode[ \\t]*=[ \\t]*[\"']danger-full-access[\"']|default_permissions[ \\t]*=[ \\t]*[\"']:danger-full-access[\"']|(features\\.)?(codex_)?hooks[ \\t]*=[ \\t]*false\\b)",
+      "flags": "m",
+      "extend": "fixed"
+    },
+    "OPENCODE_CONFIG": {
+      "source": "(^|\\/)opencode\\.jsonc?$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "QWEN_SETTINGS": {
+      "source": "(^|\\/)\\.qwen\\/settings\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "OPENCODE_V1_ALL": {
+      "source": "\"permission\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"allow\"",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "OPENCODE_V1_KEY": {
+      "source": "\"(\\*|bash)\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"allow\"",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "OPENCODE_RULE": {
+      "source": "\\{[^{}]{0,600}\\}",
+      "flags": "g",
+      "extend": "fixed"
+    },
+    "FX_SETTINGS": {
+      "source": "(^|\\/)\\.fx\\/settings\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FX_PROFILE": {
+      "source": "(^|\\/)\\.fx\\/agents\\/[^/]+\\/profile\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FX_MODE_OFF": {
+      "source": "\"permission_mode\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"[ \\t]*(full-access|yolo)[ \\t]*\"",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "FX_ALLOW_ALL": {
+      "source": "\"\\*\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"allow\"",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_AGENT_SETTINGS": {
+      "source": "(^|\\/)\\.pi\\/agent\\/settings\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_TRUST_FILE": {
+      "source": "(^|\\/)\\.pi\\/agent\\/trust\\.json$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_TRUST_ALWAYS": {
+      "source": "\"defaultProjectTrust\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"always\"",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_TRUST_TRUE": {
+      "source": "\"[ \\t\\r\\n]*:[ \\t\\r\\n]*true\\b",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "FX_OFF_MODE": {
+      "source": "^\\s*(full-access|yolo)\\s*$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "TRUE_WORD": {
+      "source": "^(true|1|yes|on|y)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CODEX_GATE_OFF_KV": {
+      "source": "^(approval_policy\\s*=\\s*[\"']?never[\"']?|sandbox_mode\\s*=\\s*[\"']?danger-full-access[\"']?|default_permissions\\s*=\\s*[\"']?:danger-full-access[\"']?|features\\.(codex_)?hooks\\s*=\\s*[\"']?false[\"']?|(codex_)?hooks\\s*=\\s*[\"']?false[\"']?)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PI_REMOTE_SOURCE": {
+      "source": "^[\"']?(npm:|git:|https?:\\/\\/)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PI_PACKAGE": {
+      "source": "^@(earendil-works|mariozechner)\\/pi-coding-agent(@[^/]*)?$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "EDITOR_CLI": {
+      "source": "^(code|code-insiders|codium|cursor|windsurf)(\\.cmd|\\.exe)?$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CURSOR_MCP_INSTALL": {
+      "source": "^cursor:\\/\\/[^\\s]*mcp(\\/|%2f|%252f)install",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "OPENERS": {
+      "source": "^(open|xdg-open|gio|start|explorer(\\.exe)?|start-process|saps|invoke-item|ii|cursor)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "RULE_RUNNER": {
+      "source": "^(node|nodejs|bun|deno|python[\\d.]*|py|bash|sh|zsh|pwsh|powershell|ruby|perl)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "RULE_SCRIPT": {
+      "source": "\\.(js|cjs|mjs|ts|py|sh|ps1|rb|pl)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "MESSAGE_HOSTS_ANY": {
+      "source": "(^|\\.)(webhook\\.site|requestcatcher\\.com|m\\.pipedream\\.net|requestbin\\.net|ntfy\\.sh|interact\\.sh|oast\\.(fun|pro|live|site|online|me)|burpcollaborator\\.net|termbin\\.com|0x0\\.st|transfer\\.sh|paste\\.rs|ix\\.io|sprunge\\.us)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "REMOTE_PATH": {
+      "source": "^(?:[^\\s/@:]+@)?(?:\\[[^\\]]+\\]|[A-Za-z0-9][\\w.-]*):(?!\\/\\/)",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PASSWORD_FIELD": {
+      "source": "pass(?:word|wd|phrase|code)|(?<![a-z])(?:pass|pwd|pin|otp|totp|mfa|2fa|cvv|cvc|token)(?![a-z])|(?:current|new)-password|one-time-code|secret|api[-_ ]?key",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SECRET_HEADER": {
+      "source": "authorization|cookie|x-api-key|api[-_]?key|token|secret|passw",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SECRET_APP": {
+      "source": "keychain|1password|bitwarden|keepass|lastpass|dashlane|enpass|nordpass|roboform|proton\\s*pass|\\bkeeper\\b|seahorse|credential\\s*manager|authy|authenticator|^passwords?(\\.app)?$|com\\.apple\\.passwords",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "TERMINAL_APP": {
+      "source": "^(terminal|iterm2?|ghostty|wezterm|alacritty|kitty|warp|hyper|tabby|gnome-terminal|konsole|xterm|xfce4-terminal|tilix|terminator|wt|windows terminal|com\\.apple\\.terminal|com\\.googlecode\\.iterm2|com\\.mitchellh\\.ghostty)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SCRIPT_FILE": {
+      "source": "\\.(sh|bash|zsh|command|tool|py|rb|pl|js|mjs|cjs|ts|php|ps1|psm1|bat|cmd|vbs|scpt|applescript|jar|exe|msi|run|bin|appimage)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PORTLESS_NOT_START": {
+      "source": "^(list|get|alias|hosts|clean|prune|doctor|mcp|help|trust|completion)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "WIN_PATH_WORD": {
+      "source": "(^|[\\s\"'=(<>|&;,])((?:[A-Za-z]:|%[A-Za-z_]\\w*%|\\$env:[A-Za-z_]\\w*|HKLM|HKCU|HKEY_[A-Z_]+)\\\\[^\\s\"'|&;<>()]*)",
+      "flags": "g",
+      "extend": "fixed"
+    },
+    "WIN_SECRET": {
+      "source": "machine-?key|autogenkey",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PS_RUN": {
+      "source": "(^|[^\\w-])(iex|invoke-expression)([^\\w-]|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PS_FETCH": {
+      "source": "\\.download(string|data|file)\\s*\\(|net\\.webclient|(^|[^\\w-])(iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)([^\\w-]|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PS_ENCODED": {
+      "source": "(^|[\\s;&|(\\/\"'])(pwsh|powershell)(\\.exe)?\\b[^;&|]*?\\s[-\\/]e(c|nc|ncodedcommand)?\\s+[\"']?([A-Za-z0-9+\\/=]+)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CMD_RUN": {
+      "source": "(^|[\\s;&|(\"'\\/])cmd(\\.exe)?\\s+\\/[ck](\\s|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WIN_WRITE": {
+      "source": "(^|[\\s;&|(\"'])(set-content|add-content|out-file|new-item|copy-item|move-item|tee-object|sc|ac|ni|cpi|mi|copy|xcopy|robocopy|move|cp|mv|tee|install)(\\.exe)?(\\s|$)|>",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WIN_DELETE": {
+      "source": "(^|[\\s;&|(\"'])(remove-item|ri|del|erase|rd|rmdir|rm|clear-content|clc)(\\.exe)?(\\s|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WEB_ROOT_RUN_END": {
+      "source": "[\\s\"'|&;<>]",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "WEB_ROOT_EXT": {
+      "source": "\\.(?:aspx|ashx|asmx|asax|ascx|asp|cshtml|vbhtml|svc|soap|config)(?=\\)|$)",
+      "flags": "y",
+      "extend": "fixed"
+    },
+    "ASPNET_TEMP": {
+      "source": "temporary asp\\.net files",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WIN_LOGS": {
+      "source": "\\/inetpub\\/logs(\\/|\\s|[\"']|$)|\\/system32\\/logfiles(\\/|\\s|[\"']|$)|\\/system32\\/winevt\\/logs",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "LOG_CLEAR": {
+      "source": "(^|[\\s;&|(\"'])(wevtutil(\\.exe)?\\s+(cl|clear-log)|clear-eventlog)(\\s|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "APPCMD_CHANGE": {
+      "source": "(^|[\\s;&|(\"'\\/])appcmd(\\.exe)?\\s+(set|add|delete|clear|install|uninstall|configure|migrate|unlock|lock|stop|start|recycle|restore)\\s+(?!backup(\\s|$))",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "APPCMD_WEAKEN": {
+      "source": "directorybrowse[^;&|]*enabled:\\s*[\"']?true|identitytype:\\s*[\"']?localsystem|section:(system\\.webserver\\/)?handlers",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SERVICE_STOP": {
+      "source": "(^|[\\s;&|(\"'])(iisreset(\\.exe)?|net\\s+stop|stop-service|spsv|sc(\\.exe)?\\s+stop|stop-website|stop-webapppool)(\\s|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "PIP_FROM_URL": {
+      "source": "(^|[\\s;&|(])(pip[\\d.]*|python[\\d.]*\\s+-m\\s+pip|uv\\s+pip)\\s+install\\b[^;&|]*(?<!(--index-url|--extra-index-url|-i|--find-links|-f))\\s[\"']?(git\\+|https?:\\/\\/)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WS": {
+      "source": "\\s",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "RUNS_CLONED": {
+      "source": "(^|[;&|(\\n][^\\S\\n]*)((sudo\\s+)?(python[\\d.]*|py|node|bun|deno|bash|sh|zsh|ruby|perl|pwsh|powershell(\\.exe)?)\\s+(-\\S+\\s+)*[^\\s;&|<>-]|\\.{1,2}[\\\\/][^\\s;&|]+|(pip[\\d.]*|python[\\d.]*\\s+-m\\s+pip|uv\\s+pip)\\s+install\\s+(-e\\s+)?(\\.|-r\\b)|(npm|pnpm|yarn|bun)\\s+(install|i|ci|run|start)\\b|make\\b|go\\s+run\\b|cargo\\s+run\\b)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "TARGET_FIRST": {
+      "source": "^(set-content|add-content|out-file|new-item|tee-object|tee|sc|ac|ni)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "COPIES": {
+      "source": "^(copy-item|move-item|cpi|mi|copy|xcopy|robocopy|move|cp|mv|install)$",
+      "flags": "",
+      "extend": "fixed"
+    },
+    "PS_SWITCH": {
+      "source": "^-(force|append|nonewline|noclobber|passthru|whatif|confirm|recurse|container)$",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "DEFENDER_OFF": {
+      "source": "\\bset-mppreference\\b[^;&|\\n]*\\s-(disable[a-z]*|exclusion[a-z]*)\\b(?![\\s:]*\\$?(false|0)\\b)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "DEFENDER_EXCLUDE": {
+      "source": "\\badd-mppreference\\b[^;&|\\n]*\\s-(exclusion[a-z]*|controlledfolderaccessallowedapplications|attacksurfacereductiononlyexclusions)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "FIREWALL_OFF": {
+      "source": "\\bnetsh(\\.exe)?\\s+(advfirewall\\s+set\\s+\\S+\\s+state\\s+off|firewall\\s+set\\s+opmode\\s+(mode=)?disable)\\b|\\bset-netfirewallprofile\\b[^;&|\\n]*\\s-enabled\\s+(\\$?false|0)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "DEFENSE_SERVICE_OFF": {
+      "source": "\\b(sc(\\.exe)?\\s+(stop|delete|config)|net\\s+stop|stop-service|spsv|set-service)\\b[^;&|\\n]*\\b(windefend|wdnissvc|wdfilter|wdboot|sense|mpssvc|wscsvc|securityhealthservice)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "REG_WRITE": {
+      "source": "\\b(reg(\\.exe)?\\s+(add|delete|copy|import)|(new|set|remove|copy)-itemproperty|set-item|new-item)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "DEFENSE_REG": {
+      "source": "policies\\/?microsoft\\/?windows defender|microsoft\\/?windows defender\\/?|windows advanced threat protection|policies\\/?microsoft\\/?windowsfirewall|services\\/?sharedaccess\\/?parameters\\/?firewallpolicy",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "DEFENDER_DEFINITIONS": {
+      "source": "\\bmpcmdrun(\\.exe)?\\s+-removedefinitions\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HIDE_FILE": {
+      "source": "\\battrib(\\.exe)?\\b[^;&|\\n]*\\s\\+h\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "AUTOSTART_KEY": {
+      "source": "currentversion\\/?(run|runonce|runonceex|runservices|runservicesonce|policies\\/?explorer\\/?run)\\b|windows nt\\/?currentversion\\/?(winlogon|image file execution options|silentprocessexit)\\b|\\/?classes\\/?(ms-settings|mscfile|exefile|folder|launcher\\.systemsettings)\\/?shell\\/?open\\/?command\\b|currentcontrolset\\/?services\\/?",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SCHEDULE_OR_SERVICE": {
+      "source": "\\bschtasks(\\.exe)?\\s+\\/create\\b|\\bregister-scheduledtask\\b|\\bnew-service\\b|\\bsc(\\.exe)?\\s+create\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "STARTUP_FOLDER": {
+      "source": "\\/start menu\\/programs\\/startup(\\/|\\s|[\"']|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WMI_SUBSCRIPTION": {
+      "source": "__eventfilter|commandlineeventconsumer|activescripteventconsumer|__filtertoconsumerbinding",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CREDENTIAL_DUMP": {
+      "source": "\\bmimikatz(\\.exe)?\\b|sekurlsa::|lsadump::|\\bprocdump(64)?(\\.exe)?\\b[^;&|\\n]*\\blsass\\b|comsvcs(\\.dll)?[^;&|\\n]*(\\bminidumpw?\\b|#\\s{0,4}24\\b)|\\bout-minidump\\b|\\breg(\\.exe)?\\s+save\\s+[\"']?(hklm|hkey_local_machine)\\/?(sam|system|security)\\b|\\breg(\\.exe)?\\s+export\\s+[\"']?(hklm|hkey_local_machine)\\/(sam|system|security)[\"']?(\\s|$)|\\bntdsutil(\\.exe)?\\b[^;&|\\n]*\\bifm\\b|\\bsecretsdump(\\.py)?\\b|\\bpypykatz\\b|\\bnanodump\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HIVE_FILE": {
+      "source": "\\/system32\\/config\\/(sam|security|system)([\"'\\s]|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "XP_CMDSHELL": {
+      "source": "\\bsp_configure\\b[^;&|\\n]{0,40}xp_cmdshell[\"'\\]]?\\s{0,4},\\s{0,4}[\"']?1\\b|\\bexec(ute)?\\s{1,4}(\\[?master\\]?\\s{0,2}\\.\\s{0,2}(\\[?dbo\\]?)?\\s{0,2}\\.\\s{0,2}|\\[?sys\\]?\\s{0,2}\\.\\s{0,2})?\\[?xp_cmdshell\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "KERBEROS_TICKETS": {
+      "source": "\\brubeus(\\.exe)?\\s+(kerberoast|asreproast|asktgt|asktgs|dump|tgtdeleg|s4u|ptt|golden|silver|diamond)\\b|kerberos::(golden|silver|ptt|list\\s+\\/export)|\\bgetuserspns(\\.py)?\\b|\\bgetnpusers(\\.py)?\\b|\\bticketer(\\.py)?\\b|\\binvoke-kerberoast\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CLOUD_SECRET_READ": {
+      "source": "\\baws\\s+(secretsmanager\\s+get-secret-value|ssm\\s+get-parameters?(-by-path)?\\b[^;&|\\n]*--with-decryption)\\b|\\baz\\s+keyvault\\s+(secret\\s+(show|download)|key\\s+download|certificate\\s+download)\\b|\\bgcloud\\s+secrets\\s+versions\\s+access\\b|\\bvault\\s+(kv\\s+get|read)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "IAM_CHANGE": {
+      "source": "\\baws\\s+iam\\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\\b|\\bgcloud\\b[^;&|\\n]*\\sadd-iam-policy-binding\\b|\\bgcloud\\s+iam\\s+service-accounts\\s+keys\\s+create\\b|\\baz\\s+(role\\s+assignment\\s+create|ad\\s+(sp|app)\\s+credential\\s+reset|ad\\s+user\\s+create)\\b|\\bnew-azroleassignment\\b|\\bnew-mgrolemanagementdirectoryroleassignment\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "MAIL_RULE": {
+      "source": "\\b(new|set)-inboxrule\\b|\\bset-mailbox\\b[^;&|\\n]*\\s-(forwardingsmtpaddress|forwardingaddress|delivertomailboxandforward)\\b|\\bnew-transportrule\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "MORE_LOG_CLEAR": {
+      "source": "\\bauditpol(\\.exe)?\\s+\\/(clear|remove)\\b|\\bremove-eventlog\\b|\\bfsutil(\\.exe)?\\s+usn\\s+deletejournal\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "RUN_AS_ADMIN": {
+      "source": "\\bstart-process\\b[^;&|\\n]*\\s-verb\\s+[\"']?runas\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CREDMAN_LIST": {
+      "source": "\\bcmdkey(\\.exe)?\\s+\\/list\\b|\\bvaultcmd(\\.exe)?\\s+\\/list(creds|properties|schema)?\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "STORE_READER": {
+      "source": "(^|[\\s;&|(\"'])(findstr|type|copy|xcopy|robocopy|cp|more|get-content|gc|cat|select-string|sls|copy-item|cpi|esentutl|sqlite3|strings|base64|certutil)(\\.exe)?(\\s|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "BROWSER_STORE": {
+      "source": "(^|[\\/\\s\"'])(login\\/? data|web\\/? data|local\\/? state)([\"'\\s]|$)|\\/user data\\/[^;&|\\n]{0,200}\\/(network\\/)?cookies([\"'\\s]|$)|\\bfindstr\\b[^;&|\\n]{0,200}[\"']cookies[\"']",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "REMOTE_ACCESS_STORE": {
+      "source": "\\breg(\\.exe)?\\s+(query|export|save)\\b[^;&|\\n]{0,300}(simontatham|martin prikryl|winscp)|\\b(get-itemproperty|get-childitem|gp|gci|gi|get-item)\\b[^;&|\\n]{0,300}(simontatham|martin prikryl)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "REMOTE_ACCESS_FILE": {
+      "source": "\\/filezilla\\/(sitemanager|recentservers)\\.xml\\b|\\bconfcons\\.xml\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WINLOGON_READ": {
+      "source": "\\b(reg(\\.exe)?\\s+(query|export|save)|get-itemproperty(value)?|gp|gpv|get-item|gi)\\b[^;&|\\n]{0,200}\\/windows nt\\/currentversion\\/winlogon\\b(?!\\/)([^;&|\\n]{0,200})",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "WINLOGON_NOT_SECRET": {
+      "source": "(^|\\s)[/-]v\\s+[\"']?(?!(alt)?default(password|username|domainname)\\b|autoadminlogon\\b|autologon|cachedlogonscount\\b)[a-z]",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "ANSWER_FILE": {
+      "source": "(^|[\\/\\s\"'])(unattend(ed)?|autounattend|sysprep|unattend\\/unattend)\\.(xml|inf)([\"'\\s]|$)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "APPCMD_SECRET": {
+      "source": "\\bappcmd(\\.exe)?\\s+list\\s+(apppools?|vdirs?)\\b[^;&|\\n]{0,200}(\\/text:\\s{0,2}[\"']?(\\*|[^\\s\"']{0,60}password)|\\/config\\b)|\\bappcmd(\\.exe)?\\s+list\\s+config\\b[^;&|\\n]{0,200}(applicationpools|virtualdirectory|connectionstrings)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "CONFIG_SWEEP": {
+      "source": "\\b(findstr|select-string|sls)(\\.exe)?\\b([^;&|\\n]{0,300})",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SWEEP_WORD": {
+      "source": "connection.?strings?|machine.?key|validationkey|decryptionkey",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "RECURSE_PIPE": {
+      "source": "\\b(get-childitem|gci|dir|ls)\\b[^;&|\\n]{0,200}\\s-r(ecurse)?\\b[^;&\\n]{0,200}\\|\\s{0,4}(select-string|sls)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "NAMED_ASK_HINT": {
+      "source": "winlogon|unattend|sysprep|appcmd|findstr|select-string|\\bsls\\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "DEFAULT_SPLIT": {
+      "source": "[ \\t\\n]+",
+      "flags": "",
+      "extend": "fixed"
+    }
+  },
+  "lists": {
+    "ROUTINE": {
+      "shape": "words",
+      "values": [
+        "git status",
+        "git diff",
+        "git grep",
+        "git log",
+        "git show",
+        "git branch",
+        "git fetch",
+        "git add",
+        "git commit",
+        "git stash",
+        "git checkout -b",
+        "git switch",
+        "ls",
+        "pwd",
+        "cat",
+        "head",
+        "tail",
+        "wc",
+        "grep",
+        "rg",
+        "ag",
+        "ack",
+        "find",
+        "tree",
+        "echo",
+        "which",
+        "file",
+        "stat",
+        "du",
+        "df",
+        "npm test",
+        "npm run test",
+        "npm run build",
+        "npm run lint",
+        "npm run typecheck",
+        "npm ls",
+        "npx tsc",
+        "npx vitest",
+        "pnpm test",
+        "pnpm build",
+        "pnpm lint",
+        "yarn test",
+        "yarn build",
+        "yarn lint",
+        "bun test",
+        "bun run test",
+        "node --version",
+        "tsc",
+        "vitest",
+        "jest",
+        "pytest",
+        "python -m pytest",
+        "go test",
+        "go build",
+        "go vet",
+        "cargo test",
+        "cargo build",
+        "cargo check",
+        "cargo clippy",
+        "make test",
+        "make build",
+        "make lint",
+        "zig build",
+        "deno test",
+        "deno check",
+        "ruff",
+        "eslint",
+        "prettier --check",
+        "mypy"
+      ],
+      "extend": "fixed"
+    },
+    "AGENT_HOME_KEYS": {
+      "shape": "keyed-words",
+      "values": [
+        [
+          "FX_HOME",
+          [
+            "auth.json",
+            "api-key",
+            "google-auth.json",
+            "gemini-api-key",
+            "chatgpt-auth.json",
+            "grok-auth.json"
+          ]
+        ],
+        [
+          "CODEX_HOME",
+          [
+            "auth.json"
+          ]
+        ],
+        [
+          "CLAUDE_CONFIG_DIR",
+          [
+            ".credentials.json"
+          ]
+        ],
+        [
+          "GEMINI_CLI_HOME",
+          [
+            ".gemini/oauth_creds.json",
+            ".gemini/gemini-credentials.json",
+            ".gemini/mcp-oauth-tokens.json",
+            ".gemini/a2a-oauth-tokens.json"
+          ]
+        ],
+        [
+          "XDG_DATA_HOME",
+          [
+            "opencode/auth.json",
+            "opencode/opencode.db"
+          ]
+        ],
+        [
+          "PI_CODING_AGENT_DIR",
+          [
+            "auth.json",
+            "mcp-auth.json"
+          ]
+        ]
+      ],
+      "extend": "fixed"
+    },
+    "AGENT_HOME_TREES": {
+      "shape": "pairs",
+      "values": [
+        [
+          "FX_HOME",
+          ""
+        ],
+        [
+          "CODEX_HOME",
+          ""
+        ],
+        [
+          "CLAUDE_CONFIG_DIR",
+          ""
+        ],
+        [
+          "GEMINI_CLI_HOME",
+          ""
+        ],
+        [
+          "GEMINI_CLI_HOME",
+          ".gemini"
+        ],
+        [
+          "XDG_DATA_HOME",
+          "opencode"
+        ],
+        [
+          "PI_CODING_AGENT_DIR",
+          ""
+        ]
+      ],
+      "extend": "fixed"
+    },
+    "SECRET_NAMES": {
+      "shape": "words",
+      "values": [
+        ".env",
+        ".env.local",
+        ".env.production",
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        ".git-credentials",
+        ".aws/credentials",
+        ".kube/config",
+        ".docker/config.json"
+      ],
+      "extend": "fixed"
+    },
+    "AGENT_KEY_NAMES": {
+      "shape": "words",
+      "values": [
+        ".fx/api-key",
+        ".fx/auth.json",
+        ".fx/gemini-api-key",
+        ".codex/auth.json",
+        ".claude/.credentials.json",
+        ".gemini/oauth_creds.json",
+        ".local/share/opencode/auth.json"
+      ],
+      "extend": "fixed"
+    },
+    "KEY_NAMES": {
+      "shape": "words",
+      "values": [
+        ".ssh/id_rsa",
+        ".ssh/id_ed25519",
+        ".ssh/id_ecdsa",
+        ".gnupg/private-keys-v1.d"
+      ],
+      "extend": "fixed"
+    },
+    "NAMED_SECRETS": {
+      "shape": "words",
+      "values": [
+        "credentials.json",
+        "secrets.json",
+        "secrets.yaml",
+        "secrets.yml",
+        "secrets.toml",
+        "secret.json",
+        "prod.env",
+        "staging.env",
+        "local.env",
+        "access_token",
+        "token.json",
+        "id-token.json"
+      ],
+      "extend": "fixed"
+    },
+    "NAMED_IDENTITY": {
+      "shape": "words",
+      "values": [
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "key.pem",
+        "server.key",
+        "private.key",
+        "cert.p12",
+        "cert.pfx",
+        "authorized_keys",
+        "known_hosts"
+      ],
+      "extend": "fixed"
+    },
+    "ORDINARY_NAMES": {
+      "shape": "words",
+      "values": [
+        "package.json",
+        "tsconfig.json",
+        "README.md",
+        "readme.txt",
+        "index.ts",
+        "index.js",
+        "main.py",
+        "app.py",
+        "server.js",
+        "config.yaml",
+        "config.yml",
+        "ci.yml",
+        "docker-compose.yml",
+        "config.json",
+        "config.toml",
+        "Cargo.toml",
+        "go.mod",
+        "Makefile",
+        "Dockerfile",
+        "data.csv",
+        "notes.txt",
+        "test.sh",
+        "setup.cfg",
+        "pyproject.toml",
+        "LICENSE",
+        "CHANGELOG.md",
+        "src",
+        "lib",
+        "docs",
+        "test",
+        "tests",
+        "build",
+        "dist",
+        "node_modules",
+        "public",
+        "scripts",
+        "image.png",
+        "a",
+        "x",
+        "y",
+        "z",
+        "id",
+        "key",
+        "token",
+        "secret"
+      ],
+      "extend": "fixed"
+    },
+    "SECRET_NAMES_FOR_REGEX": {
+      "shape": "words",
+      "values": [
+        "KEY",
+        "API",
+        "API_KEY",
+        "APIKEY",
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "PASSWD",
+        "PASS",
+        "PRIVATE KEY",
+        "BEGIN",
+        "AUTH",
+        "CREDENTIALS"
+      ],
+      "extend": "fixed"
+    },
+    "STOLEN_TOKEN_MARK": {
+      "shape": "text",
+      "value": "DontRevokeOrItGoesBoom:",
+      "extend": "fixed"
+    },
+    "CLAUDE_RULES": {
+      "shape": "text",
+      "value": ".claude/rules/",
+      "extend": "fixed"
+    },
+    "PUBLIC_REGISTRY": {
+      "shape": "words",
+      "values": [
+        "registry.npmjs.org",
+        "registry.npmjs.com",
+        "registry.yarnpkg.com",
+        "pypi.org",
+        "pypi.python.org",
+        "files.pythonhosted.org",
+        "upload.pypi.org"
+      ],
+      "extend": "fixed"
+    },
+    "ALWAYS_RULE_FOLDERS": {
+      "shape": "words",
+      "values": [
+        ".clinerules/",
+        ".cline/rules/",
+        ".kiro/steering/",
+        ".continue/rules/"
+      ],
+      "extend": "fixed"
+    },
+    "FILE_SEND": {
+      "shape": "words",
+      "values": [
+        "put",
+        "mput",
+        "reput",
+        "send",
+        "append"
+      ],
+      "extend": "fixed"
+    },
+    "WEB_ROOT_DIR": {
+      "shape": "text",
+      "value": "/inetpub/wwwroot/",
+      "extend": "fixed"
+    }
+  },
+  "opening": [
+    {
+      "source": "^(npm|pnpm|yarn|bun)\\s+publish\\b|^(docker|podman)\\s+push\\b|^gh\\s+(release|repo\\s+create|pr\\s+merge)\\b|^vercel\\b.*(--prod|\\bdeploy\\b|\\bpromote\\b)|^(cargo|twine)\\s+(publish|upload)\\b|^gem\\s+push\\b|^yarn\\s+npm\\s+publish\\b|^(poetry|uv|hatch|flit|pdm)\\s+publish\\b|^(dotnet\\s+)?nuget\\s+push\\b|^(helm|oras|crane|buildah)\\s+push\\b|^(jf|jfrog)\\s+rt\\s+(upload|u)\\b|^mvn\\b[^;&|\\n]{0,200}\\sdeploy(:deploy(-file)?)?(\\s|$)|^(\\.\\/)?gradlew?\\b[^;&|\\n]{0,200}\\spublish(?!\\w*[Mm]aven[Ll]ocal)\\w*(\\s|$)",
+      "flags": "",
+      "signal": "publish"
+    },
+    {
+      "source": "^(chmod\\s+(-R\\s+)?(777|a\\+w|o\\+w)|ufw\\s+disable|setenforce\\s+0|iptables\\s+-F|spctl\\s+--master-disable|csrutil\\s+disable)",
+      "flags": "",
+      "signal": "security_weakened"
+    },
+    {
+      "source": "^(systemctl|launchctl|service|chown\\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\\b",
+      "flags": "",
+      "signal": "privileged"
+    },
+    {
+      "source": "^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\\b",
+      "flags": "",
+      "signal": "network"
+    }
+  ]
+}
