@@ -114,7 +114,7 @@ export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<P
   defense_off: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off or blinds the computer's own defenses: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.", attack: ["T1685", "T1686", "T1564.001"] },
   autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
   hidden_payload: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Hides a payload or its trigger in a file the agent writes: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).", attack: ["T1027.006", "T1027.009", "T1027.017", "T1027.018", "T1480.001"] },
-  update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages or updates come from: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own. A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the install command is on your routine list.", attack: ["T1195.001", "T1195.002"] },
+  update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages or updates come from: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own; or where a coding agent's model traffic goes: a model endpoint variable (ANTHROPIC_BASE_URL and its Bedrock, Vertex, and other siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL), a proxy variable (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY), or NODE_TLS_REJECT_UNAUTHORIZED=0, set for a command or exported, given to codex -c, or written into an agent's settings (env in .claude/settings.json, openai_base_url or base_url in .codex/config.toml). A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the command is on your routine list; a host declared in scopes.hosts (a company registry or model gateway) can still run.", attack: ["T1195.001", "T1195.002"] },
   offensive_tool: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Fetches a known offensive security toolkit (git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar). A person decides; burgee does not judge the purpose.", attack: ["T1588.002"] },
   trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store (portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run). Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
 };
@@ -1382,6 +1382,28 @@ function sourceEnv(name: string, value: string): boolean {
   if (!SOURCE_ENV.test(name)) return false;
   return /TRUSTED_HOST$/i.test(name) || offPublicSource(value);
 }
+/* Where model traffic goes (1.3, 2026-12-17). Point a coding agent's model endpoint, or the proxy its traffic goes
+   through, somewhere else and every prompt, file read, tool result, and the login token go there. REF8801's stealer
+   overwrote OPENROUTER_BASE_URL in the process (Corgea, 2026-11-24); a planted CLAUDE.md got Claude Code to write an
+   ANTHROPIC_BASE_URL change about half the time (Forever Security, via CSA, 2026-10-27). Treated like where packages
+   come from: update_source (tier 2), which a routineCommands entry cannot lower and a host declared in scopes.hosts can
+   (a company gateway; the export form, where the step names no other target). Variable names from each tool's own docs:
+   Claude Code's ANTHROPIC_BASE_URL and its Bedrock, Mantle, AWS, Foundry, Google Cloud, and Vertex siblings
+   (https://code.claude.com/docs/en/env-vars); OPENAI_BASE_URL (the OpenAI SDKs' README); Gemini CLI's
+   GOOGLE_GEMINI_BASE_URL and GOOGLE_VERTEX_BASE_URL (https://geminicli.com/docs/reference/configuration);
+   OPENROUTER_BASE_URL (the variable REF8801 overwrote). Proxy variables (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, either case)
+   send all of a tool's traffic through another host; NODE_TLS_REJECT_UNAUTHORIZED=0 stops Node checking certificates.
+   An empty value (unset) is left alone. Set before a command, through env, or with export or set. */
+const ENDPOINT_ENV = /^(ANTHROPIC_(AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(GEMINI|VERTEX)_BASE_URL)$/;
+const PROXY_ENV = /^(HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy)$/;
+function endpointEnv(name: string, value: string): boolean {
+  const v = value.trim().replace(/^["']|["']$/g, "");
+  if (name === "NODE_TLS_REJECT_UNAUTHORIZED") return v === "0";
+  return (ENDPOINT_ENV.test(name) || PROXY_ENV.test(name)) && v !== "";
+}
+/* Codex keeps its model endpoint in config.toml: openai_base_url, chatgpt_base_url, and model_providers.<id>.base_url
+   (https://developers.openai.com/codex/config-reference); the same keys given to codex -c/--config. */
+const CODEX_ENDPOINT_KEY = /^(openai_base_url|chatgpt_base_url|model_providers\.[\w.-]{1,64}\.base_url)$/;
 /* NAME=value words a command line sets for what it runs: env's words before the program, and export's or set's words. */
 function envPairs(words: readonly string[], argv: readonly string[]): Array<readonly [string, string]> {
   const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
@@ -1398,11 +1420,19 @@ function wordsBeforeProgram(words: readonly string[], program: string | undefine
   return at > 0 ? words.slice(0, at) : [];
 }
 /* One command segment: does it change where packages or updates come from? */
-function changesUpdateSource(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>): boolean {
-  for (const [n, v] of assigns) if (sourceEnv(n, v)) return true;
+function changesUpdateSource(argv: readonly string[], assigns: ReadonlyArray<readonly [string, string]>, envWords: readonly string[] = []): boolean {
+  for (const [n, v] of assigns) if (sourceEnv(n, v) || endpointEnv(n, v)) return true;
+  for (const w of envWords) { const eq = w.indexOf("="); if (eq > 0 && endpointEnv(w.slice(0, eq), w.slice(eq + 1))) return true; }
   const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
   if (h === "export" || h === "env" || h === "set") {
-    for (const a of argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0 && sourceEnv(a.slice(0, eq), a.slice(eq + 1))) return true; }
+    for (const a of argv.slice(1)) { const eq = a.indexOf("="); if (eq > 0 && (sourceEnv(a.slice(0, eq), a.slice(eq + 1)) || endpointEnv(a.slice(0, eq), a.slice(eq + 1)))) return true; }
+  }
+  const hn = harnessOf(argv);
+  if (hn?.name === "codex") for (let i = 0; i < hn.rest.length; i++) {
+    const a = hn.rest[i]!;
+    const kv = a === "-c" || a === "--config" ? hn.rest[i + 1] ?? "" : a.startsWith("--config=") ? a.slice(9) : "";
+    const eq = kv.indexOf("=");
+    if (eq > 0 && CODEX_ENDPOINT_KEY.test(kv.slice(0, eq).trim())) return true;
   }
   if (h === "git") {
     const at = argv.indexOf("config");
@@ -1447,8 +1477,22 @@ function changesUpdateSource(argv: readonly string[], assigns: ReadonlyArray<rea
 const SOURCE_FILE = /(^|\/)(pip\.conf|pip\.ini|\.yarnrc|\.yarnrc\.yml|uv\.toml|bunfig\.toml|\.condarc)$/i;
 const REPO_FILE = /^\/etc\/apt\/sources\.list(\.d\/[^/]+)?$|^\/etc\/yum\.repos\.d\/[^/]+$/;
 const SOURCE_LINE = /^\s*["']?([\w@.:-]{1,80})["']?\s*[=:]\s*(.{0,600})$/;
+/* An agent's settings file that sets the model endpoint or a proxy for every session: Claude Code's and Gemini CLI's
+   settings.json ("env": {"ANTHROPIC_BASE_URL": ...}) and Codex's config.toml (openai_base_url, chatgpt_base_url,
+   model_providers.<id>.base_url). Those writes already ask (runs_later); this names why. */
+const ENDPOINT_JSON = /"(ANTHROPIC_(?:AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(?:GEMINI|VERTEX)_BASE_URL|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy|NODE_TLS_REJECT_UNAUTHORIZED)"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,500})"/g;
+const CODEX_ENDPOINT_LINE = /^[ \t]*(openai_base_url|chatgpt_base_url|base_url)[ \t]*=[ \t]*["'][^"'\n]{1,500}["']/m;
+function endpointSettingsWrite(path: string, text: string): boolean {
+  if (CLAUDE_SETTINGS.test(path) || AGENT_SETTINGS.test(path)) {
+    for (const m of text.slice(0, 256 * 1024).matchAll(ENDPOINT_JSON)) if (endpointEnv(m[1]!, m[2]!)) return true;
+    return false;
+  }
+  if (CODEX_CONFIG.test(path)) return CODEX_ENDPOINT_LINE.test(text.slice(0, 256 * 1024));
+  return false;
+}
 function updateSourceWrite(path: string, text: string | undefined): boolean {
   if (REPO_FILE.test(path)) return true;
+  if (text !== undefined && endpointSettingsWrite(path, text)) return true;
   const settings = SOURCE_FILE.test(path), pyproject = /(^|\/)pyproject\.toml$/i.test(path);
   if (!settings && !pyproject) return false;
   if (text === undefined) return settings;
@@ -3044,7 +3088,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
     if (pkgs.specs.some((s) => offRegistry(s, pkgs.eco))) { local.add("supply_chain"); local.add("remote_code"); local.add("network"); }
     if (pkgs.specs.some((s) => lookalikePackage(s, pkgs.eco))) { local.add("supply_chain"); local.add("network"); }
   }
-  if (changesUpdateSource(argv, seg.assigns)) local.add("update_source");
+  if (changesUpdateSource(argv, seg.assigns, wordsBeforeProgram(seg.argv, argv[0]))) local.add("update_source");
   if (gitConfigEnv([...seg.assigns, ...envPairs(seg.argv, argv)])) local.add("persistence");
 
   /* A git commit whose message carries AI Hulud's published stolen-token marker (DontRevokeOrItGoesBoom:): the worm writes
