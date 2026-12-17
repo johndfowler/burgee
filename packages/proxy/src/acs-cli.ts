@@ -26,7 +26,8 @@ Options:
   --secret-file <file>   The shared secret, at least ${ACS_MIN_SECRET_BYTES} bytes, mode 0600 or 0400
                          (or ACS_HMAC_SECRET_FILE). The same file the adapter reads.
   --key-id <label>       The label that names the secret (or ACS_HMAC_KEY_ID)
-  --config <file>        Settings file (default: ./burgee.json when it exists): preset, scopes, budget, tripwire
+  --config <file>        Settings file (default: ./burgee.json when it exists): preset, scopes, budget, tripwire.
+                         When it lists frameworks, the manifest is checked first and a failure refuses to start
   --host <address>       Address to listen on (default 127.0.0.1). Loopback only unless --allow-remote-bind
   --port <n>             Port (default 8787)
   --allow-remote-bind    Listen on a non-loopback address. HMAC authenticates but does not encrypt
@@ -136,6 +137,18 @@ export async function acsMain(argv: string[], io: AcsIo, env: NodeJS.ProcessEnv 
   const { existsSync } = await import("node:fs");
   const configPath = values.config ?? (existsSync("burgee.json") ? "burgee.json" : undefined);
   try { secret = readSecretFile(secretFile); config = loadConfig(configPath); } catch (e) { io.err(`${(e as Error).message.startsWith("burgee") ? "" : "burgee acs: "}${(e as Error).message}\n`); return 2; }
+  /* The framework manifest: the same check the ACP gate runs before it starts the agent. A failure refuses to start the
+     Guardian (fail closed); adapters then get no answer and deny on their declared failure posture. */
+  if (config.frameworks && Object.keys(config.frameworks).length > 0) {
+    const { checkManifest, formatManifest } = await import("./framework-manifest.js");
+    const r = await checkManifest(config);
+    if (!r.ok) {
+      io.err(formatManifest(r, configPath ?? "burgee.json"));
+      io.err("burgee acs: refusing to start: the framework manifest in burgee.json failed (see above). Fix it, or run burgee drill --check to see it again.\n");
+      return 2;
+    }
+    if (!values.quiet) io.err(`burgee acs: framework manifest checked: ${r.lines.length - 1} listed, tier 3 holds\n`);
+  }
   const auditFile = values["audit-file"];
   const quiet = Boolean(values.quiet);
   const onAudit = (e: AcsAudit) => {

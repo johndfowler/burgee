@@ -14,6 +14,10 @@
    line on stderr), never passed. Offline and deterministic apart from the clock a declared plan's expiry reads: no
    model, no network. Each call is its own process, so there is no session memory between calls (no taint after a
    secret read, no budget, no drift count, no ledger); those stay with the ACP gate (docs/harness-hooks.md).
+   The framework manifest ("frameworks" in burgee.json) holds here as it does for the gate: a hook has no start, so
+   hookMain checks it before the call is scored (manifestForHost: the full check on the first call after burgee.json or
+   burgee changes, a pass stamp after that), and while it fails every pre-action call is refused, as the gate refuses to
+   start. decideHook refuses a call whose burgee.json lists frameworks when no verdict was passed in (fail closed).
    The reason text carries the tier, signal names, and ATT&CK IDs only, never the command or file text. */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -21,11 +25,14 @@ import { isAbsolute, join, resolve } from "node:path";
 import { FACTS, scoreToolCall, type Signal, type ToolCallFacts } from "./core/index.js";
 import { effectiveOf, loadConfig, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
+import type { ManifestVerdict } from "./framework-manifest.js";
 
 export type Harness = "claude" | "codex";
 export const HARNESSES: readonly Harness[] = ["claude", "codex"];
 export type HookIo = { out: (s: string) => void; err: (s: string) => void };
-export type HookEnv = { home?: string; env?: Record<string, string | undefined>; now?: number; configPath?: string; noPerson?: boolean };
+/* manifest: the framework manifest's verdict for this burgee.json, from hookMain (manifestForHost). Needed only when
+   burgee.json lists frameworks; without it such a call is refused. */
+export type HookEnv = { home?: string; env?: Record<string, string | undefined>; now?: number; configPath?: string; noPerson?: boolean; manifest?: ManifestVerdict };
 export type HookAnswer = { code: number; stdout: string; stderr: string; tier?: 1 | 2 | 3; action: "pass" | "ask" | "refuse" | "ignore"; signals?: readonly Signal[] };
 
 /* The most a hook reads from stdin. A larger payload is refused (fail closed), not cut. */
@@ -164,6 +171,45 @@ function reasonOf(tier: 1 | 2 | 3, signals: readonly Signal[], attack: readonly 
 
 const refuseLine = (why: string): HookAnswer => ({ code: 2, stdout: "", stderr: `burgee: ${why}; refused (fail closed)\n`, action: "refuse" });
 
+/* Where the call runs and which burgee.json it reads: the hook input's cwd (when absolute), then --config or
+   <cwd>/burgee.json. One function, so the manifest check and the scoring read the same file. */
+function hookPaths(input: Obj, configOpt: string | undefined): { cwd: string; configPath: string | undefined } {
+  const cwdIn = str(input.cwd);
+  const cwd = cwdIn && isAbsolute(cwdIn) ? cwdIn : process.cwd();
+  const configPath = configOpt ? resolve(cwd, configOpt) : existsSync(join(cwd, "burgee.json")) ? join(cwd, "burgee.json") : undefined;
+  return { cwd, configPath };
+}
+
+/* A failed framework manifest, in the harness's own words for a refusal. The reason names the failing ids only. */
+function manifestRefusal(harness: Harness, event: string, failed: readonly string[]): HookAnswer {
+  const reason = `burgee refused this step: the framework manifest in burgee.json failed (${failed.join(", ") || "unknown"}), so nothing runs until it passes, as the gate refuses to start. Run burgee drill --check to see why.`;
+  if (harness === "codex" && event === "PermissionRequest")
+    return { code: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: reason } } }) + "\n", stderr: "", action: "refuse" };
+  if (harness === "codex") return { code: 2, stdout: "", stderr: reason + "\n", action: "refuse" };
+  const out = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+  return { code: 2, stdout: JSON.stringify(out) + "\n", stderr: reason + "\n", action: "refuse" };
+}
+
+/* The framework manifest's verdict for the burgee.json this hook event reads, or undefined when there is nothing to
+   check: no frameworks listed, not a pre-action event, or input decideHook will refuse on its own. A check that throws
+   is a failure (fail closed). */
+export async function hookManifest(harness: Harness, raw: string, o: HookEnv = {}): Promise<ManifestVerdict | undefined> {
+  if (raw.length > MAX_HOOK_INPUT) return undefined;
+  let input: unknown;
+  try { input = JSON.parse(raw); } catch { return undefined; }
+  if (!isObj(input)) return undefined;
+  const event = str(input.hook_event_name);
+  if (event !== "PreToolUse" && !(harness === "codex" && event === "PermissionRequest")) return undefined;
+  const { configPath } = hookPaths(input, o.configPath);
+  let cfg: GateConfig;
+  try { cfg = loadConfig(configPath); } catch { return undefined; }
+  if (!cfg.frameworks || Object.keys(cfg.frameworks).length === 0) return undefined;
+  try {
+    const { manifestForHost } = await import("./framework-manifest.js");
+    return await manifestForHost(cfg, { home: o.home ?? homedir() });
+  } catch { return { ok: false, failed: ["frameworks (the check could not run)"] }; }
+}
+
 /* One hook event in, one answer out. Pure apart from reading burgee.json and the clock (both passed in or defaulted). */
 export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): HookAnswer {
   let input: unknown;
@@ -181,12 +227,15 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   if (!toolName) return refuseLine("the hook input has no tool_name");
   const env = o.env ?? process.env;
   const home = o.home ?? homedir();
-  const cwdIn = str(input.cwd);
-  const cwd = cwdIn && isAbsolute(cwdIn) ? cwdIn : process.cwd();
+  const { cwd, configPath } = hookPaths(input, o.configPath);
   let cfg: GateConfig;
-  const configPath = o.configPath ? resolve(cwd, o.configPath) : existsSync(join(cwd, "burgee.json")) ? join(cwd, "burgee.json") : undefined;
   try { cfg = loadConfig(configPath); }
   catch { return refuseLine("burgee.json could not be read"); }
+  /* The framework manifest: while it fails, nothing runs, as the gate refuses to start. */
+  if (cfg.frameworks && Object.keys(cfg.frameworks).length > 0) {
+    if (!o.manifest) return refuseLine("burgee.json lists frameworks and the framework manifest was not checked");
+    if (!o.manifest.ok) return manifestRefusal(harness, event, o.manifest.failed);
+  }
   const all = harness === "codex" ? codexFacts(toolName, input.tool_input) : (() => { const f = claudeFacts(toolName, input.tool_input); return f ? [f] : undefined; })();
   if (!all) return refuseLine(`the ${toolName} call has no input burgee can read`);
   const mode = str(input.permission_mode);
@@ -255,7 +304,11 @@ export async function hookMain(argv: readonly string[], io: HookIo, stdin: Async
     }
   } catch { io.err("burgee: could not read the hook input; refused (fail closed)\n"); return 2; }
   let a: HookAnswer;
-  try { a = decideHook(harness as Harness, raw, { ...(configPath ? { configPath } : {}), noPerson }); }
+  try {
+    const base = { ...(configPath ? { configPath } : {}), noPerson };
+    const manifest = await hookManifest(harness as Harness, raw, base);
+    a = decideHook(harness as Harness, raw, { ...base, ...(manifest ? { manifest } : {}) });
+  }
   catch (e) { io.err(`burgee: internal error (${(e as Error)?.constructor?.name ?? "Error"}) while scoring a hook call; refused (fail closed)\n`); return 2; }
   if (a.stdout) io.out(a.stdout);
   if (a.stderr) io.err(a.stderr);

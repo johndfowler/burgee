@@ -223,8 +223,9 @@ export const ConfigSchema = z.strictObject({
     principal: z.string().min(1).max(200).optional(),
   })]).optional(),
   /* The framework manifest (framework-manifest.ts): framework records and intel packs this project holds itself to, by
-     id, each with options that can only add requirements. `burgee drill --check burgee.json` checks them, and the gate
-     checks them at start and refuses to start when one fails. Ids are checked against the program's own list there. */
+     id, each with options that can only add requirements. `burgee drill --check burgee.json` checks them, and every host
+     enforces them at run time: the ACP gate and `burgee acs` refuse to start when one fails, and the Claude Code and Codex
+     hooks refuse every call while it fails. Ids are checked against the program's own list there. */
   frameworks: z.record(
     z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be a framework or pack id, such as csa-redteam").max(64),
     z.strictObject({
