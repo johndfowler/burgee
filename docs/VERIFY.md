@@ -17,7 +17,7 @@ From the first release made after 2026-12-11, a version tag (`vX.Y.Z`) runs [`.g
 
 Each tarball, SBOM, and `burgee.rb` also has a build provenance attestation: a signed statement, in the [SLSA provenance](https://slsa.dev/spec/v1.0/provenance) format, that names the file's SHA-256, this repository, the workflow, and the commit it ran on. It is signed without any stored key ("keyless"): GitHub gives the release workflow's publish job a short-lived identity token (that job never checks out or installs anything; it signs the files the read-only build job made, after re-checking `SHA256SUMS`), [Sigstore](https://www.sigstore.dev/) issues a certificate for that one job, and the signature is recorded in Sigstore's public transparency log. No signing key, token, or secret is kept in this repository, its Actions settings, or anywhere else.
 
-Releases made before then (0.4.0 and earlier) have none of these files. From 0.5.0 on, the same tag also pushes a container image to GHCR. Once npm trusted publishing is switched on, it also publishes to npm. Both are checked below. Homebrew is published from 1.0.0 on; nothing is published on npm yet. How each channel is fed: [RELEASING.md](RELEASING.md).
+Releases made before then (0.4.0 and earlier) have none of these files. From 0.5.0 on, the same tag also pushes a container image to GHCR. Once npm trusted publishing is switched on, it also publishes to npm. Both are checked below. Homebrew is published from 1.0.0 on. On npm, `@johndfowler/burgee` and `@johndfowler/burgee-core` 1.2.0 are published by hand, without npm provenance. How each channel is fed: [RELEASING.md](RELEASING.md).
 
 ## Check a download
 
@@ -54,7 +54,7 @@ Step 1 alone only shows the files agree with a `SHA256SUMS` from the same place,
 
 ## Install from release tarballs
 
-The gate is not on npm yet, so install it from the tarballs. The gate (`@johndfowler/burgee`) depends on the core (`@johndfowler/burgee-core`). Since 1.1.0 npm could fetch the core from the registry, but giving npm both tarballs in one command keeps both to the bytes you just checked. You need Node.js 22 or newer.
+Both packages are on npm (1.2.0), but installing from the tarballs keeps you to the bytes you just checked. The gate (`@johndfowler/burgee`) depends on the core (`@johndfowler/burgee-core`). npm could fetch the core from the registry, but giving npm both tarballs in one command keeps both to the checked bytes. You need Node.js 22 or newer.
 
 ```sh
 # In your project (after the checks above pass):
@@ -113,7 +113,7 @@ To check a ledger in the current folder: `docker run --rm --network none -v "$PW
 
 ## npm
 
-On npm, `@johndfowler/burgee-core` 1.1.0 is published (by hand, on 2026-12-15; its SHA-512 matches the release tarball, and as a first version it has no npm provenance). The gate is not on npm yet. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. From the first tag after npm trusted publishing is switched on ([RELEASING.md](RELEASING.md#npm)), the release workflow publishes `@johndfowler/burgee-core` and `@johndfowler/burgee` from the same tarballs it attaches to the release, with `npm publish --provenance` and no stored npm token. Only these two scoped names are this project; `npm i burgee` installs an unrelated one.
+On npm, `@johndfowler/burgee` and `@johndfowler/burgee-core` 1.2.0 are published (by hand, on 2026-12-16, without npm provenance); install the gate with `npm i -g @johndfowler/burgee`. The core's first version, 1.1.0, was published by hand on 2026-12-15 (its SHA-512 matches the release tarball; no npm provenance). Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. From the first tag after npm trusted publishing is switched on ([RELEASING.md](RELEASING.md#npm)), the release workflow publishes `@johndfowler/burgee-core` and `@johndfowler/burgee` from the same tarballs it attaches to the release, with `npm publish --provenance` and no stored npm token. Only these two scoped names are this project; `npm i burgee` installs an unrelated one.
 
 ```sh
 npm install @johndfowler/burgee        # or: npm install -g @johndfowler/burgee

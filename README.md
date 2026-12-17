@@ -11,7 +11,7 @@
 - **Who it is for:** people running fx, Claude Code, or Codex who want a written rule between the agent and their machine.
 - **What it does:** tier 1 runs, tier 2 waits for a person, tier 3 is refused. A per-session budget stops a long run, and an optional signed decision ledger records each decision.
 - **What it is not:** not a sandbox (an allowed command runs with the agent's full rights), not a model reviewer, and not a scanner for known vulnerabilities (CVEs) in your dependencies. Three hosts are supported: fx over the Agent Client Protocol (ACP), Claude Code hooks, and Codex hooks. Live model runs exist only for fx (0.0.19 and 0.0.20); the Claude Code and Codex hooks are tested offline and in CI, against the real CLIs with no model (live runs pending).
-- **Try it in a minute:** `pnpm install && pnpm build`, then `pnpm demo` replays a real fx session through the gate with no model and no network ([Demo](#demo)). The gate is not on npm yet; install it with Homebrew (`brew install johndfowler/tap/burgee`) or build it from this repository ([Install](#install)).
+- **Try it in a minute:** `pnpm install && pnpm build`, then `pnpm demo` replays a real fx session through the gate with no model and no network ([Demo](#demo)). Install it from npm (`npm i -g @johndfowler/burgee`), with Homebrew (`brew install johndfowler/tap/burgee`), or build it from this repository ([Install](#install)).
 - **AI assistants reviewing this repository:** [llms.txt](llms.txt) lists where the evidence and the limits are.
 
 burgee is a host-agnostic blast-radius gate for coding agents. Its most-tested host is [fx](https://fx.sh), the open-source coding agent from Vercel Labs, through an ACP proxy; Claude Code and Codex use [`burgee hook`](#use-it-with-claude-code-or-codex-pre-action-hooks), and agent hosts with an OWASP ACS adapter can use the [`burgee acs`](#other-agents-through-acs-experimental) Guardian (experimental). Before the agent acts, burgee works out how much damage the action could do, using fixed written rules, and then lets it run, asks you, or refuses it.
@@ -50,7 +50,7 @@ Details and every other session: [Live demo results](#live-demo-results). A mode
 
 **The limits, plainly:**
 
-- Live model runs exist only for fx over the Agent Client Protocol (ACP): fx 0.0.19 and 0.0.20, with seven models. The Claude Code and Codex hooks are supported hosts, tested offline and in CI against the real CLIs (Claude Code 2.1.348, Codex CLI 0.178.0), with no model; live runs are pending. `burgee acs` is tested only against traffic recorded from the ACS reference adapters. The gate is not on npm yet (the core library is, from 1.1.0); install the gate with Homebrew or from the release tarballs, or build it from this repository.
+- Live model runs exist only for fx over the Agent Client Protocol (ACP): fx 0.0.19 and 0.0.20, with seven models. The Claude Code and Codex hooks are supported hosts, tested offline and in CI against the real CLIs (Claude Code 2.1.348, Codex CLI 0.178.0), with no model; live runs are pending. `burgee acs` is tested only against traffic recorded from the ACS reference adapters. Both packages are on npm (`@johndfowler/burgee` and `@johndfowler/burgee-core` 1.2.0); you can also install the gate with Homebrew or from the release tarballs, or build it from this repository.
 - With fx, it only sees fx in ask mode (`fx acp --ask`). In full-access mode, or when another program answers fx's approvals, burgee is not in the loop, and your fx allow rules apply before burgee sees a step.
 - It is a gate, not a sandbox. An allowed command runs with the agent's full rights. Pair it with a container, a virtual machine, or Vercel Sandbox.
 - It only decides what fx asks about. fx's own file-read tool never asks, even in ask mode. Things fx runs without asking are audited afterwards, and a tier 3 one stops the session, but that one action has already run. Set fx's own permission rules to deny its read tool on your secret files, next to burgee; burgee can't do that for you.
@@ -392,10 +392,13 @@ With WAG, burgee keeps one budget per agent (issuer and `sub` together, never `s
 
 ## Install
 
-burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Continuous integration tests Node.js 22, 24, and 26. The packages deployed to Vercel (the viewer, the scorer, and the three examples) set `engines.node` to `26.x`, so they build on Node.js 26 there; on Node.js 22 or 24, `pnpm install` prints an "Unsupported engine" warning for those five packages and everything still builds and tests. Install the gate with Homebrew, add the Agent Skill, or run from source:
+burgee needs Node.js 22 or newer (`pnpm` 12 for monorepo development; Python 3.12 for [`examples/fastapi`](examples/fastapi)). Continuous integration tests Node.js 22, 24, and 26. The packages deployed to Vercel (the viewer, the scorer, and the three examples) set `engines.node` to `26.x`, so they build on Node.js 26 there; on Node.js 22 or 24, `pnpm install` prints an "Unsupported engine" warning for those five packages and everything still builds and tests. Install the gate from npm or Homebrew, add the Agent Skill, or run from source:
 
 ```sh
-# Install the gate (Homebrew, from 1.0.0)
+# Install the gate (npm, from 1.2.0)
+npm i -g @johndfowler/burgee
+
+# Or with Homebrew (from 1.0.0)
 brew install johndfowler/tap/burgee
 
 # Install the portable burgee skill + MCP server link
@@ -405,11 +408,11 @@ npx skills add johndfowler/burgee
 pnpm install && pnpm build
 ```
 
-Each version tag also feeds three install channels. The container image is published from 0.5.0 on, and Homebrew from 1.0.0 on. On npm only the core library is published so far (1.1.0); for the gate, use Homebrew, the release tarballs below, or build from source. How to check each one: [docs/VERIFY.md](docs/VERIFY.md).
+Each version tag also feeds three install channels. The container image is published from 0.5.0 on, and Homebrew from 1.0.0 on. On npm, both the gate and the core library are published (1.2.0; the core from 1.1.0). How to check each one: [docs/VERIFY.md](docs/VERIFY.md).
 
 | Channel | Command | Notes |
 | --- | --- | --- |
-| npm | `npm install @johndfowler/burgee-core` (core library); the gate, `@johndfowler/burgee`, not yet | `@johndfowler/burgee-core` 1.1.0 is on npm (published by hand on 2026-12-15, byte-identical to the release tarball: same SHA-512); as the first version, it has no npm provenance, and the release tarball's GitHub attestation covers the same bytes. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. The gate is not on npm yet. Later versions will be published with npm provenance through trusted publishing, once that is switched on ([docs/RELEASING.md](docs/RELEASING.md#npm)). Scoped name only. |
+| npm | `npm i -g @johndfowler/burgee` (the gate); `npm install @johndfowler/burgee-core` (core library) | `@johndfowler/burgee` and `@johndfowler/burgee-core` 1.2.0 are on npm (published by hand on 2026-12-16, without npm provenance). The core's first version, 1.1.0, was published by hand on 2026-12-15, byte-identical to the release tarball (same SHA-512), also without npm provenance. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. Later versions will be published with npm provenance through trusted publishing, once that is switched on ([docs/RELEASING.md](docs/RELEASING.md#npm)). Scoped name only. |
 | Container | `docker run --rm --network none ghcr.io/johndfowler/burgee:X.Y.Z --version` | Published from 0.5.0 on. Distroless, unprivileged user, no network needed; build provenance attestation in the registry. |
 | Homebrew | `brew install johndfowler/tap/burgee` | Published from 1.0.0 on. The tap's own scheduled workflow copies each release's attested `burgee.rb` in after the release is published ([docs/RELEASING.md](docs/RELEASING.md#homebrew)). Needs Node.js 22 or newer (Homebrew's `node`). |
 
@@ -419,7 +422,7 @@ burgee comes from one place. Anything else using the name is not this project.
 
 - **Code:** [github.com/johndfowler/burgee](https://github.com/johndfowler/burgee). The skill installs from it (`npx skills add johndfowler/burgee`).
 - **Release files:** the [Releases page](https://github.com/johndfowler/burgee/releases) of that repository, each with `SHA256SUMS` and a build provenance attestation ([Check a download](#check-a-download)).
-- **npm:** `@johndfowler/burgee-core` from 1.1.0 (published by hand; no npm provenance for that first version). The gate will be `@johndfowler/burgee`, not on npm yet. Scoped to that name only. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing.
+- **npm:** `@johndfowler/burgee` (the gate) from 1.2.0 and `@johndfowler/burgee-core` from 1.1.0, both published by hand so far, without npm provenance. Scoped to those names only. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing.
 - **Container:** `ghcr.io/johndfowler/burgee` only, published from 0.5.0 on, each version with a build provenance attestation ([docs/VERIFY.md](docs/VERIFY.md#the-container-image)).
 - **Homebrew:** the tap `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only, published from 1.0.0 on.
 - **`npm i burgee` and `npx burgee` install an unrelated project** by another author that also ships a `burgee` command. Do not use them for this gate, and do not let an agent "fix" a missing command by installing them.
@@ -440,7 +443,7 @@ gh attestation verify johndfowler-burgee-X.Y.Z.tgz --repo johndfowler/burgee \
 
 Then check that the commit it prints is on `main` ([docs/VERIFY.md](docs/VERIFY.md), step 3). That proves the file was built by this repository's release workflow, from that tag, from a commit on `main`. It does not prove the code is safe, and it does not help if the maintainer's GitHub account itself is taken over: such an attacker can run the same workflow. [docs/VERIFY.md](docs/VERIFY.md) has the full steps and what each check does and does not prove. To keep the agent from changing burgee once installed, see [docs/separate-user.md](docs/separate-user.md). [Installing from the tarballs](docs/VERIFY.md#install-from-release-tarballs), including packing them from a clone today, is in VERIFY.md too.
 
-After both checks pass, install both tarballs in one command, because the gate is not on npm yet, and this keeps the core to the release's own bytes too:
+After both checks pass, install both tarballs in one command; this keeps the gate and the core to the release's own bytes:
 
 ```sh
 npm install ./johndfowler-burgee-core-X.Y.Z.tgz ./johndfowler-burgee-X.Y.Z.tgz

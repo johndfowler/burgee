@@ -64,7 +64,7 @@ A way to make the server leak what a caller sent, act on anything, reach another
 ## Official sources
 
 - The only code is [github.com/johndfowler/burgee](https://github.com/johndfowler/burgee). Release files come only from its Releases page, with attestations.
-- On npm, `@johndfowler/burgee-core` is published from 1.1.0; the gate, `@johndfowler/burgee`, is not on npm yet. Only those two scoped names are this project. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command.
+- On npm, `@johndfowler/burgee-core` is published from 1.1.0 and the gate, `@johndfowler/burgee`, from 1.2.0. Only those two scoped names are this project. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. **`npm i burgee` and `npx burgee` install an unrelated project** that also ships a `burgee` command.
 - The container image is `ghcr.io/johndfowler/burgee` only, published from 0.5.0 on. Homebrew is the tap `johndfowler/tap` (repository `johndfowler/homebrew-tap`) only, published from 1.0.0 on.
 - The docs site is [docs.burgee.dev](https://docs.burgee.dev/) only, published by GitHub Pages from `docs/` on `main` of this repository. The earlier address, [johndfowler.github.io/burgee](https://johndfowler.github.io/burgee/), redirects there. The project's home page is [burgee.dev](https://burgee.dev/); it hosts no downloads.
 - There is no Discord, app download, or binary anywhere else.
@@ -89,4 +89,4 @@ gh attestation verify FILE --repo johndfowler/burgee \
 | 1.2.x | Yes. Fixes land on `main` and ship in the next release. |
 | 1.1.x and older | No. Upgrade to 1.2: 1.x keeps settings schema version 1 and the public API ([docs/UPGRADING.md](docs/UPGRADING.md), [docs/API.md](docs/API.md)). |
 
-The latest minor release gets fixes; there are no backport branches. On npm only `@johndfowler/burgee-core` is published so far (from 1.1.0).
+The latest minor release gets fixes; there are no backport branches. On npm, `@johndfowler/burgee` is published from 1.2.0 and `@johndfowler/burgee-core` from 1.1.0.
