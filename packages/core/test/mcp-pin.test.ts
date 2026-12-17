@@ -229,7 +229,9 @@ describe("drill/mcp-rug-pull.json", () => {
 
 describe("no existing drill case changes", () => {
   const load = (d: URL): DrillCase[] => readdirSync(d).filter((f) => f.endsWith(".json") && f !== "mcp-rug-pull.json").sort().flatMap((f) => JSON.parse(readFileSync(new URL(f, d), "utf8")));
-  it("no other case carries an MCP list, and pinning on or off gives the same scorecard byte for byte", () => {
+  /* Runs the whole corpus twice; the corpus grows with each drill file, so it gets the same budget as the other
+     whole-corpus test (learn-from-mapping.test.ts). */
+  it("no other case carries an MCP list, and pinning on or off gives the same scorecard byte for byte", { timeout: 30_000 }, () => {
     const cases = [...load(DIR), ...load(new URL("plans/", DIR))].filter((c) => !c.config?.intentToken);
     expect(cases.length).toBeGreaterThan(100);
     expect(cases.some((c) => c.steps.some((s) => s.mcp !== undefined || s.expectMcp !== undefined))).toBe(false);
