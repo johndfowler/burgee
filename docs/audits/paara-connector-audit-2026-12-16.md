@@ -4,7 +4,7 @@ An audit of the public scorer server, `https://mcp.johndfowler.com/mcp`, with th
 
 **Read this first.** This is a self-assessment: the server's owner coded it, with one coder and no second reviewer, using an outside method. The kit's author did not review or endorse the result. PAARA scores what the documentation says, not how the server behaves; the live checks behind it were discovery calls only (`initialize`, `tools/list`, `resources/list`, `prompts/list`, the server card), with no tool calls and no load.
 
-<!-- Write-up: add the blog post link here once it is published (planned: https://johndfowler.com/blog/paara-pilot/). -->
+The owner's write-up of this pilot: [johndfowler.com/blog/paara-pilot/](https://johndfowler.com/blog/paara-pilot/).
 
 ## Result
 
