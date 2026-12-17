@@ -1,0 +1,32 @@
+# burgee team preset for Codex CLI: merge into requirements.toml (/etc/codex/requirements.toml on macOS and Linux,
+# %ProgramData%\OpenAI\Codex\requirements.toml on Windows). Every line only narrows what Codex allows.
+# What each line does: docs/team-setup.md. Managed hook commands should be absolute paths (--hook-command).
+
+# No approve-everything mode: "never" and full access are not offered.
+allowed_approval_policies = ["untrusted", "on-request"]
+default_permissions = ":workspace"
+allow_managed_hooks_only = true
+
+[allowed_permission_profiles]
+":read-only" = true
+":workspace" = true
+
+[features]
+hooks = true
+
+[[hooks.PreToolUse]]
+matcher = "*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "burgee hook codex"
+timeout = 30
+statusMessage = "burgee: scoring"
+
+[[hooks.PermissionRequest]]
+matcher = "*"
+
+[[hooks.PermissionRequest.hooks]]
+type = "command"
+command = "burgee hook codex"
+timeout = 30

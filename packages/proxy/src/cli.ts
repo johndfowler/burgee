@@ -33,6 +33,11 @@ Usage:
                          reads one hook event as JSON on stdin and answers in the harness's own words (tier 1 no
                          answer, tier 2 ask, tier 3 deny; Codex cannot ask from PreToolUse, so tier 2 is refused
                          there). Fails closed. Setup: docs/harness-hooks.md.
+  burgee hook claude --install --preset team (--managed | --project [dir] | --file <path>) [--dry-run]
+                         Team setup in one command: Claude Code's own settings (bypass and auto mode off, network
+                         tools and credential reads denied, managed hooks only, sandbox on) plus burgee as the hook.
+                         Only tightens; shows each change and backs up the old file. burgee hook codex --install
+                         --preset team prints the Codex requirements.toml equivalent. docs/team-setup.md.
   burgee replay <session.jsonl> [--config burgee.json]
                          Re-score a recorded ACP session through today's rules and settings, offline: what
                          would change, the questions you were asked and which your settings would cover.
