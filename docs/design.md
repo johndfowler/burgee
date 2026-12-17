@@ -1,6 +1,6 @@
 # Design: why burgee is built this way
 
-This page explains the six choices that shape burgee, the reasons behind them, and how burgee compares with the other ways to keep a coding agent in bounds. The detailed records are in [`docs/adr/`](https://github.com/johndfowler/burgee/tree/main/docs/adr); this page is the overview.
+This page explains the six choices that shape burgee, where its rules live, the reasons behind them, and how burgee compares with the other ways to keep a coding agent in bounds. The detailed records are in [`docs/adr/`](https://github.com/johndfowler/burgee/tree/main/docs/adr); this page is the overview.
 
 ## The problem in one paragraph
 
@@ -83,6 +83,25 @@ What it cannot be is a lock. The agent runs as the same operating-system user as
 ### When burgee itself throws
 
 A bug in burgee's own scoring must not become a way past it, or a way to stop it. So an exception while scoring or learning one step refuses that step (tier 3, reason `internal_error`), records it in the ledger like any refusal, and leaves the gate running for the next request. Why refuse rather than retry or ask a person: the step could not be read, so nothing about it is known, and the highest tier is the only answer that does not trust it. Why keep running rather than stop: stopping the gate used to leave the agent process running with nobody answering it, and one bad input would end every session. Why taint the session: the throw may have happened halfway through learning what the session did, so burgee assumes the worst it tracks (a secret was seen, text aimed at the agent was read) and only tightens from there. Only the error's class name is printed, because the message and stack of an error thrown on user input can carry that input.
+
+## Rules as data: the base set and Pennants
+
+Since 2026-12-17 (unreleased), burgee's built-in rules live in a data file, [`packages/core/pennants/base.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/pennants/base.json), not inside the scoring code. The file holds what each signal scores, its reason text, and the MITRE ATT&CK IDs it cites (`signals`), the named patterns and word lists the mapping reads (`patterns`, `lists`), and the rules that read only a command's opening words (`opening`). The engine in `packages/core/src/mapping.ts` reads them from there; how a command is read (the shell reader, session memory, the scoring model) stays in code. The change moved no answer: every drill step, mutation variant, and held-out case scores exactly as before, and the golden snapshot is byte-identical.
+
+- **Core still does no I/O.** `scripts/pennant.mjs --write` turns the JSON into a module (`src/pennant-base.ts`) and writes the published schema, [`pennant.schema.json`](https://github.com/johndfowler/burgee/blob/main/pennant.schema.json). A test fails the build when either drifts from the JSON.
+- **It fails closed.** Before the mapping reads a rule, the whole set is checked: every pattern compiles, every ATT&CK ID is on burgee's own list ([`attack.ts`](https://github.com/johndfowler/burgee/blob/main/packages/core/src/attack.ts)), every signal the code knows is present and no other. A fault stops the core from loading; nothing is scored by half a rule set.
+- **Credit where it is due.** A rule drawn from someone's published research or investigation carries a credit: who published it and a link to the research or article. Posts on social networks are not accepted as credits. A credit names a source; burgee's rules and wording are its own.
+
+**Pennants** are the update packs that come next. A Pennant is named for the ISO week it ships, `PN-<ISO year>-W<ISO week>` (`PN-2026-W51`), with `.1`, `.2` for an urgent drop in the same week (`PN-2026-W51.1`); the built-in rules are the base set (`"pennant": "base"`). A Pennant can only tighten, the same rule as Decision 2, and the check is in code, not in a promise:
+
+- It can raise a signal's scores, set a check, add ATT&CK IDs and credits, add an alternative to a pattern, or add entries to a word list. It cannot add or remove a signal, lower a score, clear a check, rewrite reason text, or remove anything.
+- It can only add to an entry the base set marks `"extend": "add"`. Everything else is `"fixed"`. Today four patterns are open, each read only to add the `secrets` signal: `SECRET_PATH`, `TOKEN_FILE`, `AGENT_KEY_FILE`, and `PROC_ENVIRON`. Allow lists such as the routine commands are fixed, because adding to them would loosen.
+- Every change ships with at least one drill step it must hold, and plain-words notes on what changed.
+- A pack that breaks any of this is refused whole, and the base set stays as it was.
+
+The format is burgee's own, built on what burgee already has: the drill, the held-out set, the replay fatigue report, the signed ledger, and the ATT&CK map. Lining burgee up with outside frameworks stays where it is now, in separate, self-assessed tables ([`framework.ts`](https://github.com/johndfowler/burgee/blob/main/packages/core/src/framework.ts) and the `--framework` drills), never in a Pennant. Pennants are also separate from the framework manifest's intel packs (Decision 2): an intel pack lists drill cases a project holds itself to; a Pennant changes the rules.
+
+Phase 1 (this change) loads the base set only. Nothing reads, fetches, or verifies a Pennant yet: `validatePack` and `applyPack` in [`pennant.ts`](https://github.com/johndfowler/burgee/blob/main/packages/core/src/pennant.ts) are the seam, held to the rules above by tests. Next, in order: a signature check (a dedicated Ed25519 pack key, checked offline) and a loader that also refuses a pack whose drill steps fail or that would lower any drill step; signed Pennant releases; then a CI gate on how many more questions a pack makes a person answer on the held-out safe commands. See the [roadmap](ROADMAP.md).
 
 ## How burgee compares
 

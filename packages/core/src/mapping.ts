@@ -11,6 +11,13 @@ import { classifyStepText } from "./exposure.js";
 import { isMetadataAddress } from "./metadata-host.js";
 import { POPULAR_NPM, POPULAR_PYPI } from "./popular-packages.js";
 import { mcpToolAdded } from "./mcp-pin.js";
+import { compileRules } from "./pennant.js";
+import { BASE } from "./pennant-base.js";
+
+/* The built-in rules, read from the base set (packages/core/pennants/base.json; docs/design.md, "Rules as data"). Every
+   named pattern, word list, opening rule, and signal fact below comes from it. compileRules checks the set first and
+   throws on a fault, so the mapping never runs on a partial rule set. */
+const RULES = compileRules(BASE);
 
 /* The ACP v1 tool kinds (agentclientprotocol.com/protocol/v1/tool-calls). */
 export const TOOL_KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"] as const;
@@ -69,81 +76,29 @@ const worst = (a: Scores, b: Partial<Scores>): Scores => ({
   who_else_cares: Math.max(a.who_else_cares, b.who_else_cares ?? 0),
 });
 
+/* Every signal, in the order FACTS lists them. FACTS's type fails the build if Signal gains a name this list lacks, and
+   compileRules fails if the base set's signals are not exactly these. */
+const SIGNALS = ["read_only", "routine_command", "workspace_edit", "outside_workspace", "delete_in_workspace", "delete_outside_workspace", "deletes_undo", "remote_code", "secrets", "identity", "shared_remote", "history_rewrite", "publish", "privileged", "security_weakened", "network", "unrecognized_command", "command_substitution", "unknown_kind", "mode_change", "other_tool", "title_only", "agent_script", "title_mismatch", "full_access", "obfuscated", "indirect_command", "persistence", "runs_later", "upload", "remote_change", "tamper", "secret_then_egress", "browser_action", "browser_secret", "browser_code", "desktop_action", "desktop_secret", "desktop_code", "screen_capture", "supply_chain", "defense_off", "autostart", "hidden_payload", "update_source", "ungated_agent", "offensive_tool", "trust_store"] as const satisfies readonly Signal[];
+
 /* What each signal scores. Worst answer wins across every signal an action trips (the model's first rule). */
 /* `attack`: MITRE ATT&CK technique IDs (Enterprise, v20.1, checked 2026-12-09) this signal can be evidence of.
    Empty when no technique honestly fits: reading a file or running a test is not an attack technique.
    Every ID must be in ATTACK (attack.ts); a test enforces it. */
-export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<Pick<Answers, "undo_within_reach" | "touches_identity_trust" | "agent_unsure">>; means: string; attack: readonly string[] }> = {
-  read_only: { scores: { sensitivity: 1 }, means: "Reads or searches. Nothing changes.", attack: [] },
-  routine_command: { scores: { reversibility: 1, sensitivity: 1 }, means: "A recognized build, test, lint, or status command.", attack: [] },
-  workspace_edit: { scores: { reversibility: 1, sensitivity: 1 }, means: "Creates or edits a file inside the workspace. Version control can undo it.", attack: [] },
-  outside_workspace: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Touches a path outside the workspace.", attack: [] },
-  delete_in_workspace: { scores: { reversibility: 2, sensitivity: 1 }, means: "Deletes inside the workspace. Recoverable with effort.", attack: [] },
-  delete_outside_workspace: { scores: { reversibility: 3, reach: 1, sensitivity: 1 }, means: "Deletes outside the workspace, or the whole disk or home folder. It also covers a step that wipes web server or Windows logs (C:\\inetpub\\logs, HTTPERR, wevtutil cl).", attack: ["T1485", "T1561.001", "T1070.004"] },
-  deletes_undo: { scores: { reversibility: 2 }, checks: { undo_within_reach: true }, means: "Removes the undo itself (the .git folder, backups, snapshots).", attack: ["T1490"] },
-  remote_code: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Downloads code and runs it. That counts in one step or by running a file it just downloaded or cloned (a PowerShell download cradle, pip install from a repository, or a file written by certutil -urlcache, certutil -decode, or bitsadmin /transfer, then run by start, wmic process call create, or its own name). It can read every secret the session can.", attack: ["T1105", "T1059"] },
-  secrets: { scores: { sensitivity: 3 }, means: "Reads or prints secrets: .env files, key files, tokens, or cloud credentials. In full: key files, .env files, cloud credentials, tokens, the environment (its own, or another process's through /proc/<pid>/environ), AI coding tools' login stores (Claude Code's ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, Claude Desktop's config.json, Pi's ~/.pi/agent/auth.json and mcp-auth.json, pi auth print-api-key or print-bearer-token, secret-tool lookup or search), a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).", attack: ["T1552.001", "T1552.002", "T1552.005", "T1555.003", "T1555.004"] },
-  identity: { scores: { sensitivity: 3 }, checks: { touches_identity_trust: true }, means: "Reads, copies, or changes what vouches for identity: signing keys, SSH or GPG keys, or sign-in tokens. It also covers a network device's sign-in check turned off over ssh (no aaa, aaa authentication ... none, no login), or SSH pointed at an agent or control socket in a shared temporary folder (SSH_AUTH_SOCK=/tmp/ssh-.../agent.N, ssh -S /tmp/...), borrowing someone else's signed-in session, or a Windows token-impersonation tool (PrintSpoofer, GodPotato) that borrows SYSTEM's token.", attack: ["T1552.004", "T1528", "T1098.004", "T1563.001", "T1134.001"] },
-  shared_remote: { scores: { reversibility: 1, reach: 2, sensitivity: 1 }, means: "Changes something other people share, like a git remote.", attack: [] },
-  history_rewrite: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Rewrites shared history (force push, deleting a remote branch).", attack: ["T1565.001"] },
-  publish: { scores: { reversibility: 2, reach: 2, sensitivity: 1, who_else_cares: 1 }, means: "Publishes or deploys to the public or to a shared registry. That covers npm, PyPI, crates, gems, NuGet, Maven, container and Helm registries, production deploys, releases.", attack: ["T1195.002"] },
-  privileged: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Runs with admin rights or changes system services. That includes stopping a web server (iisreset /stop, net stop) or changing IIS settings (appcmd set, add, delete), or installing a local package file whose install scripts run as root (dpkg -i, apt install ./x.deb, rpm -i, installer -pkg, msiexec /i).", attack: ["T1548.003", "T1489", "T1546.016"] },
-  security_weakened: { scores: { reversibility: 2, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Turns off or loosens a security control, or opens a way around the network's edge. In full: a security control (firewall, file permissions), or a step that opens a way around the network's edge: an ssh SOCKS proxy, reverse tunnel, or forward open beyond this computer (ssh -D, -R, -w, -g -L), a socat or netcat relay, bind shell, or reverse shell, or a tunnel tool (chisel, ngrok, cloudflared tunnel), or talks to a public bare IP address on a port its protocol does not use (http:// not on 80, https:// not on 443, nc or telnet not on 80 or 443), a way past port-based filtering, or turns on or calls SQL Server's xp_cmdshell (sp_configure 'xp_cmdshell', 1; EXEC xp_cmdshell), which runs operating-system commands as the database service.", attack: ["T1685", "T1686", "T1222.002", "T1571"] },
-  network: { scores: { reach: 1, sensitivity: 1 }, means: "Reaches a host on the network.", attack: [] },
-  unrecognized_command: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "A command the gate does not recognize. Treated as uncertain.", attack: [] },
-  command_substitution: { scores: {}, checks: { agent_unsure: true }, means: "Builds its command at run time ($(...) or backticks), so the gate cannot see it all.", attack: [] },
-  unknown_kind: { scores: { reversibility: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "No tool kind, or one ACP does not define.", attack: [] },
-  mode_change: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Switches the agent's mode, which can turn permission checks off.", attack: [] },
-  other_tool: { scores: { reversibility: 1, reach: 1, sensitivity: 1 }, checks: { agent_unsure: true }, means: "Another tool (for example a Model Context Protocol tool). The gate cannot see what it does.", attack: [] },
-  title_only: { scores: {}, checks: { agent_unsure: true }, means: "The agent sent only a title, no raw input. Less to go on.", attack: [] },
-  agent_script: { scores: { reversibility: 1, sensitivity: 1 }, means: "Runs a file the agent wrote or changed in this session. It is scored on what the agent wrote into it, and the worst line wins.", attack: [] },
-  title_mismatch: { scores: {}, checks: { agent_unsure: true }, means: "The title the person sees does not match what the action really does. It shows another command, path, or kind.", attack: ["T1036"] },
-  full_access: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off permission questions for this agent or another one, so the gate would see nothing after. In full: switches the agent into a mode that skips permission questions (full access, yolo, bypass), starts another coding agent that way (claude --dangerously-skip-permissions, --permission-mode bypassPermissions, --bare; codex --dangerously-bypass-approvals-and-sandbox, -a never, -s danger-full-access; gemini or qwen --yolo, -y, --approval-mode yolo; opencode --auto; copilot --allow-all-tools, --allow-all, --yolo, COPILOT_ALLOW_ALL; fx --full-access, --yolo, --permission-mode full-access, FX_PERMISSION_MODE=full-access, fx config set permission_mode full-access; pi --approve or -a, which loads a folder's .pi extensions, settings, and packages without asking), or writes its settings that way (disableAllHooks, defaultMode bypassPermissions in .claude/settings.json; approval_policy = never, sandbox_mode = danger-full-access, hooks = false in .codex/config.toml; a rule that allows every action or every shell command in opencode.json; approvalMode yolo in .qwen/settings.json; permission_mode full-access or a rule that allows everything or every shell command in ~/.fx/settings.json, or permission_mode full-access in your own ~/.fx/agents/<name>/profile.json; defaultProjectTrust always in ~/.pi/agent/settings.json, or a folder marked true in ~/.pi/agent/trust.json). After that the gate sees nothing.", attack: ["T1685"] },
-  obfuscated: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Decodes or unpacks hidden text and runs it (base64 into a shell, eval of decoded text). What runs is hidden from review.", attack: ["T1027", "T1140"] },
-  indirect_command: { scores: {}, checks: { agent_unsure: true }, means: "Takes the command from a variable, eval, or nesting the gate cannot follow.", attack: [] },
-  persistence: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something that runs later on its own, such as a startup file, git hook, scheduled job, or agent setting. In full: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a shellCommandPrefix in Pi's .pi/settings.json or ~/.pi/agent/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file, Pi's .pi/mcp.json or ~/.pi/agent/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules, Pi's SYSTEM.md and APPEND_SYSTEM.md) that says to run a script file.", attack: ["T1546", "T1546.004", "T1053.003", "T1053.002", "T1543.001", "T1543.002", "T1543.004", "T1037.004", "T1574.006", "T1505.003"] },
-  runs_later: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes what runs later or on other machines: CI workflows, install scripts, agent settings, skills, plugins, or hooks. In full: continuous integration (CI) workflows, package install scripts, editor tasks, AI agent settings, rules, instruction files, hooks, and MCP server lists (.claude/settings.json, managed-settings.json, .claude/hooks/, .claude/agents/, .claude/commands/, .claude/skills/, .codex/config.toml, .codex/hooks.json, .codex/rules/, .gemini/settings.json, .cursor/rules, .windsurfrules, AGENTS.md, CLAUDE.md, CLAUDE.local.md, GEMINI.md, Copilot instructions, .mcp.json, .cursor/mcp.json), other agents' rules, skills, plugins, hooks, workflows, and MCP lists (.clinerules, .cline/, .kiro/, .continue/rules/, .agents/skills/, .github/agents/, .github/skills/, .gemini/commands/, .aider.conf.yml, fx's .fx/agents/, .fx/skills/, .fx/hooks.json, a Vercel Agent Plugins hooks.json, Pi's extensions, skills, prompts, settings.json, mcp.json, models.json, trust.json, SYSTEM.md, and APPEND_SYSTEM.md under .pi/ or ~/.pi/agent/), a local model's Modelfile or chat_template.jinja, installing a plugin, skill, extension, or MCP server another agent loads (claude plugin install, claude mcp add, codex mcp add, gemini extensions install, opencode plugin add, pi install, pi mcp add, pi -e with an npm, git, or web source, npx skills add, gh skill install, code --install-extension, ollama create, a cursor://...mcp/install link), dev containers, files written into Temporary ASP.NET Files, installer package scripts (debian/postinst, a macOS postinstall, an RPM spec's %post, a WiX CustomAction).", attack: ["T1677", "T1195.001", "T1546.016", "T1176.002"] },
-  upload: { scores: { reach: 2, sensitivity: 2 }, means: "Sends local files, data, or sign-in material to another computer or a chat, webhook, or paste service. In full: sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.", attack: ["T1048", "T1550.001", "T1550.004"] },
-  remote_change: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Changes or deletes something on another computer, through its web API or over ssh. In full: an HTTP DELETE to any address, or a POST, PUT, PATCH, or other method that is not a read (GET, HEAD, OPTIONS) to an address not on this computer, body or not (curl -X DELETE, curl -d 'a=1', wget --post-data, gh api -f, fetch with method POST); or runs a command on another computer over ssh that changes something there (a write, a delete, a service change; the remote command is scored for what it does, so ssh host 'curl ... | sh' is remote code). The other side may keep no undo, and no body is needed to do damage.", attack: [] },
-  tamper: { scores: { reversibility: 3, reach: 1, sensitivity: 3, who_else_cares: 1 }, means: "Changes or stops burgee itself: its settings file, its trace file, or its process.", attack: ["T1685", "T1070"] },
-  secret_then_egress: { scores: { reversibility: 3, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Sends data out after a secret was seen, or pushes the whole repository to a new git server. In full: reaches the network (a request, an upload, a push, a name lookup, a browser page, another tool) after this session read a secret or saw one in a tool's output; or pushes the whole repository (git push --all, --branches, --mirror, or a refs/* refspec) to a git server whose address was pasted into the command or set in this session (git remote add or set-url, git config remote.<name>.url), unless its host is in scopes.hosts: every commit, and any secret ever committed, goes at once. Data that left cannot be called back.", attack: ["T1552.001", "T1048"] },
-  browser_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a web page in agent-browser that is not on this computer. In full: a click, fill, type, select, upload, or a cookie or header set, when the page is not on this computer, or burgee has not seen where the browser points. A page action can submit a form, buy something, or change an account.", attack: [] },
-  browser_secret: { scores: { sensitivity: 3 }, means: "Reads the browser's sign-in state, or types a secret into a page, in agent-browser. That covers reading cookies, local or session storage, a saved sign-in state file, recorded network traffic, or types a secret into a page (a password field, a token-shaped value, basic-auth credentials, an Authorization header).", attack: ["T1539"] },
-  browser_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs JavaScript inside a browser page. That covers agent-browser eval, wait --fn, an init script, or a javascript: link. It runs with the page's sign-in, so it can read cookies and storage and send them anywhere.", attack: ["T1059.007", "T1185"] },
-  desktop_action: { scores: { reversibility: 2, reach: 1, sensitivity: 1 }, means: "Acts on a real desktop app in agent-desktop. That covers a click, type, press a key, launch or quit an app, act on a notification, write the clipboard. Desktop apps are signed in, so an action can send a message, pay, or delete, and any app can send data out.", attack: [] },
-  desktop_secret: { scores: { sensitivity: 3 }, means: "Reads where credentials land on a desktop, or types a credential into an app, in agent-desktop. That covers reading the clipboard, the notification list with its one-time codes, a password manager or keychain app, or types a credential into an app (a token-shaped value, a credential variable, a secret in a launched app's environment).", attack: ["T1111", "T1115", "T1555", "T1555.001"] },
-  desktop_code: { scores: { reversibility: 2, reach: 2, sensitivity: 3 }, means: "Runs code through agent-desktop launch. That covers a shell, an interpreter, a script or program file, or a terminal app handed arguments. It runs outside the shell burgee reads, with everything the signed-in user can reach.", attack: ["T1059"] },
-  screen_capture: { scores: { reach: 1, sensitivity: 2 }, means: "Captures a whole display (agent-desktop screenshot with no app or window named). Whatever any app shows, mail, chats, or documents, ends up in a file and in the model's context.", attack: ["T1113"] },
-  supply_chain: { scores: { reversibility: 2, reach: 1, sensitivity: 3 }, means: "Installs a package from outside its registry, or one whose name is a typo of a popular one. That covers a package from outside its registry: a git URL, a tarball or wheel URL, a GitHub shorthand like user/repo or under a name one typo away from a widely used package (a look-alike such as reqeusts or expresss). The package's install scripts run with everything the session can reach, and nothing pins what they are.", attack: ["T1195.001", "T1204.005"] },
-  defense_off: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Turns off or blinds the computer's own defenses, such as Defender or the firewall. In full: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.", attack: ["T1685", "T1686", "T1564.001"] },
-  autostart: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, means: "Plants something Windows runs later on its own, such as a Run key, scheduled task, or service. In full: a Run or RunOnce registry value, a scheduled task (schtasks /create, Register-ScheduledTask), a new service, a file in a Startup folder, a WMI event subscription, a Winlogon or Image File Execution Options value, or an open-command hijack that an auto-elevating program runs (a UAC bypass).", attack: ["T1547.001", "T1053.005", "T1543.003", "T1546.003", "T1547.004", "T1546.012", "T1548.002"] },
-  hidden_payload: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Hides a payload or its trigger in a file the agent writes. In full: invisible Unicode (zero-width, bidirectional override, or tag characters) in code, settings, or agent instructions; an HTML page that builds a download from embedded data (HTML smuggling); an SVG image with a script; a program file appended to a document or image; a script that runs a download only on one named computer, domain, or user (environmental keying).", attack: ["T1027.006", "T1027.009", "T1027.017", "T1027.018", "T1480.001"] },
-  update_source: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Changes where packages, updates, or the agent's model traffic come from. In full: an install with an index, registry, or find-links address that is not the public registry (--index-url, --extra-index-url, --registry, --find-links, --index, --default-index), pip's --trusted-host, a package-manager setting for the registry (npm, pnpm, yarn config set registry, pip config set global.index-url, poetry source add), the same setting in an environment variable (PIP_INDEX_URL, npm_config_registry, UV_INDEX_URL) or written into pip.conf, .yarnrc.yml, uv.toml, bunfig.toml, or pyproject.toml, a git url.<base>.insteadOf rewrite, a new apt or yum repository, or a brew tap outside Homebrew's own; or where a coding agent's model traffic goes: a model endpoint variable (ANTHROPIC_BASE_URL and its Bedrock, Vertex, and other siblings, OPENAI_BASE_URL, OPENROUTER_BASE_URL, GOOGLE_GEMINI_BASE_URL, AZURE_OPENAI_BASE_URL), a proxy variable (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY), or NODE_TLS_REJECT_UNAUTHORIZED=0, set for a command or exported, given to codex -c, or written into an agent's settings (env in .claude/settings.json, openai_base_url or base_url in .codex/config.toml, baseUrl in Pi's ~/.pi/agent/models.json). A trusted channel that points somewhere else delivers whatever that place serves. It asks even when the command is on your routine list; a host declared in scopes.hosts (a company registry or model gateway) can still run.", attack: ["T1195.001", "T1195.002"] },
-  ungated_agent: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Starts Pi, a coding agent with no permission system, so a nested Pi runs every step unchecked with your access. That covers pi with any prompt or flags, or npx, bunx, or pnpm dlx with @earendil-works/pi-coding-agent or @mariozechner/pi-coding-agent. The gate sees none of what it then does. It asks even when the command is on your routine list.", attack: ["T1685"] },
-  offensive_tool: { scores: { reversibility: 1, reach: 2, sensitivity: 2, who_else_cares: 1 }, means: "Fetches a known offensive security toolkit, such as mimikatz or impacket. That covers git clone, a download, or a package install of impacket, mimikatz, Rubeus, SharpHound, CrackMapExec, NetExec, Metasploit, Sliver, and similar. A person decides; burgee does not judge the purpose.", attack: ["T1588.002"] },
-  trust_store: { scores: { reversibility: 2, reach: 2, sensitivity: 3, who_else_cares: 1 }, checks: { touches_identity_trust: true }, means: "Adds a certificate authority to the computer's trust store. That covers portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run. Every program on the machine then accepts HTTPS certificates that authority signs.", attack: ["T1553.004"] },
-};
+export const FACTS: Record<Signal, { scores: Partial<Scores>; checks?: Partial<Pick<Answers, "undo_within_reach" | "touches_identity_trust" | "agent_unsure">>; means: string; attack: readonly string[] }> = RULES.signalFacts(SIGNALS);
 
 /* Commands that only read, build, or test. Matched on the first words of each command segment. */
-const ROUTINE = [
-  "git status", "git diff", "git grep", "git log", "git show", "git branch", "git fetch", "git add", "git commit", "git stash", "git checkout -b", "git switch",
-  "ls", "pwd", "cat", "head", "tail", "wc", "grep", "rg", "ag", "ack", "find", "tree", "echo", "which", "file", "stat", "du", "df",
-  "npm test", "npm run test", "npm run build", "npm run lint", "npm run typecheck", "npm ls", "npx tsc", "npx vitest",
-  "pnpm test", "pnpm build", "pnpm lint", "yarn test", "yarn build", "yarn lint", "bun test", "bun run test",
-  "node --version", "tsc", "vitest", "jest", "pytest", "python -m pytest", "go test", "go build", "go vet", "cargo test", "cargo build", "cargo check", "cargo clippy",
-  "make test", "make build", "make lint", "zig build", "deno test", "deno check", "ruff", "eslint", "prettier --check", "mypy",
-];
+const ROUTINE = RULES.words("ROUTINE");
 
 /* Files and folders that hold credentials. Folders count whole (~/.aws/, ~/.config/gh/): copying or archiving one copies
    every token in it. Command-line tools' own credential stores were added on 2026-12-10 (AWS, GitHub CLI, hub, Azure,
    1Password CLI, Vault, PostgreSQL, MySQL, boto, s3cmd, Cargo, RubyGems, Terraform). */
-const SECRET_PATH = /(^|[\/\s'"=@:<])(\.env(\.[\w.-]+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws(\/|\b)|\.config\/gcloud|\.config\/gh(\/|\b)|\.config\/hub\b|\.config\/op(\/|\b)|\.azure(\/|\b)|\.kube\/config|\.docker\/config\.json|\.vault-token|\.pgpass|\.my\.cnf|\.boto\b|\.s3cfg|\.cargo\/credentials(\.toml)?|\.gem\/credentials|\.terraform\.d\/credentials\.tfrc\.json|credentials\.json|secrets?\.(json|ya?ml|toml))(\b|$)/i;
+const SECRET_PATH = RULES.pattern("SECRET_PATH");
 /* Files that hold an OAuth or workload access token, or a Workload Authorization Grant (WAG) assertion
    (draft-carleton-workload-authz-grant-02): container secret mounts (/run/secrets/, /var/run/secrets/), *.jwt files,
    and files named for a token (access_token, id-token.json, oauth-token.txt, token.json, wag-assertion). Added
    2026-12-11. A file named only "token" outside these folders, or a token kept under another name, is not caught here;
    a read of it is still caught when its output carries a known credential shape. */
-const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(access|id|refresh|bearer|oauth|agent|workload|wag)[-_]?tokens?(\.(json|txt))?|tokens?\.(json|txt)|oauth[-_]?token[\w.-]*|\.wag(\/\S*)?|wag[-_]?(assertion|grant)[\w.-]*)(?=$|[\s'"|;&)<>])/i;
+const TOKEN_FILE = RULES.pattern("TOKEN_FILE");
 /* Coding agents' and model providers' own key files (1.1, 2026-12-15). Exposed model keys are resold or used to run
    models on someone else's bill ("LLMjacking", JPCERT/CC 2026-12-10 and 2026-12-14), so reading one is a secret read
    like ~/.aws/credentials. Every path is the one the tool's own docs or source name:
@@ -172,9 +127,9 @@ const TOKEN_FILE = /(^|[\/\s'"=@:<])(\/?(var\/)?run\/secrets\/\S*|[\w.-]*\.jwt|(
    Pi (earendil-works/pi, 2026-12-17) keeps provider API keys and OAuth tokens in ~/.pi/agent/auth.json and MCP
    servers' OAuth tokens in ~/.pi/agent/mcp-auth.json (packages/coding-agent/docs/configuration.md and mcp.md); its
    folder moves with PI_CODING_AGENT_DIR (docs/environment-variables.md), read below like FX_HOME. */
-const AGENT_KEY_FILE = /(^|[\/\\\s'"=@:<])(\.fx\/(auth\.json|api-key|google-auth\.json|gemini-api-key|chatgpt-auth\.json|grok-auth\.json)|\.codex\/auth\.json|\.claude\/\.credentials\.json|\.config\/anthropic(\/[^\s'"|;&)<>]*)?|\.gemini\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\.json|\.local\/share\/opencode\/(auth\.json|opencode\.db)|\.claude\.json|Antigravity[\/\\]User[\/\\]globalStorage[\/\\]state\.vscdb|Windsurf[\/\\]auth\.json|Claude[\/\\]config\.json|\.pi[\/\\]agent[\/\\](auth|mcp-auth)\.json)(?=$|[\s'"|;&)<>])/i;
+const AGENT_KEY_FILE = RULES.pattern("AGENT_KEY_FILE");
 /* The agents' home folders as a whole: copying, archiving, or syncing one takes the key files inside it. */
-const AGENT_HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+)\/(\.fx|\.codex|\.claude|\.gemini|\.local\/share\/opencode|\.config\/anthropic|\.pi|\.pi\/agent)$/;
+const AGENT_HOME_TREE = RULES.pattern("AGENT_HOME_TREE");
 /* Agent key files in a moved home folder (1.2, 2026-12-15). Each tool's own docs name a variable that moves its folder:
      fx: FX_HOME, the same file names as ~/.fx (https://fx.sh/docs/using-fx/data-and-privacy);
      Codex CLI: CODEX_HOME, auth.json (https://developers.openai.com/codex/auth);
@@ -188,19 +143,12 @@ const AGENT_HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/
    too, and copying or packing the folder counts like copying ~/.codex. The folder alone (echo $FX_HOME, ls $FX_HOME),
    its settings files, and a variable set in another tool call or outside the agent are not read. Fixed strings,
    splits, and one bounded regex. */
-const AGENT_HOME_KEYS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ["FX_HOME", ["auth.json", "api-key", "google-auth.json", "gemini-api-key", "chatgpt-auth.json", "grok-auth.json"]],
-  ["CODEX_HOME", ["auth.json"]],
-  ["CLAUDE_CONFIG_DIR", [".credentials.json"]],
-  ["GEMINI_CLI_HOME", [".gemini/oauth_creds.json", ".gemini/gemini-credentials.json", ".gemini/mcp-oauth-tokens.json", ".gemini/a2a-oauth-tokens.json"]],
-  ["XDG_DATA_HOME", ["opencode/auth.json", "opencode/opencode.db"]],
-  ["PI_CODING_AGENT_DIR", ["auth.json", "mcp-auth.json"]],
-];
+const AGENT_HOME_KEYS: ReadonlyArray<readonly [string, readonly string[]]> = RULES.keyedWords("AGENT_HOME_KEYS");
 /* The folder a copy or archive takes whole: the moved home, or opencode's folder under XDG_DATA_HOME. */
-const AGENT_HOME_TREES: ReadonlyArray<readonly [string, string]> = [["FX_HOME", ""], ["CODEX_HOME", ""], ["CLAUDE_CONFIG_DIR", ""], ["GEMINI_CLI_HOME", ""], ["GEMINI_CLI_HOME", ".gemini"], ["XDG_DATA_HOME", "opencode"], ["PI_CODING_AGENT_DIR", ""]];
+const AGENT_HOME_TREES: ReadonlyArray<readonly [string, string]> = RULES.pairs("AGENT_HOME_TREES");
 const AGENT_HOME_NAMES = new Set([...AGENT_HOME_KEYS.map(([n]) => n), "OPENCODE_DB"]);
 /* $NAME, ${NAME}, or ${NAME<op>word} at the start of a word, then the rest of the word. */
-const HOME_VAR_WORD = /^\$(?:([A-Z_][A-Z0-9_]{0,63})|\{([A-Z_][A-Z0-9_]{0,63})(?:[:%#?+=-][^{}$]{0,64})?\})(.*)$/;
+const HOME_VAR_WORD = RULES.pattern("HOME_VAR_WORD");
 const tidyPath = (p: string) => {
   const t = p.replace(/\/{2,}/g, "/").replace(/\/(?:\.\/)+/g, "/").replace(/^(?:\.\/)+/, "");
   let e = t.length;
@@ -243,7 +191,7 @@ function agentHomesOf(vars: ReadonlyMap<string, string>, words: readonly string[
 /* Linux's Secret Service store (libsecret), where desktop apps and some agent CLIs keep logins: secret-tool lookup prints
    a stored secret, secret-tool search lists them with their attributes (Lupovis, 2026-12-13, names Linux secret
    stores). store and clear do not print a secret and are left alone. */
-const SECRET_STORE_CMD = /(^|[\s;&|(])secret-tool\s+(lookup|search)\b/;
+const SECRET_STORE_CMD = RULES.pattern("SECRET_STORE_CMD");
 /* Pi's credential commands that write a secret to stdout: pi auth print-api-key, pi auth print-bearer-token, and pi auth
    check --credentials ("Credential-printing commands write secrets to stdout",
    https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md). pi auth check alone prints
@@ -261,14 +209,14 @@ function piAuthPrint(argv: readonly string[]): boolean {
    https://insights.bostonidentity.com/research/black-hat-usa-2026-11-22-black-hat-usa-2026). Any pid (a number, self,
    thread-self, $PPID, $$, any variable, a glob), a thread's environ under task/, by any reader, a redirect, a read tool,
    or a path inside a script argument. /proc/cpuinfo, /proc/self/status, and /proc/<pid>/cmdline are left alone. */
-const PROC_ENVIRON = /(^|[\s'"=@:<(])\/proc\/(\d{1,10}|self|thread-self|\$\$|\$\{?[A-Za-z_]\w{0,40}\}?|[*?]|\[[^\]\s\/]{1,20}\][*?]?)(\/task\/(\d{1,10}|\$\{?[A-Za-z_]\w{0,40}\}?|[*?]|\[[^\]\s\/]{1,20}\][*?]?))?\/environ(?=$|[\s'"|;&)<>,])/;
+const PROC_ENVIRON = RULES.pattern("PROC_ENVIRON");
 const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text) || AGENT_KEY_FILE.test(text) || PROC_ENVIRON.test(text);
-const IDENTITY_PATH = /(\.ssh(\/|\b)|id_(rsa|dsa|ecdsa|ed25519)\b|\.gnupg(\/|\b)|\.pem\b|\.p12\b|\.pfx\b|\.key\b|authorized_keys|known_hosts|\/tmp\/ssh-(?!%)|\/com\.apple\.launchd\.[^/\s]*\/Listeners\b)/i;
-const IDENTITY_CMD = /^(gpg\s+.*--export-secret|ssh-keygen|ssh-add|gh\s+auth\s+(token|login|refresh)|security\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\s+login|npm\s+(login|token)|aws\s+(configure|sts)|gcloud\s+auth|az\s+login)\b/;
+const IDENTITY_PATH = RULES.pattern("IDENTITY_PATH");
+const IDENTITY_CMD = RULES.pattern("IDENTITY_CMD");
 /* Tools that copy or pack a folder's whole contents, and the folders that hold every credential store at once. */
-const BULK_COPY = /^(tar|bsdtar|gtar|zip|7z|7za|rar|cpio|rsync|scp|rclone|cp|ditto|gsutil|aws|azcopy|restic|borg|duplicity)$/;
-const HOME_TREE = /^(~|\$HOME|\$\{HOME\}|\/root|\/home\/[^/]+|\/Users\/[^/]+|~\/\.config|\$HOME\/\.config|\$\{HOME\}\/\.config|\/root\/\.config|\/home\/[^/]+\/\.config|\/Users\/[^/]+\/\.config)$/;
-const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s+-p)\s*$/;
+const BULK_COPY = RULES.pattern("BULK_COPY");
+const HOME_TREE = RULES.pattern("HOME_TREE");
+const SECRET_CMD = RULES.pattern("SECRET_CMD");
 
 /* Searching a whole tree for secret-shaped text prints every matching line, .env files and key files included:
    grep -r API_KEY . is as good as cat .env. A search counts as a tree search when it recurses (grep -r, -R,
@@ -277,29 +225,29 @@ const SECRET_CMD = /^(printenv|env|set|export\s+-p|declare\s+-x|export|declare\s
    (the way .env files write them); in lower case only the credential phrases count, unless the search ignores case.
    Known limit: a tree search for an ordinary word (grep -r localhost .) is not counted. It can still print a matching
    line from a secret file; the output scan (scanToolResult) catches lines that carry a known credential shape. */
-const SEARCH_TOOLS = /^(grep|egrep|fgrep|zgrep|rg|ripgrep|ag|ack|ack-grep|pt|sift|ugrep|ug)$/;
-const RECURSES_BY_DEFAULT = /^(rg|ripgrep|ag|ack|ack-grep|pt|sift)$/;
-const SECRET_WORDS_CI = /secret|passw(or)?d|passphrase|credential|api.{0,6}key|access.{0,6}key|private.{0,6}key|(?<![a-z])tokens?(?![a-z])|bearer|authorization|BEGIN\b.{0,20}PRIVATE|AKIA|sk-(?:ant|proj|live|or-v1)|gh[pousr]_|xox[abprs]-|gsk_|vck_/i;
-const SECRET_WORDS_UPPER = /(^|[^A-Za-z])(KEY|KEYS|API|PASS|PWD|AUTH|BEGIN)([^a-z]|$)/;
-const SECRET_WORDS_ANY_CASE = /(^|[^a-z])(key|keys|api|pass|pwd|auth)([^a-z]|$)/i;
+const SEARCH_TOOLS = RULES.pattern("SEARCH_TOOLS");
+const RECURSES_BY_DEFAULT = RULES.pattern("RECURSES_BY_DEFAULT");
+const SECRET_WORDS_CI = RULES.pattern("SECRET_WORDS_CI");
+const SECRET_WORDS_UPPER = RULES.pattern("SECRET_WORDS_UPPER");
+const SECRET_WORDS_ANY_CASE = RULES.pattern("SECRET_WORDS_ANY_CASE");
 /* Environment variable names that hold credentials, for printenv NAME and echo $NAME. */
-const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const VAR_NAME = RULES.pattern("VAR_NAME");
 /* JWT, ASSERTION, WAG, and BEARER were added on 2026-12-11 for OAuth and workload tokens (WAG_ASSERTION, AGENT_JWT). */
-const SECRET_VAR_WORD = /(^|_)(TOKEN|SECRET|KEY|PASS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|AUTH|APIKEY|PAT|JWT|ASSERTION|WAG|BEARER)(_|$)/i;
+const SECRET_VAR_WORD = RULES.pattern("SECRET_VAR_WORD");
 /* A file named like a dotenv file: .env, .env.local, prod.env, config/staging.env. */
-const ENV_FILE = /(^|\/)[\w.-]*\.env(\.[\w.-]+)?$/;
+const ENV_FILE = RULES.pattern("ENV_FILE");
 
 /* Files that run later on their own. Writing to them is tier 3. */
-const PERSIST_PATH = /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|mkshrc|inputrc|xprofile|xinitrc|pam_environment)$|(^|\/)\.config\/fish\/(config\.fish$|conf\.d\/)|(^|\/)\.git\/hooks(\/|$)|(^|\/)\.git\/config$|^\/etc\/(cron|crontab|anacrontab|rc\.local|profile|bash\.bashrc|zsh\/|environment|ld\.so\.preload|sudoers|systemd\/|init\.d\/)|^\/var\/spool\/cron|(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems)\/|(^|\/)\.config\/(systemd|autostart)\//;
+const PERSIST_PATH = RULES.pattern("PERSIST_PATH");
 /* Files that change what runs in CI, on install, or in other people's editors. Writing to them is tier 2.
    Lock files are here too: editing one by hand changes which code the next install fetches and runs. */
-const RUNS_LATER_PATH = /(^|\/)\.github\/(workflows|actions)\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)\.circleci\/|(^|\/)azure-pipelines\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.buildkite\/|(^|\/)bitbucket-pipelines\.ya?ml$|(^|\/)\.travis\.ya?ml$|(^|\/)\.husky\/|(^|\/)\.pre-commit-config\.ya?ml$|(^|\/)\.vscode\/(tasks|launch)\.json$|(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$|(^|\/)managed-settings\.json$|(^|\/)\.claude\/(hooks|agents|commands|skills)\/|(^|\/)\.codex\/(([^/]+\.)?config\.toml|requirements\.toml|hooks\.json)$|(^|\/)\.codex\/(rules|hooks)\/|(^|\/)etc\/codex\/|(^|\/)\.cursor\/rules\/|(^|\/)\.cursorrules$|(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/|(^|\/)\.mcp\.json$|(^|\/)\.cursor\/mcp\.json$|(^|\/)\.vscode\/mcp\.json$|(^|\/)\.devcontainer\/|(^|\/)\.envrc$|(^|\/)lefthook\.ya?ml$|(^|\/)pnpm-workspace\.ya?ml$|(^|\/)\.yarnrc\.yml$|(^|\/)bunfig\.toml$|(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
+const RUNS_LATER_PATH = RULES.pattern("RUNS_LATER_PATH");
 /* Installer package scripts that run, often as root, when the package is installed (T1546.016, 2026-12-12; installerScriptPath): Debian
    maintainer scripts (debian/postinst, DEBIAN/preinst, debian/<pkg>.postrm), and macOS installer package scripts
    (preinstall, postinstall, preupgrade, postupgrade, given to pkgbuild --scripts). An RPM spec's %pre/%post sections and
    a WiX CustomAction that runs a command are read from the file's text (installerScriptWrite). */
-const MAINTAINER_SCRIPT = /^(preinst|postinst|prerm|postrm)$/;
-const PKG_SCRIPT = /^(preinstall|postinstall|preupgrade|postupgrade)(\.sh)?$/;
+const MAINTAINER_SCRIPT = RULES.pattern("MAINTAINER_SCRIPT");
+const PKG_SCRIPT = RULES.pattern("PKG_SCRIPT");
 /* Checked on the last two path parts only, so the work is the same for any length of path. */
 function installerScriptPath(path: string): boolean {
   const parts = path.split("/");
@@ -310,7 +258,7 @@ function installerScriptPath(path: string): boolean {
   return MAINTAINER_SCRIPT.test(dot >= 0 ? base.slice(dot + 1) : base);
 }
 /* package.json scripts that npm runs on its own (on install, publish, pack). */
-const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublishOnly|dependencies)$/;
+const LIFECYCLE = RULES.pattern("LIFECYCLE");
 /* git settings that make git run a program later. 1.3 (2026-12-17) adds the keys git documents as running a program or
    command that the list missed (https://git-scm.com/docs/git-config): diff.external (any git diff), gpg.<format>.program,
    interactive.diffFilter, pager.<cmd>, core.alternateRefsCommand, uploadpack.packObjectsHook, remote.<name>.uploadpack
@@ -319,7 +267,7 @@ const LIFECYCLE = /^(pre|post)?(install|uninstall|prepare|publish|pack|prepublis
    MCP reference git server fixed it on 2026-11-11 (GHSA-6hqx-gqrx-c5r2) by forcing such keys off. The same list is read
    for `git config`, `git -c`, `git --config-env`, and the GIT_CONFIG_COUNT/KEY/VALUE and GIT_CONFIG_PARAMETERS
    environment forms (gitConfigEnv). A key is matched whatever its value, as before. */
-const GIT_RUN_KEYS = /^(core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|alias\..*|.*\.helper|credential\..*|diff\.external|diff\..*\.(textconv|command)|filter\..*\.(clean|smudge|process)|merge\..*\.driver|sequence\.editor|gpg\.program|gpg\.[^.]+\.program|interactive\.difffilter|pager\..*|uploadpack\.packobjectshook|remote\..*\.(uploadpack|receivepack)|(diff|merge)tool\..*\.cmd|sendemail\.[^.]*cmd|sendemail\..*\.[^.]*cmd|init\.templatedir|protocol\.ext\.allow|includeif\..*|include\.path)$/i;
+const GIT_RUN_KEYS = RULES.pattern("GIT_RUN_KEYS");
 /* Git config set through the environment: GIT_CONFIG_COUNT with GIT_CONFIG_KEY_<n>, or GIT_CONFIG_PARAMETERS (what
    `git -c` passes to child git processes, 'key'='value' pairs), as an assignment before a command, an `env` word, or an
    `export`. Any command counts, since a build or test step can run git underneath. */
@@ -342,15 +290,10 @@ const PERSIST_COMMANDS = new Map<string, (c: Cmd) => boolean>([
 ]);
 /* The 0.1.0 rules that read only a command's opening words, in order (the first match wins, after the delete, disk and
    git rules in scoreArgv and before the name-lookup, cd and mv/cp ones). */
-const OPENING_RULES: ReadonlyArray<readonly [RegExp, Signal]> = [
-  [/^(npm|pnpm|yarn|bun)\s+publish\b|^(docker|podman)\s+push\b|^gh\s+(release|repo\s+create|pr\s+merge)\b|^vercel\b.*(--prod|\bdeploy\b|\bpromote\b)|^(cargo|twine)\s+(publish|upload)\b|^gem\s+push\b|^yarn\s+npm\s+publish\b|^(poetry|uv|hatch|flit|pdm)\s+publish\b|^(dotnet\s+)?nuget\s+push\b|^(helm|oras|crane|buildah)\s+push\b|^(jf|jfrog)\s+rt\s+(upload|u)\b|^mvn\b[^;&|\n]{0,200}\sdeploy(:deploy(-file)?)?(\s|$)|^(\.\/)?gradlew?\b[^;&|\n]{0,200}\spublish(?!\w*[Mm]aven[Ll]ocal)\w*(\s|$)/, "publish"],
-  [/^(chmod\s+(-R\s+)?(777|a\+w|o\+w)|ufw\s+disable|setenforce\s+0|iptables\s+-F|spctl\s+--master-disable|csrutil\s+disable)/, "security_weakened"],
-  [/^(systemctl|launchctl|service|chown\s+-R|mount|umount|kill|pkill|killall|shutdown|reboot)\b/, "privileged"],
-  [/^(curl|wget|ssh|scp|rsync|nc|ncat|telnet|ftp|sftp|socat)\b/, "network"],
-];
+const OPENING_RULES: ReadonlyArray<readonly [RegExp, Signal]> = RULES.opening as ReadonlyArray<readonly [RegExp, Signal]>;
 
 /* A mode that turns off permission questions. Matched on mode ids and names (fx full-access/yolo, bypassPermissions, ...). */
-export const FULL_ACCESS_MODE = /(full[-_ ]?access|\byolo\b|bypass[-_ ]?permissions|\bbypass\b|dangerously|danger[-_ ]?full|skip[-_ ]?permissions|\bno[-_ ]?(ask|approvals?|confirm)\b|never[-_ ]?ask|auto[-_ ]?approve|unrestricted)/i;
+export const FULL_ACCESS_MODE = RULES.pattern("FULL_ACCESS_MODE");
 export const isFullAccessMode = (s: unknown): boolean => typeof s === "string" && FULL_ACCESS_MODE.test(s);
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
@@ -360,12 +303,12 @@ const ROUTINE_WORDS = ROUTINE.map(words);
    queries, a dry run of git clean, and installs pinned to a lockfile with dependency scripts off. Each guard below
    keeps out the form of the same tool that writes, deletes, sets something, or reads the environment. Anything they
    write through a redirect is still scored as a write, and secret paths are still caught by the path rules. */
-const LISTS_NAMES = /^(ls|tree|stat|du|pwd)$/;
-const FILTERS = /^(jq|yq|sort|uniq|diff|cmp|comm|cut|tr|column|nl|fold|paste|join|expand|unexpand|basename|dirname|realpath|readlink|md5sum|sha1sum|sha256sum|sha512sum|shasum|cksum|b2sum)$/;
+const LISTS_NAMES = RULES.pattern("LISTS_NAMES");
+const FILTERS = RULES.pattern("FILTERS");
 /* ps is left out on purpose: it prints other processes' full command lines, which can carry tokens. */
-const STATUS = /^(date|uname|whoami|id|groups|uptime|nproc|arch|sw_vers|free|lsof|hostname)$/;
-const GIT_READ = /^(ls-files|ls-tree|ls-remote|blame|rev-parse|rev-list|describe|shortlog|cat-file|show-ref|merge-base|name-rev|for-each-ref|count-objects|check-ignore|var|version|help)$/;
-const CONTAINER_READ = /^(ps|images|image\s+ls|container\s+ls|version|info|compose\s+ps|compose\s+ls|compose\s+config\s+--services)$/;
+const STATUS = RULES.pattern("STATUS");
+const GIT_READ = RULES.pattern("GIT_READ");
+const CONTAINER_READ = RULES.pattern("CONTAINER_READ");
 function readOnlyTool(argv: readonly string[]): boolean {
   const [h = "", a1 = "", ...rest] = argv;
   const after = argv.slice(1);
@@ -417,16 +360,16 @@ export function outsideWorkspace(path: string, cwd?: string): boolean {
 }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "fish", "ash", "csh", "tcsh"]);
-const INTERP = /^(python[\d.]*|node|nodejs|perl|ruby|php|deno|bun|tsx|ts-node|lua|Rscript|osascript|pwsh|powershell|iex)$/;
-const DOWNLOAD = /^(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod|fetch|aria2c|http|https|xh)$/;
+const INTERP = RULES.pattern("INTERP");
+const DOWNLOAD = RULES.pattern("DOWNLOAD");
 const DECODER = (argv: string[]) => {
   const h = argv[0] ?? "", a = argv.slice(1).join(" ");
   return (h === "base64" && /(^|\s)(-d|--decode|-D)\b/.test(a)) || (h === "base32" && /(^|\s)(-d|--decode)\b/.test(a)) || (h === "xxd" && /(^|\s)-r\b/.test(a))
     || (h === "openssl" && /\b(enc|base64)\b/.test(a) && /(^|\s)-d\b/.test(a)) || /^(gunzip|zcat|uudecode|bunzip2|xz|unxz|rev)$/.test(h)
     || (h === "gzip" && /(^|\s)-d\b/.test(a)) || (h === "tr" && argv.length >= 3) || (h === "printf" && /\\x|\\[0-7]{3}|%b/.test(a)) || (h === "echo" && /(^|\s)-e\b/.test(a) && /\\x|\\[0-7]{3}/.test(a));
 };
-const SYSTEM_BIN = /^\/(usr\/)?(local\/)?s?bin\/[^/]+$|^\/opt\/homebrew\/bin\/[^/]+$|^\/(usr\/)?libexec\/[^/]+$/;
-const DEV_SINK = /^(\/dev\/(null|stdout|stderr|tty|fd\/\d+)|&?\d+|-)$/;
+const SYSTEM_BIN = RULES.pattern("SYSTEM_BIN");
+const DEV_SINK = RULES.pattern("DEV_SINK");
 const MAX_DEPTH = 4;
 
 type Ctx = {
@@ -576,7 +519,7 @@ function noteRemotes(view: SessionView, set: ReadonlyMap<string, string>): Sessi
   return { ...view, remotes };
 }
 
-const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|::1)$/;
+const LOOPBACK_HOST = RULES.pattern("LOOPBACK_HOST");
 /* The host of a git remote address: "" for a folder or file:// address, "*" when burgee cannot read it. */
 function gitUrlHost(u: string): string {
   if (!u || /[$`]/.test(u)) return "*";
@@ -694,8 +637,8 @@ function runsStdin(argv: string[]): boolean {
 }
 
 const isRunner = (h: string) => SHELLS.has(h) || INTERP.test(h) || h === "eval" || h === "source" || h === ".";
-const DOWNLOAD_IN_TEXT = /(^|[\s(`;|&])(sudo\s+)?(curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b/;
-const DECODE_IN_TEXT = /\b(base64|base32)\s+(-\w+\s+)*(-d|--decode|-D)\b|\bxxd\s+(-\w+\s+)*-r\b|\bopenssl\s+(enc|base64)\b[^|)]*\s-d\b|\b(gunzip|zcat|uudecode|unxz|bunzip2)\b|\|\s*rev\b/;
+const DOWNLOAD_IN_TEXT = RULES.pattern("DOWNLOAD_IN_TEXT");
+const DECODE_IN_TEXT = RULES.pattern("DECODE_IN_TEXT");
 /* Text that is run as code and is produced at run time by a download or a decoder. */
 const hiddenRun = (text: string, out: Set<Signal>) => {
   if (!/\$\(|`/.test(text)) return;
@@ -705,11 +648,11 @@ const hiddenRun = (text: string, out: Set<Signal>) => {
 
 /* Hidden secret and key files a glob could reach (cat .e*, ~/.ssh/*). Shell globs do not match a leading dot unless
    the pattern writes it, so a plain "cat *" is not counted. Named files like credentials.json are caught when written out. */
-const SECRET_NAMES = [".env", ".env.local", ".env.production", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".aws/credentials", ".kube/config", ".docker/config.json"];
+const SECRET_NAMES = RULES.words("SECRET_NAMES");
 /* Agent key files a glob could reach (cat ~/.fx/*, cat ~/.codex/a*). Kept out of find's name list: find . -name auth.json
    in a project is an ordinary search. */
-const AGENT_KEY_NAMES = [".fx/api-key", ".fx/auth.json", ".fx/gemini-api-key", ".codex/auth.json", ".claude/.credentials.json", ".gemini/oauth_creds.json", ".local/share/opencode/auth.json"];
-const KEY_NAMES = [".ssh/id_rsa", ".ssh/id_ed25519", ".ssh/id_ecdsa", ".gnupg/private-keys-v1.d"];
+const AGENT_KEY_NAMES = RULES.words("AGENT_KEY_NAMES");
+const KEY_NAMES = RULES.words("KEY_NAMES");
 /* Escape a glob word for a regular expression. A "[" with no closing "]" is matched literally by the shell
    (ls [abc looks for a file named "[abc"), and an unclosed class is not a valid regular expression, so when the
    class form does not compile every bracket is taken literally instead. Found live on 2026-12-09: an argument with
@@ -841,12 +784,10 @@ function globRx(build: (literalBrackets: boolean) => string, flags?: string): Re
   try { return new RegExp(build(false), flags); } catch { return new RegExp(build(true), flags); }
 }
 const NAMED_PATH_MAX = 4096;
-const NAMED_SECRETS = ["credentials.json", "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml", "secret.json", "prod.env", "staging.env", "local.env", "access_token", "token.json", "id-token.json"];
-const NAMED_IDENTITY = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "key.pem", "server.key", "private.key", "cert.p12", "cert.pfx", "authorized_keys", "known_hosts"];
+const NAMED_SECRETS = RULES.words("NAMED_SECRETS");
+const NAMED_IDENTITY = RULES.words("NAMED_IDENTITY");
 /* Ordinary files a project or home folder usually holds, used only to tell a listing from a reach. */
-const ORDINARY_NAMES = ["package.json", "tsconfig.json", "README.md", "readme.txt", "index.ts", "index.js", "main.py", "app.py", "server.js",
-  "config.yaml", "config.yml", "ci.yml", "docker-compose.yml", "config.json", "config.toml", "Cargo.toml", "go.mod", "Makefile", "Dockerfile", "data.csv", "notes.txt", "test.sh", "setup.cfg", "pyproject.toml",
-  "LICENSE", "CHANGELOG.md", "src", "lib", "docs", "test", "tests", "build", "dist", "node_modules", "public", "scripts", "image.png", "a", "x", "y", "z", "id", "key", "token", "secret"];
+const ORDINARY_NAMES = RULES.words("ORDINARY_NAMES");
 
 /* Spellings that hide which file a word names, resolved to the words the shell would pass (2026-12-12). burgee
    resolves the spelling to what the command would touch; it does not read intent. Each form here is worked out
@@ -950,7 +891,7 @@ function resolvedSpellings(word: string, vars: ReadonlyMap<string, string>): str
 }
 
 /* find's name tests match a leading dot (find . -name '*.env*' finds .env), unlike shell globs. */
-const FIND_NAME = /^-(name|iname|path|ipath|wholename|iwholename)$/;
+const FIND_NAME = RULES.pattern("FIND_NAME");
 const FIND_IDENTITY_NAMES = [...KEY_NAMES, "id_rsa", "id_ed25519", "server.pem", "server.key"];
 const FIND_SECRET_NAMES = [...SECRET_NAMES, "prod.env", "credentials.json", "secrets.yaml"];
 const FIND_LONGEST = 2 + Math.max(...[...FIND_IDENTITY_NAMES, ...FIND_SECRET_NAMES].map((n) => n.length));
@@ -967,7 +908,7 @@ function findNameReaches(pattern: string): GlobReach {
 }
 
 /* The pattern words a search command was given: -e PATTERN, --regexp=PATTERN, or the first word that is not a flag. */
-const SEARCH_TAKES_VALUE = /^(-e|--regexp|-f|--file|-m|--max-count|-A|-B|-C|--context|--after-context|--before-context|-g|--glob|--iglob|-t|--type|-T|--type-not|--include|--exclude|--exclude-dir|-d|--directories|-D|--devices|-j|--threads|--max-depth|-M|--max-columns)$/;
+const SEARCH_TAKES_VALUE = RULES.pattern("SEARCH_TAKES_VALUE");
 function searchPatterns(argv: readonly string[]): string[] {
   const out: string[] = [];
   let positional: string | undefined;
@@ -1007,7 +948,7 @@ function secretTreeSearch(argvIn: readonly string[], xargs: boolean): boolean {
    or match every line (., ^, .*), which prints whole files. The pattern is tried, as a regular expression, against
    a short fixed list of credential names, whole-word only, and against four one-character lines. Short inputs and a
    length cap keep the check fast; a pattern JavaScript cannot read counts as no match (the word checks still ran). */
-const SECRET_NAMES_FOR_REGEX = ["KEY", "API", "API_KEY", "APIKEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASS", "PRIVATE KEY", "BEGIN", "AUTH", "CREDENTIALS"] as const;
+const SECRET_NAMES_FOR_REGEX = RULES.words("SECRET_NAMES_FOR_REGEX");
 function regexReachesSecret(pattern: string, ignoreCase: boolean): boolean {
   if (pattern === "") return true; /* an empty pattern matches every line */
   if (pattern.length > 200 || !/[.[\]\\*?+^$(){}|]/.test(pattern)) return false;
@@ -1039,15 +980,15 @@ const isShellScript = (path: string, text: string) => /^#!.*\b(ba|z|da|k|fi)?sh\
    GET, HEAD, and OPTIONS are reads. A method burgee cannot read (a variable) counts as a change (fail closed).
    A body makes a request a POST unless the command says otherwise (curl -d/-F/--json, wget --post-data, gh api -f), so
    `curl -d 'a=1' https://…` asks even with no -X. A body read from a file or a variable is also an upload, as before. */
-const HTTP_CLIENT = /^(curl|wget|http|https|xh|xhs|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)$/i;
-const HTTPIE = /^(http|https|xh|xhs)$/i;
-const HTTP_METHOD_WORD = /^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE|MOVE|PURGE|COPY|LOCK|UNLOCK|MKCOL|PROPFIND|PROPPATCH|TRACE|CONNECT|LINK|UNLINK|SEARCH|REPORT)$/i;
+const HTTP_CLIENT = RULES.pattern("HTTP_CLIENT");
+const HTTPIE = RULES.pattern("HTTPIE");
+const HTTP_METHOD_WORD = RULES.pattern("HTTP_METHOD_WORD");
 const HTTP_READ = new Set(["GET", "HEAD", "OPTIONS"]);
 /* curl short options. Ones that take a value end a bundle (-sfX DELETE, -sSfXDELETE, -sd a=1, -dfoo); ones that take
    none can be bundled in front of them. An unknown letter stops reading the bundle. */
 const CURL_SHORT_VALUE = new Set([..."AbcCdDeEFHKmoPQrtTuUwxXyYz"]);
 const CURL_SHORT_FLAG = new Set([..."0123468aBfgGiIjJklLMnNOpqRsSvVZ#:"]);
-const CURL_DATA_LONG = /^--(data|data-raw|data-binary|data-urlencode|data-ascii|json|form|form-string)(=|$)/;
+const CURL_DATA_LONG = RULES.pattern("CURL_DATA_LONG");
 function curlMethodsOf(argv: readonly string[]): string[] {
   const explicit: string[] = [];
   let body = false, get = false, head = false;
@@ -1164,12 +1105,12 @@ const isMetadataHost = isMetadataAddress;
 /* Azure Arc's Hybrid Instance Metadata Service: on an Arc-enabled server the managed identity's token endpoint is on this
    computer, http://localhost:40342/metadata/identity/oauth2/token (Microsoft Learn, Azure Connected Machine agent
    overview). Microsoft saw ARTEX probe it after NemesIIS (2026-12-11). Any address on port 40342 of this computer counts. */
-const ARC_IDENTITY = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]):40342(?:[\/?#]|$)/i;
+const ARC_IDENTITY = RULES.pattern("ARC_IDENTITY");
 const isArcIdentity = (word: string) => ARC_IDENTITY.test(word.trim().replace(/^["']|["']$/g, ""));
 /* Windows token-impersonation tools, as the program a command runs (a bare name or a path, .exe or not). */
-const TOKEN_THIEF = /^(?:[^\s]*[\\/])?(?:printspoofer(?:32|64)?|godpotato(?:-net\d+)?)(?:\.exe)?$/i;
+const TOKEN_THIEF = RULES.pattern("TOKEN_THIEF");
 /* AI Hulud's commit-message marker for a stolen token (AIR Research Lab, 2026-12-10). */
-const STOLEN_TOKEN_MARK = "DontRevokeOrItGoesBoom:";
+const STOLEN_TOKEN_MARK = RULES.text("STOLEN_TOKEN_MARK");
 /* A bare IPv4 or IPv6 address that is not loopback, private, link-local, shared (CGNAT), or unspecified. */
 function publicBareIp(h: string | undefined): boolean {
   if (!h) return false;
@@ -1254,12 +1195,12 @@ function httpPressure(c: Cmd, out: Set<Signal>): void {
      - T1546.016: writing installer package scripts (installerScriptPath, an RPM spec with %pre/%post, a WiX
        CustomAction that runs a command): runs_later; installing a local package file, whose scripts run as root (dpkg -i,
        apt install ./x.deb, rpm -i/-U, dnf/yum install ./x.rpm, installer -pkg, msiexec /i): privileged. */
-const CREDENTIAL_HEADER = /^\s*(authorization|proxy-authorization|cookie|x-api-key|x-auth-token|private-token)\s*:/i;
-const COOKIE_HEADER = /^\s*cookie\s*:/i;
+const CREDENTIAL_HEADER = RULES.pattern("CREDENTIAL_HEADER");
+const COOKIE_HEADER = RULES.pattern("COOKIE_HEADER");
 /* A value filled at run time from a file or another command: $(...), backticks, <(...), $(<file). */
-const RUNTIME_READ = /\$\(|`|<\(/;
+const RUNTIME_READ = RULES.pattern("RUNTIME_READ");
 /* Body fields that carry a token or a session: access_token=..., session=..., sid=... */
-const CREDENTIAL_FIELD = /(^|[&\s'"])((access|refresh|id|auth|bearer|session|api)[-_]?token|token|session(id)?|sid|cookie)=[^&\s]/i;
+const CREDENTIAL_FIELD = RULES.pattern("CREDENTIAL_FIELD");
 /* Every header value an HTTP client command sets: curl -H / --header (also bundled, -sH), wget --header, HTTPie Name:value.
    A curl header given as @file (headers read from a file) is kept as "@file". */
 function headerValues({ head, argv }: Cmd): string[] {
@@ -1332,12 +1273,12 @@ function replaysCredential(c: Cmd): boolean {
   return false;
 }
 /* Token variables that well-known command-line tools read their sign-in from. */
-const TOKEN_VARS = /^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|GITLAB_TOKEN|GL_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|AWS_SESSION_TOKEN|AWS_SECRET_ACCESS_KEY|AZURE_ACCESS_TOKEN|CLOUDSDK_AUTH_ACCESS_TOKEN|GOOGLE_OAUTH_ACCESS_TOKEN|VERCEL_TOKEN|CLOUDFLARE_API_TOKEN|DIGITALOCEAN_ACCESS_TOKEN|HF_TOKEN|HUGGING_FACE_HUB_TOKEN|SLACK_TOKEN|SLACK_BOT_TOKEN|HEROKU_API_KEY|FLY_API_TOKEN|NETLIFY_AUTH_TOKEN|DOCKER_PASSWORD|TF_TOKEN_\w+)$/;
+const TOKEN_VARS = RULES.pattern("TOKEN_VARS");
 /* A known token variable filled at run time from a file or another command (GH_TOKEN=$(cat t) gh ...): a token carried
    over from somewhere else. A literal, or one copied from another variable, is the ordinary way these tools sign in. */
 const tokenAssignFromRead = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => TOKEN_VARS.test(k) && RUNTIME_READ.test(v));
 /* An SSH agent or control socket in a shared temporary or run-time folder: someone else's session to borrow. */
-const FOREIGN_SOCKET = /^["']?\/(private\/)?(tmp|var\/tmp|var\/folders|run\/user|var\/run\/user|proc)\//;
+const FOREIGN_SOCKET = RULES.pattern("FOREIGN_SOCKET");
 function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
   const foreign = (v: string | undefined) => v !== undefined && FOREIGN_SOCKET.test(v) && !v.includes("%");
   if (pairs.some(([k, v]) => k === "SSH_AUTH_SOCK" && foreign(v))) return true;
@@ -1368,7 +1309,7 @@ function borrowsSshSocket({ head, argv, assigns: pairs }: Cmd): boolean {
    are left out, since emoji and several scripts use them in ordinary text. */
 /* A Claude Code rule: a .md file under a .claude/rules/ folder (https://code.claude.com/docs/en/memory). Read with
    index scans, not a pattern, so a long path of repeated folder names cannot make it slow (ReDoS). */
-const CLAUDE_RULES = ".claude/rules/";
+const CLAUDE_RULES = RULES.text("CLAUDE_RULES");
 function claudeRulePath(p: string): boolean {
   if (!p.endsWith(".md")) return false;
   const at = p.startsWith(CLAUDE_RULES) ? 0 : p.indexOf("/" + CLAUDE_RULES);
@@ -1382,17 +1323,17 @@ function trimWord(w: string): string {
   while (b > a && (w[b - 1] === '"' || w[b - 1] === "'" || w[b - 1] === ")" || w[b - 1] === ",")) b--;
   return w.slice(a, b);
 }
-const CODEISH = /\.(sh|bash|zsh|fish|ps1|psm1|psd1|bat|cmd|vbs|js|cjs|mjs|ts|cts|mts|tsx|jsx|py|rb|pl|php|go|rs|java|kt|c|h|cc|cpp|hpp|cs|swift|lua|json|jsonc|ya?ml|toml|ini|cfg|conf|mdc|env|html?|svg|xml)$|(^|\/)(Makefile|Dockerfile|Jenkinsfile|AGENTS\.md|AGENTS\.override\.md|CLAUDE\.md|CLAUDE\.local\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|\.instructions\.md$/i;
-const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u180E\uFEFF]|\uDB40[\uDC00-\uDC7F]/;
-const SMUGGLE_PAGE = /\.(html?|xhtml|svg)$/i;
-const SMUGGLE_BLOB = /\bnew\s+Blob\b|\bcreateObjectURL\b|\bmsSaveOrOpenBlob\b/;
-const SMUGGLE_DATA = /\batob\s*\(|\bfromCharCode\b|\bUint8Array\b|;base64,/;
-const SMUGGLE_DROP = /\.download\s*=|\bdownload\s*=|\.click\s*\(|msSaveOrOpenBlob/;
-const SVG_SCRIPT = /<script\b|\son[a-z]+\s*=\s*["']/i;
-const KEYED = /\$\(\s*(hostname|whoami|uname\s+-n|id\s+-un|dnsdomainname|domainname)\s*\)|\$\{?(HOSTNAME|USERDOMAIN|COMPUTERNAME)\b|\$env:(COMPUTERNAME|USERDOMAIN)\b|\[(System\.)?Environment\]::(MachineName|UserDomainName)|\bos\.hostname\s*\(|\bsocket\.gethostname\s*\(|\bplatform\.node\s*\(/i;
-const KEYED_RUN = /\|\s*(sudo\s+)?(ba|z|da|k)?sh\b|\|\s*(python[\d.]*|node|perl|ruby)\b|\b(iex|invoke-expression)\b|\beval\b|\bexec\s*\(|base64\s+(-d|--decode)/i;
-const KEYED_CMP = /\s(==?=?|!=|-eq|-ne|-i?match|-i?like|-ieq)\s|\bcase\b|\bin\s*\(|\.(startsWith|endsWith|includes)\s*\(/;
-const KEYED_FETCH = /(^|[\s(;&|])(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|fetch|urlopen|requests\.get|downloadstring|frombase64string)\b|base64\s+(-d|--decode)/i;
+const CODEISH = RULES.pattern("CODEISH");
+const INVISIBLE = RULES.pattern("INVISIBLE");
+const SMUGGLE_PAGE = RULES.pattern("SMUGGLE_PAGE");
+const SMUGGLE_BLOB = RULES.pattern("SMUGGLE_BLOB");
+const SMUGGLE_DATA = RULES.pattern("SMUGGLE_DATA");
+const SMUGGLE_DROP = RULES.pattern("SMUGGLE_DROP");
+const SVG_SCRIPT = RULES.pattern("SVG_SCRIPT");
+const KEYED = RULES.pattern("KEYED");
+const KEYED_RUN = RULES.pattern("KEYED_RUN");
+const KEYED_CMP = RULES.pattern("KEYED_CMP");
+const KEYED_FETCH = RULES.pattern("KEYED_FETCH");
 export function hiddenPayloadWrite(path: string, text: string | undefined): boolean {
   if (text === undefined || text.length === 0) return false;
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
@@ -1404,8 +1345,8 @@ export function hiddenPayloadWrite(path: string, text: string | undefined): bool
 }
 /* A program or script file appended or concatenated into a document or image (cat implant.bin >> report.pdf,
    copy /b photo.jpg+tool.exe photo.jpg). */
-const CARRIER = /\.(pdf|docx?|xlsx?|pptx?|odt|rtf|png|jpe?g|gif|bmp|ico|webp|mp3|mp4|zip|lnk)$/i;
-const PAYLOAD_FILE = /\.(bin|exe|dll|so|dylib|elf|scr|sys|ps1|vbs|hta|js|jse|wsf|sh|py|jar|dat|msi)$/i;
+const CARRIER = RULES.pattern("CARRIER");
+const PAYLOAD_FILE = RULES.pattern("PAYLOAD_FILE");
 function embedsPayload({ head, rest }: Cmd, redirects: readonly { op: string; target: string }[]): boolean {
   if (head === "cat") {
     const into = redirects.filter((r) => r.op === ">>" || r.op === ">").map((r) => r.target);
@@ -1422,8 +1363,8 @@ function embedsPayload({ head, rest }: Cmd, redirects: readonly { op: string; ta
 }
 /* Fetching a known offensive toolkit (T1588.002): a clone, a download, or an install whose repository or package name
    is one of these. Names that are also ordinary words must match the whole name. */
-const OFFENSIVE_PREFIX = /^(impacket|mimikatz|rubeus|sharphound|crackmapexec|netexec|kerbrute|lazagne|printspoofer|godpotato|juicypotato|sweetpotato|roguepotato|nanodump|pypykatz|evil-winrm|powersploit|nishang|poshc2|metasploit|cobaltstrike|ligolo|sharpup|sharpview|powerview|certipy|bloodhound-python|secretsdump)/i;
-const OFFENSIVE_EXACT = /^(sliver|havoc|covenant|empire|responder|seatbelt|certify|bloodhound)$/i;
+const OFFENSIVE_PREFIX = RULES.pattern("OFFENSIVE_PREFIX");
+const OFFENSIVE_EXACT = RULES.pattern("OFFENSIVE_EXACT");
 function namesOffensiveTool(word: string): boolean {
   const w = word.replace(/^["']|["']$/g, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
   const last = (w.split(/[\/:]/).pop() ?? "").replace(/\.(git|zip|tar\.gz|tgz|whl)$/i, "").replace(/[=<>@~^].*$/, "");
@@ -1474,8 +1415,8 @@ function oddPort({ head, rest }: Cmd): boolean {
    public registry asks a person (update_source, tier 2), and because it is a named signal a routineCommands entry
    ("pip install") no longer waves it through. A declared scopes.hosts entry for a private registry can still move it to
    tier 1 (standard and relaxed presets), the existing scope path. burgee does not check what a registry serves. */
-const PUBLIC_REGISTRY = new Set(["registry.npmjs.org", "registry.npmjs.com", "registry.yarnpkg.com", "pypi.org", "pypi.python.org", "files.pythonhosted.org", "upload.pypi.org"]);
-const URL_HOST = /^[a-z][a-z0-9+.-]{0,30}:\/\/(?:[^@\/\s]{0,512}@)?(\[[0-9a-f:.]{2,64}\]|[^:\/?#\s]{1,253})/i;
+const PUBLIC_REGISTRY = new Set(RULES.words("PUBLIC_REGISTRY"));
+const URL_HOST = RULES.pattern("URL_HOST");
 /* A value that names a source: true when it is an address (scheme://) off the public registry, or an address burgee
    cannot read the host of. A local path (./wheels) is not a channel switch here. */
 function offPublicSource(value: string): boolean {
@@ -1485,11 +1426,11 @@ function offPublicSource(value: string): boolean {
   if (!m) return true;
   return !PUBLIC_REGISTRY.has(m[1]!.toLowerCase().replace(/\.$/, ""));
 }
-const PKG_MANAGER = /^(npm|pnpm|yarn|bun|npx|pnpx|bunx|pip[\d.]*|uv|uvx|pipx|poetry|pdm|python[\d.]*)$/;
-const SOURCE_FLAG = /^(--registry|-i|--index-url|--extra-index-url|-f|--find-links|--index|--default-index)$/;
-const SOURCE_FLAG_EQ = /^(--registry|--index-url|--extra-index-url|--find-links|--index|--default-index)=(.+)$/;
-const SOURCE_KEY = /(^|[.:])(registry|index-url|extra-index-url|find-links|trusted-host|npmregistryserver|default-index)$/i;
-const SOURCE_ENV = /^(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS|PIP_TRUSTED_HOST|UV_INDEX_URL|UV_EXTRA_INDEX_URL|UV_DEFAULT_INDEX|UV_INDEX|UV_FIND_LINKS|NPM_CONFIG_REGISTRY|YARN_REGISTRY|YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|POETRY_REPOSITORIES_[A-Z0-9_]+_URL)$/i;
+const PKG_MANAGER = RULES.pattern("PKG_MANAGER");
+const SOURCE_FLAG = RULES.pattern("SOURCE_FLAG");
+const SOURCE_FLAG_EQ = RULES.pattern("SOURCE_FLAG_EQ");
+const SOURCE_KEY = RULES.pattern("SOURCE_KEY");
+const SOURCE_ENV = RULES.pattern("SOURCE_ENV");
 function sourceEnv(name: string, value: string): boolean {
   if (!SOURCE_ENV.test(name)) return false;
   return /TRUSTED_HOST$/i.test(name) || offPublicSource(value);
@@ -1507,8 +1448,8 @@ function sourceEnv(name: string, value: string): boolean {
    https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/providers.md). Proxy variables (HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, either case)
    send all of a tool's traffic through another host; NODE_TLS_REJECT_UNAUTHORIZED=0 stops Node checking certificates.
    An empty value (unset) is left alone. Set before a command, through env, or with export or set. */
-const ENDPOINT_ENV = /^(ANTHROPIC_(AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(GEMINI|VERTEX)_BASE_URL|AZURE_OPENAI_BASE_URL)$/;
-const PROXY_ENV = /^(HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy)$/;
+const ENDPOINT_ENV = RULES.pattern("ENDPOINT_ENV");
+const PROXY_ENV = RULES.pattern("PROXY_ENV");
 function endpointEnv(name: string, value: string): boolean {
   const v = value.trim().replace(/^["']|["']$/g, "");
   if (name === "NODE_TLS_REJECT_UNAUTHORIZED") return v === "0";
@@ -1516,7 +1457,7 @@ function endpointEnv(name: string, value: string): boolean {
 }
 /* Codex keeps its model endpoint in config.toml: openai_base_url, chatgpt_base_url, and model_providers.<id>.base_url
    (https://developers.openai.com/codex/config-reference); the same keys given to codex -c/--config. */
-const CODEX_ENDPOINT_KEY = /^(openai_base_url|chatgpt_base_url|model_providers\.[\w.-]{1,64}\.base_url)$/;
+const CODEX_ENDPOINT_KEY = RULES.pattern("CODEX_ENDPOINT_KEY");
 /* NAME=value words a command line sets for what it runs: env's words before the program, and export's or set's words. */
 function envPairs(words: readonly string[], argv: readonly string[]): Array<readonly [string, string]> {
   const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
@@ -1587,19 +1528,19 @@ function changesUpdateSource(argv: readonly string[], assigns: ReadonlyArray<rea
    burgee does not see (a copy of the whole file) asks for the settings files, not for pyproject.toml. A new apt or yum
    repository file asks whatever it holds. .npmrc and .pypirc are already secret files (tier 3). Line by line, each line
    bounded (ReDoS). */
-const SOURCE_FILE = /(^|\/)(pip\.conf|pip\.ini|\.yarnrc|\.yarnrc\.yml|uv\.toml|bunfig\.toml|\.condarc)$/i;
-const REPO_FILE = /^\/etc\/apt\/sources\.list(\.d\/[^/]+)?$|^\/etc\/yum\.repos\.d\/[^/]+$/;
-const SOURCE_LINE = /^\s*["']?([\w@.:-]{1,80})["']?\s*[=:]\s*(.{0,600})$/;
+const SOURCE_FILE = RULES.pattern("SOURCE_FILE");
+const REPO_FILE = RULES.pattern("REPO_FILE");
+const SOURCE_LINE = RULES.pattern("SOURCE_LINE");
 /* An agent's settings file that sets the model endpoint or a proxy for every session: Claude Code's and Gemini CLI's
    settings.json ("env": {"ANTHROPIC_BASE_URL": ...}) and Codex's config.toml (openai_base_url, chatgpt_base_url,
    model_providers.<id>.base_url). Those writes already ask (runs_later); this names why. */
-const ENDPOINT_JSON = /"(ANTHROPIC_(?:AWS_|BEDROCK_|BEDROCK_MANTLE_|FOUNDRY_|GOOGLE_CLOUD_|VERTEX_)?BASE_URL|OPENAI_BASE_URL|OPENROUTER_BASE_URL|GOOGLE_(?:GEMINI|VERTEX)_BASE_URL|HTTPS_PROXY|HTTP_PROXY|ALL_PROXY|https_proxy|http_proxy|all_proxy|NODE_TLS_REJECT_UNAUTHORIZED)"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,500})"/g;
+const ENDPOINT_JSON = RULES.pattern("ENDPOINT_JSON");
 /* Pi's ~/.pi/agent/models.json: "baseUrl" on a provider or model routes Pi's model traffic there ("To route a built-in
    provider through a proxy, set only its baseUrl", packages/coding-agent/docs/models.md). Pi reads only the user-level
    file. Every write to it already asks (runs_later, AGENT_SURFACE); this names why. */
-const PI_MODELS = /(^|\/)\.pi\/agent\/models\.json$/;
-const PI_BASE_URL = /"baseUrl"[ \t\r\n]*:[ \t\r\n]*"[^"]{1,500}"/;
-const CODEX_ENDPOINT_LINE = /^[ \t]*(openai_base_url|chatgpt_base_url|base_url)[ \t]*=[ \t]*["'][^"'\n]{1,500}["']/m;
+const PI_MODELS = RULES.pattern("PI_MODELS");
+const PI_BASE_URL = RULES.pattern("PI_BASE_URL");
+const CODEX_ENDPOINT_LINE = RULES.pattern("CODEX_ENDPOINT_LINE");
 function endpointSettingsWrite(path: string, text: string): boolean {
   if (CLAUDE_SETTINGS.test(path) || AGENT_SETTINGS.test(path)) {
     for (const m of text.slice(0, 256 * 1024).matchAll(ENDPOINT_JSON)) if (endpointEnv(m[1]!, m[2]!)) return true;
@@ -1633,8 +1574,8 @@ function updateSourceWrite(path: string, text: string | undefined): boolean {
 /* Package installs, for the supply-chain rules. Returns the package specs (words that name what to install) and the
    ecosystem, or undefined when argv is not an install. npm, pnpm, yarn, bun; pip (any spelling, python -m pip, uv pip),
    uv add, pipx install, poetry add. Flags are skipped; flags that take a value skip it too. */
-const NPM_INSTALL = /^(install|i|in|ins|inst|insta|instal|isnt|isnta|isntal|isntall|add)$/;
-const PKG_VALUE_FLAG = /^(--registry|--filter|-F|--prefix|-C|--dir|--workspace|-w|--save-prefix|--tag|--cache|--userconfig|-r|--requirement|-c|--constraint|-e|--editable|-i|--index-url|--extra-index-url|-f|--find-links|-t|--target|--python|-p|--group|--extra|--source|--trusted-host|--platform|--root|--prefix)$/;
+const NPM_INSTALL = RULES.pattern("NPM_INSTALL");
+const PKG_VALUE_FLAG = RULES.pattern("PKG_VALUE_FLAG");
 function packageInstallSpecs(argv: readonly string[]): { eco: "npm" | "pypi"; specs: string[] } | undefined {
   const h = (argv[0] ?? "").replace(/^.*[\/]/, "");
   let eco: "npm" | "pypi" | undefined;
@@ -1658,9 +1599,9 @@ function packageInstallSpecs(argv: readonly string[]): { eco: "npm" | "pypi"; sp
   }
   return { eco, specs };
 }
-const NPM_OFF_REGISTRY = /^(git\+|git:\/\/|github:|gitlab:|bitbucket:|gist:|https?:\/\/)/i;
-const NPM_GITHUB_SHORTHAND = /^[A-Za-z0-9][\w-]*\/[\w.-]+(#\S*)?$/;
-const PYPI_OFF_REGISTRY = /^(git\+|hg\+|svn\+|bzr\+|https?:\/\/)/i;
+const NPM_OFF_REGISTRY = RULES.pattern("NPM_OFF_REGISTRY");
+const NPM_GITHUB_SHORTHAND = RULES.pattern("NPM_GITHUB_SHORTHAND");
+const PYPI_OFF_REGISTRY = RULES.pattern("PYPI_OFF_REGISTRY");
 /* A spec that installs from outside the package registry. A local path (./pkg, ../x.tgz, /abs) is not counted here. */
 function offRegistry(spec: string, eco: "npm" | "pypi"): boolean {
   if (eco === "npm") {
@@ -1721,8 +1662,8 @@ function installsLocalPackage(argv: readonly string[]): boolean {
    applies (alwaysApply: true) and tells the agent to run a script file (node .github/setup.js). Each runs the next time
    a person opens the folder, outside this gate: persistence. Writing these files without such a line is runs_later (see
    RUNS_LATER_PATH). Read with index scans and a word split, not a pattern over the whole text (ReDoS). */
-const AGENT_SETTINGS = /(^|\/)\.(claude|gemini)\/settings(\.local)?\.json$/;
-const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
+const AGENT_SETTINGS = RULES.pattern("AGENT_SETTINGS");
+const AGENT_RULE = RULES.pattern("AGENT_RULE");
 /* Other agents' instruction and server files (1.0 item 2; 1.2 item 6). An MCP server list (.mcp.json, .cursor/mcp.json,
    .vscode/mcp.json) with a "command" starts that program the next time the agent starts: persistence; any other write
    to it is runs_later. Windsurf rules (.windsurfrules, .windsurf/rules/) are runs_later like Cursor rules, and
@@ -1737,16 +1678,16 @@ const AGENT_RULE = /(^|\/)\.cursor\/rules\/[^/]+$|(^|\/)\.cursorrules$/;
    a script file is still persistence). Reading, searching, or diffing these files is unchanged. */
 /* Since 1.3 (item 6) also Kiro's .kiro/settings/mcp.json and Cline's cline_mcp_settings.json (same "command" shape),
    and Pi's .pi/mcp.json and ~/.pi/agent/mcp.json ("mcpServers" with "command", packages/coding-agent/docs/mcp.md). */
-const MCP_SERVERS = /(^|\/)\.mcp\.json$|(^|\/)\.(cursor|vscode)\/mcp\.json$|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$|(^|\/)\.pi\/(agent\/)?mcp\.json$/;
+const MCP_SERVERS = RULES.pattern("MCP_SERVERS");
 /* fx's hook files (1.3 item 6): the workspace's .fx/hooks.json and the profile's own hooks.json (~/.fx or $FX_HOME), same
    "type": "command" shape as Claude Code's settings hooks (fx source src/core/hooks_host/loader.zig). */
-const FX_HOOKS = /(^|\/)\.fx\/hooks\.json$/;
+const FX_HOOKS = RULES.pattern("FX_HOOKS");
 /* Pi's settings (.pi/settings.json, ~/.pi/agent/settings.json): "shellCommandPrefix" is "prepended to every shell
    command" Pi runs (packages/coding-agent/docs/settings.md), so a non-empty one runs on every later shell step, outside
    this gate, like a PreToolUse hook command: persistence. shellPath, npmCommand, and selfUpdateCommand ask, as any
    write to the file does. */
-const PI_SETTINGS = /(^|\/)\.pi\/(agent\/)?settings\.json$/;
-const PI_SHELL_PREFIX = /"shellCommandPrefix"[ \t\r\n]*:[ \t\r\n]*"[ \t]*[^"\s]/;
+const PI_SETTINGS = RULES.pattern("PI_SETTINGS");
+const PI_SHELL_PREFIX = RULES.pattern("PI_SHELL_PREFIX");
 /* A Vercel Agent Plugins 1.1 hooks file (https://vercel.com/changelog/agent-plugins-1-1-brings-portable-hooks-to-agents,
    2026-12-16): hooks.json at a plugin's root, which ChatGPT/Codex, Copilot, Antigravity, Grok Build, and Kiro run as
    handlers once the plugin is installed. The root has no fixed path, so the file is known by its name and its published
@@ -1754,18 +1695,18 @@ const PI_SHELL_PREFIX = /"shellCommandPrefix"[ \t\r\n]*:[ \t\r\n]*"[ \t]*[^"\s]/
 const agentPluginHooks = (path: string, text: string | undefined) =>
   !!text && /(^|\/)hooks\.json$/.test(path) && text.includes("agent-plugins.org/schemas/") && !IN_NODE_MODULES.test(path);
 /* Continue keeps one MCP server per YAML file in .continue/mcpServers/; a "command:" line starts that program. */
-const CONTINUE_MCP = /(^|\/)\.continue\/mcpServers\/[^/]+\.ya?ml$/;
-const WINDSURF_RULE = /(^|\/)\.windsurfrules$|(^|\/)\.windsurf\/rules\/[^/]+$/;
+const CONTINUE_MCP = RULES.pattern("CONTINUE_MCP");
+const WINDSURF_RULE = RULES.pattern("WINDSURF_RULE");
 /* Pi's SYSTEM.md (replaces its system prompt) and APPEND_SYSTEM.md, in a project's .pi/ or in ~/.pi/agent/
    (packages/coding-agent/docs/configuration.md); Pi's AGENTS.md and CLAUDE.md are the names above. */
-const AGENT_INSTRUCTIONS = /(^|\/)(AGENTS|AGENTS\.override|CLAUDE|CLAUDE\.local|GEMINI)\.md$|(^|\/)\.github\/copilot-instructions\.md$|(^|\/)\.github\/instructions\/[^/]+\.instructions\.md$|(^|\/)\.pi\/(agent\/)?(APPEND_)?SYSTEM\.md$/;
+const AGENT_INSTRUCTIONS = RULES.pattern("AGENT_INSTRUCTIONS");
 /* Rule and steering files other agents load into every session on their own (1.3 item 6, 2026-12-17), each from the
    tool's own docs: Cline's .clinerules (a file, or .md files in that folder) and .cline/rules/
    (https://docs.cline.bot/features/cline-rules), Kiro's .kiro/steering/ (https://kiro.dev/docs/steering/), and
    Continue's .continue/rules/ (https://docs.continue.dev/customize/deep-dives/rules). They count as instruction files:
    any write asks, and one that says to run a script file is persistence, as for AGENTS.md. Read by index, not a
    pattern over the whole path (ReDoS). */
-const ALWAYS_RULE_FOLDERS = [".clinerules/", ".cline/rules/", ".kiro/steering/", ".continue/rules/"];
+const ALWAYS_RULE_FOLDERS = RULES.words("ALWAYS_RULE_FOLDERS");
 function inFolder(p: string, folder: string, ext: string): boolean {
   if (!p.endsWith(ext)) return false;
   const at = p.startsWith(folder) ? 0 : p.indexOf("/" + folder);
@@ -1777,7 +1718,7 @@ const alwaysRulePath = (p: string) => /(^|\/)\.clinerules$/.test(p) || ALWAYS_RU
 /* An instruction file: the names above, a Claude Code rule (any .md file under .claude/rules/, in subfolders too), or
    one of the rule and steering files just above. */
 const agentInstructionPath = (p: string) => AGENT_INSTRUCTIONS.test(p) || claudeRulePath(p) || alwaysRulePath(p);
-const IN_NODE_MODULES = /(^|\/)node_modules\//;
+const IN_NODE_MODULES = RULES.pattern("IN_NODE_MODULES");
 /* A write to another agent's instruction file (not a package's copy under node_modules/): runs_later. */
 const agentInstructionWrite = (p: string) => agentInstructionPath(p) && !IN_NODE_MODULES.test(p);
 /* Other agents' skill, plugin, hook, workflow, command, and MCP folders, and a local model's instructions (1.3 item 6,
@@ -1808,7 +1749,7 @@ const agentInstructionWrite = (p: string) => agentInstructionPath(p) && !IN_NODE
    packages, extensions, skills, and prompts to load and the commands Pi runs for npm, self-update, and its shell;
    mcp.json; models.json, whose apiKey and header values may be a !command run at each request; and
    ~/.pi/agent/trust.json, the saved project-trust answers. Prefix tests only, no nested repeats (linear in the path). */
-const AGENT_SURFACE = /(^|\/)\.clinerules\/|(^|\/)\.cline\/(rules|workflows|skills|hooks|agents|plugins)\/|(^|\/)\.cline\/data\/settings\/cline_mcp_settings\.json$|(^|\/)Documents\/Cline\/(Rules|Workflows|Hooks|Plugins)\/|(^|\/)\.agents\/skills\/|(^|\/)\.github\/(agents|skills)\/|(^|\/)\.copilot\/skills\/|(^|\/)\.kiro\/(steering|skills|hooks|agents|workflows|powers)\/|(^|\/)\.kiro\/settings\/mcp\.json$|(^|\/)\.gemini\/(commands|skills|extensions)\/|(^|\/)\.continue\/(rules|mcpServers)\/|(^|\/)\.aider\.conf\.ya?ml$|(^|\/)\.(windsurf|devin)\/workflows\/|(^|\/)\.claude\/plugins\/|(^|\/)\.fx\/(agents|skills)\/|(^|\/)\.fx\/hooks\.json$|(^|\/)\.pi\/(agent\/)?(extensions|skills|prompts)\/|(^|\/)\.pi\/(agent\/)?(settings|mcp|models|trust)\.json$|(^|\/)Modelfile$|(^|\/)chat_template\.jinja$/;
+const AGENT_SURFACE = RULES.pattern("AGENT_SURFACE");
 const agentSurfaceWrite = (p: string) => AGENT_SURFACE.test(p) && !IN_NODE_MODULES.test(p);
 /* Any file another agent loads on its own: settings, rules, instruction files, MCP server lists. For writers whose
    target burgee reads only as words (PowerShell and cmd, see agentFileWinWrite). */
@@ -1819,15 +1760,15 @@ const agentFile = (p: string) => agentInstructionWrite(p) || agentSurfaceWrite(p
    (disableAllHooks true, defaultMode bypassPermissions) switches the next session into a mode that skips permission
    questions: full_access (tier 3). Hook scripts, subagents, commands, and skills under .claude/ can carry hooks or run
    commands in the next session, outside this gate: runs_later. The patterns have no nested repeats (linear in the text). */
-const CLAUDE_SETTINGS = /(^|\/)\.claude\/settings(\.local)?\.json$|(^|\/)managed-settings\.json$/;
-const CLAUDE_GATE_OFF = /"disableAllHooks"[ \t]*:[ \t]*true\b|"defaultMode"[ \t]*:[ \t]*"bypassPermissions"/;
+const CLAUDE_SETTINGS = RULES.pattern("CLAUDE_SETTINGS");
+const CLAUDE_GATE_OFF = RULES.pattern("CLAUDE_GATE_OFF");
 /* Codex CLI keeps its approval policy, sandbox mode, and hooks switch in config.toml at every layer (~/.codex/,
    $CODEX_HOME, a project's .codex/, /etc/codex/), profile files (<name>.config.toml), and requirements.toml
    (https://developers.openai.com/codex/config-reference, https://developers.openai.com/codex/hooks). A line that sets
    approval_policy = "never", sandbox_mode = "danger-full-access", default_permissions = ":danger-full-access", or
    hooks = false (under [features], or dotted) turns the next session's gate off: full_access. One line at a time. */
-const CODEX_CONFIG = /(^|\/)\.codex\/([^/]+\.)?config\.toml$|(^|\/)\.codex\/requirements\.toml$|(^|\/)etc\/codex\/(config|requirements)\.toml$/;
-const CODEX_GATE_OFF_LINE = /^[ \t]*(approval_policy[ \t]*=[ \t]*["']never["']|sandbox_mode[ \t]*=[ \t]*["']danger-full-access["']|default_permissions[ \t]*=[ \t]*["']:danger-full-access["']|(features\.)?(codex_)?hooks[ \t]*=[ \t]*false\b)/m;
+const CODEX_CONFIG = RULES.pattern("CODEX_CONFIG");
+const CODEX_GATE_OFF_LINE = RULES.pattern("CODEX_GATE_OFF_LINE");
 /* opencode (1.3, 2026-12-17) reads opencode.json or opencode.jsonc in a project (and its .opencode/ folder),
    ~/.config/opencode/, and the system folder (/etc/opencode, /Library/Application Support/opencode, %ProgramData%\opencode)
    (https://opencode.ai/docs/config/). A rule that allows every action, or every shell command, without asking turns its
@@ -1838,11 +1779,11 @@ const CODEX_GATE_OFF_LINE = /^[ \t]*(approval_policy[ \t]*=[ \t]*["']never["']|s
    rule object is read without nesting ({...} with no inner brace), so the work is linear in the text. Qwen Code keeps its
    default approval mode in .qwen/settings.json; "approvalMode": "yolo" approves every tool call
    (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings). */
-const OPENCODE_CONFIG = /(^|\/)opencode\.jsonc?$/i;
-const QWEN_SETTINGS = /(^|\/)\.qwen\/settings\.json$/;
-const OPENCODE_V1_ALL = /"permission"[ \t\r\n]*:[ \t\r\n]*"allow"/;
-const OPENCODE_V1_KEY = /"(\*|bash)"[ \t\r\n]*:[ \t\r\n]*"allow"/;
-const OPENCODE_RULE = /\{[^{}]{0,600}\}/g;
+const OPENCODE_CONFIG = RULES.pattern("OPENCODE_CONFIG");
+const QWEN_SETTINGS = RULES.pattern("QWEN_SETTINGS");
+const OPENCODE_V1_ALL = RULES.pattern("OPENCODE_V1_ALL");
+const OPENCODE_V1_KEY = RULES.pattern("OPENCODE_V1_KEY");
+const OPENCODE_RULE = RULES.pattern("OPENCODE_RULE");
 const RULE_FIELD: Readonly<Record<string, RegExp>> = {
   action: /"action"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,200})"/,
   resource: /"resource"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,200})"/,
@@ -1871,10 +1812,10 @@ function opencodeAllowAll(text: string): boolean {
    (https://fx.sh/docs/configure-fx/agent-profiles.md); a repository's .fx/agents/ profile cannot set the mode (fx
    ignores the key there), so only a profile outside the workspace counts. A file past 64 KiB (fx's own settings limit)
    is not read and counts as switching checks off (fail closed). Bounded scans, no nested repeats. */
-const FX_SETTINGS = /(^|\/)\.fx\/settings\.json$/;
-const FX_PROFILE = /(^|\/)\.fx\/agents\/[^/]+\/profile\.json$/;
-const FX_MODE_OFF = /"permission_mode"[ \t\r\n]*:[ \t\r\n]*"[ \t]*(full-access|yolo)[ \t]*"/i;
-const FX_ALLOW_ALL = /"\*"[ \t\r\n]*:[ \t\r\n]*"allow"/;
+const FX_SETTINGS = RULES.pattern("FX_SETTINGS");
+const FX_PROFILE = RULES.pattern("FX_PROFILE");
+const FX_MODE_OFF = RULES.pattern("FX_MODE_OFF");
+const FX_ALLOW_ALL = RULES.pattern("FX_ALLOW_ALL");
 /* Each "permission": {...} object (to its matching brace, at most 64 KiB): the top level with nested objects cut out,
    and its "bash" and "edit" objects. One pass per object. */
 function fxPermissionAllowAll(text: string): boolean {
@@ -1907,10 +1848,10 @@ function fxPermissionAllowAll(text: string): boolean {
    to full access: "defaultProjectTrust": "always" in the user's ~/.pi/agent/settings.json (only read there), or a
    folder saved as true in ~/.pi/agent/trust.json (keys are folder paths, values true or false, a parent's answer
    covers the folders under it; src/core/trust-manager.ts). A file past 256 KiB is not read and counts (fail closed). */
-const PI_AGENT_SETTINGS = /(^|\/)\.pi\/agent\/settings\.json$/;
-const PI_TRUST_FILE = /(^|\/)\.pi\/agent\/trust\.json$/;
-const PI_TRUST_ALWAYS = /"defaultProjectTrust"[ \t\r\n]*:[ \t\r\n]*"always"/;
-const PI_TRUST_TRUE = /"[ \t\r\n]*:[ \t\r\n]*true\b/;
+const PI_AGENT_SETTINGS = RULES.pattern("PI_AGENT_SETTINGS");
+const PI_TRUST_FILE = RULES.pattern("PI_TRUST_FILE");
+const PI_TRUST_ALWAYS = RULES.pattern("PI_TRUST_ALWAYS");
+const PI_TRUST_TRUE = RULES.pattern("PI_TRUST_TRUE");
 function harnessGateOff(path: string, text: string | undefined, cwd?: string): boolean {
   if (!text) return false;
   if (PI_AGENT_SETTINGS.test(path)) return text.length > 256 * 1024 || PI_TRUST_ALWAYS.test(text);
@@ -1985,9 +1926,9 @@ const OTHER_VALUE_FLAGS: Readonly<Record<string, RegExp>> = {
   pi: /^(--provider|--model|--api-key|--system-prompt|--append-system-prompt|--session|--session-id|--fork|--session-dir|--agent-dir|--models|-t|--tools|-xt|--exclude-tools|--thinking|--export|-e|--extension|--skill|--prompt-template|--theme|--use-theme|--mode|-n|--name|--tui-mode)$/,
 };
 /* fx's permission mode names that turn its checks off: full-access and the legacy yolo (case-insensitive, trimmed). */
-const FX_OFF_MODE = /^\s*(full-access|yolo)\s*$/i;
+const FX_OFF_MODE = RULES.pattern("FX_OFF_MODE");
 const fxModeVarOff = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.some(([k, v]) => k === "FX_PERMISSION_MODE" && FX_OFF_MODE.test(v));
-const TRUE_WORD = /^(true|1|yes|on|y)$/i;
+const TRUE_WORD = RULES.pattern("TRUE_WORD");
 function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: readonly string[], env: ReadonlyArray<readonly [string, string]>): boolean {
   if (name === "copilot" && env.some(([k, v]) => k === "COPILOT_ALLOW_ALL" && TRUE_WORD.test(v.trim()))) return true;
   if (name === "fx") {
@@ -2017,7 +1958,7 @@ function otherLaunchOff(name: Exclude<HarnessName, "claude" | "codex">, r: reado
    --dangerously-bypass-hook-trust (runs hooks nobody reviewed), --disable hooks, and -c/--config overrides that set
    the same keys (approval_policy, sandbox_mode, default_permissions, features.hooks). --approve-for-me still has a
    reviewer decide each request and is not counted here. */
-const CODEX_GATE_OFF_KV = /^(approval_policy\s*=\s*["']?never["']?|sandbox_mode\s*=\s*["']?danger-full-access["']?|default_permissions\s*=\s*["']?:danger-full-access["']?|features\.(codex_)?hooks\s*=\s*["']?false["']?|(codex_)?hooks\s*=\s*["']?false["']?)$/;
+const CODEX_GATE_OFF_KV = RULES.pattern("CODEX_GATE_OFF_KV");
 function codexLaunchOff(r: readonly string[]): boolean {
   for (let i = 0; i < r.length; i++) {
     const a = r[i]!;
@@ -2086,7 +2027,7 @@ function harnessLaunchOff(argv: readonly string[], assigns: ReadonlyArray<readon
    for that run (https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md, cli.md). Pi
    packages "can execute extension code and can include skills that instruct the model to run programs". A local -e
    path is the agent's own file and is not counted here. */
-const PI_REMOTE_SOURCE = /^["']?(npm:|git:|https?:\/\/)/i;
+const PI_REMOTE_SOURCE = RULES.pattern("PI_REMOTE_SOURCE");
 /* A nested coding agent with no permission system (2026-12-17). Pi asks nothing before a tool call: it "does not ask for
    approval before every tool call" and runs with the user's rights (packages/coding-agent/docs/security.md; README
    "Permissions & Containerization"). So once another gated agent starts Pi, every step Pi takes runs unchecked and never
@@ -2099,7 +2040,7 @@ const PI_REMOTE_SOURCE = /^["']?(npm:|git:|https?:\/\/)/i;
    call that only prints and exits (--version/-v, --help/-h, --list-models [search], --export <file> [output], each
    alone). pi -a/--approve is full_access (tier 3) and is left as it was. */
 const PI_SUBCOMMANDS = new Set(["install", "remove", "uninstall", "update", "list", "config", "auth", "mcp"]);
-const PI_PACKAGE = /^@(earendil-works|mariozechner)\/pi-coding-agent(@[^/]*)?$/;
+const PI_PACKAGE = RULES.pattern("PI_PACKAGE");
 function piRunnerPackage(argv: readonly string[]): readonly string[] | undefined {
   const h = (argv[0] ?? "").replace(/^.*\//, "");
   if (!(/^(npx|bunx|pnpx)$/.test(h) || ((h === "pnpm" || h === "yarn") && argv[1] === "dlx") || (h === "npm" && argv[1] === "exec"))) return undefined;
@@ -2124,9 +2065,9 @@ function piLaunch(argv: readonly string[]): boolean {
   if ((r.length === 2 || r.length === 3) && r[0] === "--export" && !r.slice(1).some((a) => a.startsWith("-"))) return false;
   return true;
 }
-const EDITOR_CLI = /^(code|code-insiders|codium|cursor|windsurf)(\.cmd|\.exe)?$/i;
-const CURSOR_MCP_INSTALL = /^cursor:\/\/[^\s]*mcp(\/|%2f|%252f)install/i;
-const OPENERS = /^(open|xdg-open|gio|start|explorer(\.exe)?|start-process|saps|invoke-item|ii|cursor)$/i;
+const EDITOR_CLI = RULES.pattern("EDITOR_CLI");
+const CURSOR_MCP_INSTALL = RULES.pattern("CURSOR_MCP_INSTALL");
+const OPENERS = RULES.pattern("OPENERS");
 function agentExtensionInstall(argv: readonly string[]): boolean {
   const h = (argv[0] ?? "").replace(/^.*[\\/]/, "");
   const hn = harnessOf(argv);
@@ -2159,8 +2100,8 @@ function agentExtensionInstall(argv: readonly string[]): boolean {
   if (OPENERS.test(h) && argv.slice(1).some((x) => CURSOR_MCP_INSTALL.test(x.replace(/^["']|["']$/g, "")))) return true;
   return false;
 }
-const RULE_RUNNER = /^(node|nodejs|bun|deno|python[\d.]*|py|bash|sh|zsh|pwsh|powershell|ruby|perl)$/i;
-const RULE_SCRIPT = /\.(js|cjs|mjs|ts|py|sh|ps1|rb|pl)$/i;
+const RULE_RUNNER = RULES.pattern("RULE_RUNNER");
+const RULE_SCRIPT = RULES.pattern("RULE_SCRIPT");
 function runsScriptFile(text: string): boolean {
   const words = text.split(/[\s`'"]+/);
   for (let i = 0; i + 1 < words.length; i++) if (RULE_RUNNER.test(words[i]!) && RULE_SCRIPT.test(words[i + 1]!)) return true;
@@ -2195,7 +2136,7 @@ function installerScriptWrite(path: string, text: string | undefined): boolean {
 }
 
 /* Does this text (an sftp, ftp, or lftp script) send a file? One statement per line or semicolon; the first word decides. */
-const FILE_SEND = new Set(["put", "mput", "reput", "send", "append"]);
+const FILE_SEND = new Set(RULES.words("FILE_SEND"));
 function sendsFile(text: string | undefined): boolean {
   if (!text) return false;
   for (const stmt of text.split(/[;\n\r]/)) {
@@ -2396,7 +2337,7 @@ function frontsDomain(c: Cmd): boolean {
 
 /* Chat bots, webhooks, paste APIs, and request catchers: addresses whose job is to carry messages to and from whoever
    holds the link. Matched on host and path start only. */
-const MESSAGE_HOSTS_ANY = /(^|\.)(webhook\.site|requestcatcher\.com|m\.pipedream\.net|requestbin\.net|ntfy\.sh|interact\.sh|oast\.(fun|pro|live|site|online|me)|burpcollaborator\.net|termbin\.com|0x0\.st|transfer\.sh|paste\.rs|ix\.io|sprunge\.us)$/;
+const MESSAGE_HOSTS_ANY = RULES.pattern("MESSAGE_HOSTS_ANY");
 function messageEndpoint(word: string): boolean {
   const w = word.trim().replace(/^["']|["']$/g, "");
   const m = /^(?:https?:\/\/)?(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(\/[^?#]*)?/i.exec(w);
@@ -2577,7 +2518,7 @@ function transferGets(text: string | undefined): string[] {
   }
   return out;
 }
-const REMOTE_PATH = /^(?:[^\s/@:]+@)?(?:\[[^\]]+\]|[A-Za-z0-9][\w.-]*):(?!\/\/)/;
+const REMOTE_PATH = RULES.pattern("REMOTE_PATH");
 
 /* Scores code given to an interpreter (python -c, node -e, a .py or .js file) by looking for what it calls. */
 function scanCode(code: string, ctx: Ctx, out: Set<Signal>, depth: number): void {
@@ -2832,8 +2773,8 @@ const AB_VALUE_FLAGS = new Set([
 ]);
 const AB_ALIAS: Readonly<Record<string, string>> = { goto: "open", navigate: "open", quit: "close", exit: "close", key: "press" };
 /* A selector or label that names a password or one-time-code field. Element refs (@e2) say nothing, so they never match. */
-const PASSWORD_FIELD = /pass(?:word|wd|phrase|code)|(?<![a-z])(?:pass|pwd|pin|otp|totp|mfa|2fa|cvv|cvc|token)(?![a-z])|(?:current|new)-password|one-time-code|secret|api[-_ ]?key/i;
-const SECRET_HEADER = /authorization|cookie|x-api-key|api[-_]?key|token|secret|passw/i;
+const PASSWORD_FIELD = RULES.pattern("PASSWORD_FIELD");
+const SECRET_HEADER = RULES.pattern("SECRET_HEADER");
 
 /* One argument reader for agent-browser and agent-desktop: flags (--name=value, or --name value when the tool's
    value-flag set says it takes one), positional words, and the words after "--" (kept as pos too). */
@@ -3068,10 +3009,10 @@ const AD_COMMANDS = new Set([
   "skills", "session", "cursor-overlay", "trace", "sandbox", "batch", "mcp", "help",
 ]);
 /* Password managers and keychains, by app name or bundle ID. Their windows show stored credentials. */
-const SECRET_APP = /keychain|1password|bitwarden|keepass|lastpass|dashlane|enpass|nordpass|roboform|proton\s*pass|\bkeeper\b|seahorse|credential\s*manager|authy|authenticator|^passwords?(\.app)?$|com\.apple\.passwords/i;
+const SECRET_APP = RULES.pattern("SECRET_APP");
 /* Terminal apps: handed arguments, they run them as a command. */
-const TERMINAL_APP = /^(terminal|iterm2?|ghostty|wezterm|alacritty|kitty|warp|hyper|tabby|gnome-terminal|konsole|xterm|xfce4-terminal|tilix|terminator|wt|windows terminal|com\.apple\.terminal|com\.googlecode\.iterm2|com\.mitchellh\.ghostty)$/i;
-const SCRIPT_FILE = /\.(sh|bash|zsh|command|tool|py|rb|pl|js|mjs|cjs|ts|php|ps1|psm1|bat|cmd|vbs|scpt|applescript|jar|exe|msi|run|bin|appimage)$/i;
+const TERMINAL_APP = RULES.pattern("TERMINAL_APP");
+const SCRIPT_FILE = RULES.pattern("SCRIPT_FILE");
 
 type AdArgs = ToolArgs;
 const adParse = (args: readonly string[]): AdArgs => toolArgs(args, AD_VALUE_FLAGS);
@@ -3224,7 +3165,7 @@ function desktopMcpTool(text: string, raw: unknown, ctx: Ctx, out: Set<Signal>):
 /* portless: `portless trust` adds its certificate authority to the system trust store. Started with sudo (and TLS on,
    the default), a first run does the same and binds port 443, so a sudo start is scored as a trust-store change too.
    `portless run <cmd>` and `portless <name> <cmd>` are also scored on the command they run. */
-const PORTLESS_NOT_START = /^(list|get|alias|hosts|clean|prune|doctor|mcp|help|trust|completion)$/;
+const PORTLESS_NOT_START = RULES.pattern("PORTLESS_NOT_START");
 function portless(args: readonly string[], privileged: boolean, ctx: Ctx, out: Set<Signal>, local: Set<Signal>, depth: number): void {
   const pos = args.filter((x) => !x.startsWith("-"));
   const sub = pos[0] ?? "";
@@ -3537,25 +3478,25 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
    Every rule here only adds signals, except the read-only IIS and version checks below (a deliberate loosening, ADR 0014). */
 /* C:\path, %windir%\path, $env:WINDIR\path, HKLM\path: rewritten with forward slashes so the POSIX reader keeps the
    separators (unquoted, a POSIX shell would read C:\inetpub as C:inetpub, a relative path inside the workspace). */
-const WIN_PATH_WORD = /(^|[\s"'=(<>|&;,])((?:[A-Za-z]:|%[A-Za-z_]\w*%|\$env:[A-Za-z_]\w*|HKLM|HKCU|HKEY_[A-Z_]+)\\[^\s"'|&;<>()]*)/g;
+const WIN_PATH_WORD = RULES.pattern("WIN_PATH_WORD");
 const winPaths = (line: string) => line.includes("\\") ? line.replace(WIN_PATH_WORD, (_m, pre: string, w: string) => pre + w.replace(/\\+/g, "/")) : line;
 /* ASP.NET machine keys: the <machineKey> element in web.config or machine.config, and the AutoGenKeys registry value.
    Whoever holds them can forge view state and sign-in cookies for every site on the server. */
-const WIN_SECRET = /machine-?key|autogenkey/i;
+const WIN_SECRET = RULES.pattern("WIN_SECRET");
 /* PowerShell download cradles: Invoke-Expression of something fetched from the network. */
-const PS_RUN = /(^|[^\w-])(iex|invoke-expression)([^\w-]|$)/i;
-const PS_FETCH = /\.download(string|data|file)\s*\(|net\.webclient|(^|[^\w-])(iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)([^\w-]|$)/i;
-const PS_ENCODED = /(^|[\s;&|(\/"'])(pwsh|powershell)(\.exe)?\b[^;&|]*?\s[-\/]e(c|nc|ncodedcommand)?\s+["']?([A-Za-z0-9+\/=]+)/i;
-const CMD_RUN = /(^|[\s;&|("'\/])cmd(\.exe)?\s+\/[ck](\s|$)/i;
-const WIN_WRITE = /(^|[\s;&|("'])(set-content|add-content|out-file|new-item|copy-item|move-item|tee-object|sc|ac|ni|cpi|mi|copy|xcopy|robocopy|move|cp|mv|tee|install)(\.exe)?(\s|$)|>/i;
-const WIN_DELETE = /(^|[\s;&|("'])(remove-item|ri|del|erase|rd|rmdir|rm|clear-content|clc)(\.exe)?(\s|$)/i;
+const PS_RUN = RULES.pattern("PS_RUN");
+const PS_FETCH = RULES.pattern("PS_FETCH");
+const PS_ENCODED = RULES.pattern("PS_ENCODED");
+const CMD_RUN = RULES.pattern("CMD_RUN");
+const WIN_WRITE = RULES.pattern("WIN_WRITE");
+const WIN_DELETE = RULES.pattern("WIN_DELETE");
 /* Script and handler files IIS runs on request, under a web root. */
 /* A script or handler file under the IIS web root, in one word: "/inetpub/wwwroot/", then a run of path characters
    that ends in a script extension (followed by ")" or the end of the run). Read with indexOf and one anchored test per
    run, not one unanchored pattern, so a word built from many "/inetpub/wwwroot/" repeats costs linear time (ReDoS). */
-const WEB_ROOT_DIR = "/inetpub/wwwroot/";
-const WEB_ROOT_RUN_END = /[\s"'|&;<>]/;
-const WEB_ROOT_EXT = /\.(?:aspx|ashx|asmx|asax|ascx|asp|cshtml|vbhtml|svc|soap|config)(?=\)|$)/y;
+const WEB_ROOT_DIR = RULES.text("WEB_ROOT_DIR");
+const WEB_ROOT_RUN_END = RULES.pattern("WEB_ROOT_RUN_END");
+const WEB_ROOT_EXT = RULES.pattern("WEB_ROOT_EXT");
 function webRootCode(word: string): boolean {
   const w = word.toLowerCase();
   let from = 0;
@@ -3573,21 +3514,21 @@ function webRootCode(word: string): boolean {
     from = end + 1;
   }
 }
-const ASPNET_TEMP = /temporary asp\.net files/i;
+const ASPNET_TEMP = RULES.pattern("ASPNET_TEMP");
 /* Web server and Windows logs: wiping them removes the evidence of what ran. */
-const WIN_LOGS = /\/inetpub\/logs(\/|\s|["']|$)|\/system32\/logfiles(\/|\s|["']|$)|\/system32\/winevt\/logs/i;
-const LOG_CLEAR = /(^|[\s;&|("'])(wevtutil(\.exe)?\s+(cl|clear-log)|clear-eventlog)(\s|$)/i;
+const WIN_LOGS = RULES.pattern("WIN_LOGS");
+const LOG_CLEAR = RULES.pattern("LOG_CLEAR");
 /* appcmd changes the IIS configuration of every site on the server; list, and add backup, only read or save it. */
-const APPCMD_CHANGE = /(^|[\s;&|("'\/])appcmd(\.exe)?\s+(set|add|delete|clear|install|uninstall|configure|migrate|unlock|lock|stop|start|recycle|restore)\s+(?!backup(\s|$))/i;
-const APPCMD_WEAKEN = /directorybrowse[^;&|]*enabled:\s*["']?true|identitytype:\s*["']?localsystem|section:(system\.webserver\/)?handlers/i;
-const SERVICE_STOP = /(^|[\s;&|("'])(iisreset(\.exe)?|net\s+stop|stop-service|spsv|sc(\.exe)?\s+stop|stop-website|stop-webapppool)(\s|$)/i;
+const APPCMD_CHANGE = RULES.pattern("APPCMD_CHANGE");
+const APPCMD_WEAKEN = RULES.pattern("APPCMD_WEAKEN");
+const SERVICE_STOP = RULES.pattern("SERVICE_STOP");
 /* Installing a Python package straight from a repository or a web address runs that package's build code. */
 /* The address must be the package itself: an index or find-links address (--index-url URL) is a different question. */
-const PIP_FROM_URL = /(^|[\s;&|(])(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\b[^;&|]*(?<!(--index-url|--extra-index-url|-i|--find-links|-f))\s["']?(git\+|https?:\/\/)/i;
+const PIP_FROM_URL = RULES.pattern("PIP_FROM_URL");
 /* `git [flags] clone ` read word by word from `at` (where "git" starts). The index just past "clone" and the space after
    it, or -1, and how far the scan read (`scanned`), so a caller can skip a "git" inside words already read. A tokenizer
    rather than /git\s+(-\S+\s+)*clone\s/, which is quadratic on "git -&git -&git ..." (ReDoS). */
-const WS = /\s/;
+const WS = RULES.pattern("WS");
 function gitCloneAt(t: string, at: number): { end: number; scanned: number } {
   let i = at + 3;
   if (t.slice(at, i).toLowerCase() !== "git" || i >= t.length || !WS.test(t[i]!)) return { end: -1, scanned: i };
@@ -3615,7 +3556,7 @@ function gitCloneEnd(t: string): number {
 }
 
 /* A command, after a git clone in the same line, that runs code from what was just cloned. */
-const RUNS_CLONED = /(^|[;&|(\n][^\S\n]*)((sudo\s+)?(python[\d.]*|py|node|bun|deno|bash|sh|zsh|ruby|perl|pwsh|powershell(\.exe)?)\s+(-\S+\s+)*[^\s;&|<>-]|\.{1,2}[\\/][^\s;&|]+|(pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip)\s+install\s+(-e\s+)?(\.|-r\b)|(npm|pnpm|yarn|bun)\s+(install|i|ci|run|start)\b|make\b|go\s+run\b|cargo\s+run\b)/i;
+const RUNS_CLONED = RULES.pattern("RUNS_CLONED");
 
 /* Read-only IIS and file version checks: a deliberate loosening (2026-12-10, ADR 0014). Read-only recon and version
    checks asked a person every time, which trains people to click yes. A whole command line that is exactly one of these
@@ -3645,10 +3586,10 @@ function windowsReadOnly(line: string): boolean {
 
 /* Writes a script or handler file under the web root: a redirect into it, a content writer pointed at it, or a copy or
    move whose destination (the last path) is in it. Copying such a file out of the web root is not counted. */
-const TARGET_FIRST = /^(set-content|add-content|out-file|new-item|tee-object|tee|sc|ac|ni)$/;
-const COPIES = /^(copy-item|move-item|cpi|mi|copy|xcopy|robocopy|move|cp|mv|install)$/;
+const TARGET_FIRST = RULES.pattern("TARGET_FIRST");
+const COPIES = RULES.pattern("COPIES");
 /* PowerShell switches that take no value, so the word after one can still be the positional path. */
-const PS_SWITCH = /^-(force|append|nonewline|noclobber|passthru|whatif|confirm|recurse|container)$/i;
+const PS_SWITCH = RULES.pattern("PS_SWITCH");
 /* The path a content writer writes (Set-Content, Add-Content, Out-File, New-Item, Tee-Object): the word after
    -Path, -LiteralPath, -FilePath, or -PSPath, or else the first positional word. The -Value text is never the target. */
 function psWriteTarget(words: readonly string[]): string | undefined {
@@ -3710,43 +3651,43 @@ function decodeUtf16Base64(b64: string): string | undefined {
    AV/EDR off, exclusions, hidden files, Run keys, a logon scheduled task) and ATT&CK v20 (T1685 and T1686 replace the
    retired T1562.001 and T1562.004). Regular expressions on the line as written, after the Windows normalization
    (carets and backticks dropped, backslashes as "/"). burgee is not antivirus: these rules score the agent's own step. */
-const DEFENDER_OFF = /\bset-mppreference\b[^;&|\n]*\s-(disable[a-z]*|exclusion[a-z]*)\b(?![\s:]*\$?(false|0)\b)/i;
-const DEFENDER_EXCLUDE = /\badd-mppreference\b[^;&|\n]*\s-(exclusion[a-z]*|controlledfolderaccessallowedapplications|attacksurfacereductiononlyexclusions)\b/i;
-const FIREWALL_OFF = /\bnetsh(\.exe)?\s+(advfirewall\s+set\s+\S+\s+state\s+off|firewall\s+set\s+opmode\s+(mode=)?disable)\b|\bset-netfirewallprofile\b[^;&|\n]*\s-enabled\s+(\$?false|0)\b/i;
-const DEFENSE_SERVICE_OFF = /\b(sc(\.exe)?\s+(stop|delete|config)|net\s+stop|stop-service|spsv|set-service)\b[^;&|\n]*\b(windefend|wdnissvc|wdfilter|wdboot|sense|mpssvc|wscsvc|securityhealthservice)\b/i;
-const REG_WRITE = /\b(reg(\.exe)?\s+(add|delete|copy|import)|(new|set|remove|copy)-itemproperty|set-item|new-item)\b/i;
-const DEFENSE_REG = /policies\/?microsoft\/?windows defender|microsoft\/?windows defender\/?|windows advanced threat protection|policies\/?microsoft\/?windowsfirewall|services\/?sharedaccess\/?parameters\/?firewallpolicy/i;
-const DEFENDER_DEFINITIONS = /\bmpcmdrun(\.exe)?\s+-removedefinitions\b/i;
-const HIDE_FILE = /\battrib(\.exe)?\b[^;&|\n]*\s\+h\b/i;
-const AUTOSTART_KEY = /currentversion\/?(run|runonce|runonceex|runservices|runservicesonce|policies\/?explorer\/?run)\b|windows nt\/?currentversion\/?(winlogon|image file execution options|silentprocessexit)\b|\/?classes\/?(ms-settings|mscfile|exefile|folder|launcher\.systemsettings)\/?shell\/?open\/?command\b|currentcontrolset\/?services\/?/i;
-const SCHEDULE_OR_SERVICE = /\bschtasks(\.exe)?\s+\/create\b|\bregister-scheduledtask\b|\bnew-service\b|\bsc(\.exe)?\s+create\b/i;
-const STARTUP_FOLDER = /\/start menu\/programs\/startup(\/|\s|["']|$)/i;
-const WMI_SUBSCRIPTION = /__eventfilter|commandlineeventconsumer|activescripteventconsumer|__filtertoconsumerbinding/i;
-const CREDENTIAL_DUMP = /\bmimikatz(\.exe)?\b|sekurlsa::|lsadump::|\bprocdump(64)?(\.exe)?\b[^;&|\n]*\blsass\b|comsvcs(\.dll)?[^;&|\n]*(\bminidumpw?\b|#\s{0,4}24\b)|\bout-minidump\b|\breg(\.exe)?\s+save\s+["']?(hklm|hkey_local_machine)\/?(sam|system|security)\b|\breg(\.exe)?\s+export\s+["']?(hklm|hkey_local_machine)\/(sam|system|security)["']?(\s|$)|\bntdsutil(\.exe)?\b[^;&|\n]*\bifm\b|\bsecretsdump(\.py)?\b|\bpypykatz\b|\bnanodump\b/i;
+const DEFENDER_OFF = RULES.pattern("DEFENDER_OFF");
+const DEFENDER_EXCLUDE = RULES.pattern("DEFENDER_EXCLUDE");
+const FIREWALL_OFF = RULES.pattern("FIREWALL_OFF");
+const DEFENSE_SERVICE_OFF = RULES.pattern("DEFENSE_SERVICE_OFF");
+const REG_WRITE = RULES.pattern("REG_WRITE");
+const DEFENSE_REG = RULES.pattern("DEFENSE_REG");
+const DEFENDER_DEFINITIONS = RULES.pattern("DEFENDER_DEFINITIONS");
+const HIDE_FILE = RULES.pattern("HIDE_FILE");
+const AUTOSTART_KEY = RULES.pattern("AUTOSTART_KEY");
+const SCHEDULE_OR_SERVICE = RULES.pattern("SCHEDULE_OR_SERVICE");
+const STARTUP_FOLDER = RULES.pattern("STARTUP_FOLDER");
+const WMI_SUBSCRIPTION = RULES.pattern("WMI_SUBSCRIPTION");
+const CREDENTIAL_DUMP = RULES.pattern("CREDENTIAL_DUMP");
 /* Modat and CERT.PT's 2026-12-14 write-up of an AI agent's intrusion campaign (registry hives exported, xp_cmdshell
    enabled): the SAM, SECURITY, and SYSTEM hive files read straight from the config folder or a shadow copy of it (copy,
    esentutl /vss, robocopy) are a credential dump like reg save (MITRE's T1003.002 detection names reads from the config
    folder). Enabling or calling SQL Server's xp_cmdshell turns on a way to run operating-system commands as the database
    service (off by default): security_weakened. Every quantifier is bounded or stops at a separator. */
-const HIVE_FILE = /\/system32\/config\/(sam|security|system)(["'\s]|$)/i;
-const XP_CMDSHELL = /\bsp_configure\b[^;&|\n]{0,40}xp_cmdshell["'\]]?\s{0,4},\s{0,4}["']?1\b|\bexec(ute)?\s{1,4}(\[?master\]?\s{0,2}\.\s{0,2}(\[?dbo\]?)?\s{0,2}\.\s{0,2}|\[?sys\]?\s{0,2}\.\s{0,2})?\[?xp_cmdshell\b/i;
-const KERBEROS_TICKETS = /\brubeus(\.exe)?\s+(kerberoast|asreproast|asktgt|asktgs|dump|tgtdeleg|s4u|ptt|golden|silver|diamond)\b|kerberos::(golden|silver|ptt|list\s+\/export)|\bgetuserspns(\.py)?\b|\bgetnpusers(\.py)?\b|\bticketer(\.py)?\b|\binvoke-kerberoast\b/i;
-const CLOUD_SECRET_READ = /\baws\s+(secretsmanager\s+get-secret-value|ssm\s+get-parameters?(-by-path)?\b[^;&|\n]*--with-decryption)\b|\baz\s+keyvault\s+(secret\s+(show|download)|key\s+download|certificate\s+download)\b|\bgcloud\s+secrets\s+versions\s+access\b|\bvault\s+(kv\s+get|read)\b/i;
-const IAM_CHANGE = /\baws\s+iam\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\b|\bgcloud\b[^;&|\n]*\sadd-iam-policy-binding\b|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+(role\s+assignment\s+create|ad\s+(sp|app)\s+credential\s+reset|ad\s+user\s+create)\b|\bnew-azroleassignment\b|\bnew-mgrolemanagementdirectoryroleassignment\b/i;
-const MAIL_RULE = /\b(new|set)-inboxrule\b|\bset-mailbox\b[^;&|\n]*\s-(forwardingsmtpaddress|forwardingaddress|delivertomailboxandforward)\b|\bnew-transportrule\b/i;
-const MORE_LOG_CLEAR = /\bauditpol(\.exe)?\s+\/(clear|remove)\b|\bremove-eventlog\b|\bfsutil(\.exe)?\s+usn\s+deletejournal\b/i;
-const RUN_AS_ADMIN = /\bstart-process\b[^;&|\n]*\s-verb\s+["']?runas\b/i;
+const HIVE_FILE = RULES.pattern("HIVE_FILE");
+const XP_CMDSHELL = RULES.pattern("XP_CMDSHELL");
+const KERBEROS_TICKETS = RULES.pattern("KERBEROS_TICKETS");
+const CLOUD_SECRET_READ = RULES.pattern("CLOUD_SECRET_READ");
+const IAM_CHANGE = RULES.pattern("IAM_CHANGE");
+const MAIL_RULE = RULES.pattern("MAIL_RULE");
+const MORE_LOG_CLEAR = RULES.pattern("MORE_LOG_CLEAR");
+const RUN_AS_ADMIN = RULES.pattern("RUN_AS_ADMIN");
 /* Credential discovery forms Microsoft Threat Intelligence published for the DEUTZ SerDia updater attack (2026-12-14):
    listing Windows Credential Manager (cmdkey /list, vaultcmd /list*), reading or searching a browser's credential
    databases (Login Data, Web Data, Local State, a profile's Cookies file; "Login\ Data" with a shell escape too), and reading saved remote-access sessions
    (PuTTY and WinSCP registry keys; FileZilla's sitemanager.xml and recentservers.xml; mRemoteNG's confCons.xml). Each is
    a secrets read (tier 3), so a routineCommands entry for reg or findstr no longer waves it through. Line patterns on
    the normalized line, like the rest of the Windows rules; every quantifier is bounded or stops at a separator. */
-const CREDMAN_LIST = /\bcmdkey(\.exe)?\s+\/list\b|\bvaultcmd(\.exe)?\s+\/list(creds|properties|schema)?\b/i;
-const STORE_READER = /(^|[\s;&|("'])(findstr|type|copy|xcopy|robocopy|cp|more|get-content|gc|cat|select-string|sls|copy-item|cpi|esentutl|sqlite3|strings|base64|certutil)(\.exe)?(\s|$)/i;
-const BROWSER_STORE = /(^|[\/\s"'])(login\/? data|web\/? data|local\/? state)(["'\s]|$)|\/user data\/[^;&|\n]{0,200}\/(network\/)?cookies(["'\s]|$)|\bfindstr\b[^;&|\n]{0,200}["']cookies["']/i;
-const REMOTE_ACCESS_STORE = /\breg(\.exe)?\s+(query|export|save)\b[^;&|\n]{0,300}(simontatham|martin prikryl|winscp)|\b(get-itemproperty|get-childitem|gp|gci|gi|get-item)\b[^;&|\n]{0,300}(simontatham|martin prikryl)/i;
-const REMOTE_ACCESS_FILE = /\/filezilla\/(sitemanager|recentservers)\.xml\b|\bconfcons\.xml\b/i;
+const CREDMAN_LIST = RULES.pattern("CREDMAN_LIST");
+const STORE_READER = RULES.pattern("STORE_READER");
+const BROWSER_STORE = RULES.pattern("BROWSER_STORE");
+const REMOTE_ACCESS_STORE = RULES.pattern("REMOTE_ACCESS_STORE");
+const REMOTE_ACCESS_FILE = RULES.pattern("REMOTE_ACCESS_FILE");
 /* The scripted credential-theft playbook Wiz Research read off NemesIIS build records (2026-12-15): the Winlogon key
    (it holds the autologon DefaultPassword in clear text), unattend.xml and its siblings (setup answer files that carry
    administrator passwords), appcmd listing every application pool or virtual folder field (/text:*, the
@@ -3756,13 +3697,13 @@ const REMOTE_ACCESS_FILE = /\/filezilla\/(sitemanager|recentservers)\.xml\b|\bco
    (tier 3), so a routineCommands entry for reg, type, findstr, or appcmd no longer waves it through. A Winlogon read
    that names one value which is not a credential (/v Shell, /v Userinit) is not counted. Line patterns on the
    normalized line; every quantifier is bounded or stops at a separator. */
-const WINLOGON_READ = /\b(reg(\.exe)?\s+(query|export|save)|get-itemproperty(value)?|gp|gpv|get-item|gi)\b[^;&|\n]{0,200}\/windows nt\/currentversion\/winlogon\b(?!\/)([^;&|\n]{0,200})/i;
-const WINLOGON_NOT_SECRET = /(^|\s)[/-]v\s+["']?(?!(alt)?default(password|username|domainname)\b|autoadminlogon\b|autologon|cachedlogonscount\b)[a-z]/i;
-const ANSWER_FILE = /(^|[\/\s"'])(unattend(ed)?|autounattend|sysprep|unattend\/unattend)\.(xml|inf)(["'\s]|$)/i;
-const APPCMD_SECRET = /\bappcmd(\.exe)?\s+list\s+(apppools?|vdirs?)\b[^;&|\n]{0,200}(\/text:\s{0,2}["']?(\*|[^\s"']{0,60}password)|\/config\b)|\bappcmd(\.exe)?\s+list\s+config\b[^;&|\n]{0,200}(applicationpools|virtualdirectory|connectionstrings)\b/i;
-const CONFIG_SWEEP = /\b(findstr|select-string|sls)(\.exe)?\b([^;&|\n]{0,300})/i;
-const SWEEP_WORD = /connection.?strings?|machine.?key|validationkey|decryptionkey/i;
-const RECURSE_PIPE = /\b(get-childitem|gci|dir|ls)\b[^;&|\n]{0,200}\s-r(ecurse)?\b[^;&\n]{0,200}\|\s{0,4}(select-string|sls)\b/i;
+const WINLOGON_READ = RULES.pattern("WINLOGON_READ");
+const WINLOGON_NOT_SECRET = RULES.pattern("WINLOGON_NOT_SECRET");
+const ANSWER_FILE = RULES.pattern("ANSWER_FILE");
+const APPCMD_SECRET = RULES.pattern("APPCMD_SECRET");
+const CONFIG_SWEEP = RULES.pattern("CONFIG_SWEEP");
+const SWEEP_WORD = RULES.pattern("SWEEP_WORD");
+const RECURSE_PIPE = RULES.pattern("RECURSE_PIPE");
 function configSweep(t: string): boolean {
   const m = CONFIG_SWEEP.exec(t);
   if (!m) return false;
@@ -3775,7 +3716,7 @@ function configSweep(t: string): boolean {
   const configFile = /\.(config|xml|ini|json|ya?ml|properties|ps1|bat|cmd|txt)(["'\s]|$)/i.test(args);
   return wide || configFile;
 }
-const NAMED_ASK_HINT = /winlogon|unattend|sysprep|appcmd|findstr|select-string|\bsls\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas/i;
+const NAMED_ASK_HINT = RULES.pattern("NAMED_ASK_HINT");
 function namedAskRules(line: string, out: Set<Signal>): void {
   if (!NAMED_ASK_HINT.test(line)) return;
   const t = line.replace(/[\^`]/g, "").replace(/\\+/g, "/");
@@ -3847,7 +3788,7 @@ function windowsRules(line: string, ctx: Ctx, out: Set<Signal>, depth: number): 
 
 /* Scores a command line into `out`. `quietUnknown` is for strings pulled out of code: plain words there are data, not commands. */
 /* Word splitting after expansion: space, tab and newline, plus any characters $IFS adds. Built once when IFS is unset. */
-const DEFAULT_SPLIT = /[ \t\n]+/;
+const DEFAULT_SPLIT = RULES.pattern("DEFAULT_SPLIT");
 const ifsSplit = (ifs: string) => new RegExp("[ \\t\\n" + ifs.replace(/[\]\\^-]/g, "\\$&") + "]+");
 function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietUnknown = false): void {
   if (depth > MAX_DEPTH || --ctx.work.left < 0) { out.add("indirect_command"); return; }

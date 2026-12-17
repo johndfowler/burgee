@@ -1,0 +1,484 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/johndfowler/burgee/blob/main/pennant.schema.json",
+  "title": "burgee Pennant",
+  "description": "burgee's rules as data: the built-in base set, or an update pack (Pennant) that only adds or raises rules.",
+  "$defs": {
+    "credit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "url"
+      ],
+      "properties": {
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Who published the research or article."
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "A link to the research or article (not a social network post)."
+        },
+        "for": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reversibility": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "reach": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "sensitivity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "who_else_cares": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "undo_within_reach": {
+          "const": true
+        },
+        "touches_identity_trust": {
+          "const": true
+        },
+        "agent_unsure": {
+          "const": true
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "title": "base set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "pennant",
+        "title",
+        "signals",
+        "patterns",
+        "lists",
+        "opening"
+      ],
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "format": {
+          "const": 1
+        },
+        "pennant": {
+          "const": "base"
+        },
+        "title": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "credits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/credit"
+          }
+        },
+        "signals": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scores",
+              "means",
+              "attack"
+            ],
+            "properties": {
+              "scores": {
+                "$ref": "#/$defs/scores"
+              },
+              "checks": {
+                "$ref": "#/$defs/checks"
+              },
+              "means": {
+                "type": "string",
+                "minLength": 1
+              },
+              "attack": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^T\\d{4}(\\.\\d{3})?$"
+                }
+              },
+              "credits": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/credit"
+                }
+              }
+            }
+          }
+        },
+        "patterns": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "flags",
+              "extend"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1
+              },
+              "flags": {
+                "type": "string",
+                "pattern": "^[dgimsuvy]*$"
+              },
+              "extend": {
+                "enum": [
+                  "fixed",
+                  "add"
+                ]
+              },
+              "credits": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/credit"
+                }
+              }
+            }
+          }
+        },
+        "lists": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "shape",
+              "extend"
+            ],
+            "properties": {
+              "shape": {
+                "enum": [
+                  "words",
+                  "text",
+                  "pairs",
+                  "keyed-words"
+                ]
+              },
+              "values": {
+                "type": "array"
+              },
+              "value": {
+                "type": "string"
+              },
+              "extend": {
+                "enum": [
+                  "fixed",
+                  "add"
+                ]
+              },
+              "credits": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/credit"
+                }
+              }
+            }
+          }
+        },
+        "opening": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "flags",
+              "signal"
+            ],
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "flags": {
+                "type": "string"
+              },
+              "signal": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "update pack",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "pennant",
+        "title",
+        "notes",
+        "changes"
+      ],
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "format": {
+          "const": 1
+        },
+        "pennant": {
+          "type": "string",
+          "pattern": "^PN-\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])(\\.[1-9]\\d{0,2})?$",
+          "description": "PN-<ISO year>-W<ISO week>; .<n> marks an urgent drop in that week."
+        },
+        "title": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "credits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/credit"
+          }
+        },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "signal",
+                  "cases"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "raise-signal"
+                  },
+                  "signal": {
+                    "type": "string"
+                  },
+                  "scores": {
+                    "$ref": "#/$defs/scores"
+                  },
+                  "checks": {
+                    "$ref": "#/$defs/checks"
+                  },
+                  "attack": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "credits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "$ref": "#/$defs/credit"
+                    }
+                  },
+                  "cases": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "command",
+                        "expect"
+                      ],
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "expect": {
+                          "enum": [
+                            1,
+                            2,
+                            3
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "pattern",
+                  "source",
+                  "cases"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "add-pattern"
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]*$"
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "credits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "$ref": "#/$defs/credit"
+                    }
+                  },
+                  "cases": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "command",
+                        "expect"
+                      ],
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "expect": {
+                          "enum": [
+                            1,
+                            2,
+                            3
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "list",
+                  "values",
+                  "cases"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "add-words"
+                  },
+                  "list": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]*$"
+                  },
+                  "values": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "credits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "$ref": "#/$defs/credit"
+                    }
+                  },
+                  "cases": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "command",
+                        "expect"
+                      ],
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "expect": {
+                          "enum": [
+                            1,
+                            2,
+                            3
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
