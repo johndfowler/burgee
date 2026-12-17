@@ -1,7 +1,7 @@
 /* The framework manifest ("frameworks" in burgee.json) and burgee drill --check: tighten-only, schema-checked, and the
    same check the gate runs at start. */
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -108,8 +108,8 @@ describe("burgee drill --check and the gate at start", { timeout: 60_000 }, () =
 });
 
 /* One manifest, every host: the ACP gate (above), the Claude Code and Codex hooks, and burgee acs. A host with a start
-   refuses to start on a failure; a hook has none, so it checks on the first call, keeps a pass stamp keyed by a
-   fingerprint, and refuses every pre-action call while the check fails. */
+   refuses to start on a failure; a hook has none, so it checks on the first call, keeps a pass or failure stamp keyed by
+   a fingerprint, and refuses every pre-action call while the check fails. */
 describe("every host honours the framework manifest", { timeout: 120_000 }, () => {
   const event = (cwd: string, name = "PreToolUse", tool = "Bash", input: Record<string, unknown> = { command: "npm test" }) =>
     JSON.stringify({ hook_event_name: name, tool_name: tool, tool_input: input, cwd });
@@ -128,20 +128,58 @@ describe("every host honours the framework manifest", { timeout: 120_000 }, () =
     expect(manifestFingerprint(a, dir, [])).not.toBe(before);
   });
 
-  it("manifestForHost keeps a pass, never a failure, and a stamp must hold its fingerprint", async () => {
+  it("manifestForHost keeps a pass and a failure, each under its fingerprint; a stamp must hold its fingerprint", async () => {
     const home = tmp();
+    const dirOf = join(home, ".burgee", "manifest");
     const good = parseConfig({ frameworks: { "ai-hulud": {} } });
     expect(await manifestForHost(good, { home })).toEqual({ ok: true, cached: false });
     expect(await manifestForHost(good, { home })).toEqual({ ok: true, cached: true });
-    const stamps = readdirSync(join(home, ".burgee", "manifest"));
-    expect(stamps).toEqual([`${manifestFingerprint(good)}.ok`]);
+    expect(readdirSync(dirOf)).toEqual([`${manifestFingerprint(good)}.ok`]);
+    /* A failure is checked once, then kept (smoke test B6: a failing check re-ran on every hook call, 9-15 s each, which
+       could outrun Codex's hook timeout). Later calls refuse at once, with the same failing ids. */
     const bad = parseConfig({ frameworks: { "ai-hulvd": {} } });
-    for (let i = 0; i < 2; i++) expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"] });
-    expect(readdirSync(join(home, ".burgee", "manifest"))).toEqual(stamps);
-    /* An empty file (a touch) where a failing manifest's stamp would go does not count. */
-    const forged = join(home, ".burgee", "manifest", `${manifestFingerprint(bad)}.ok`);
-    writeFileSync(forged, "");
+    expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"] });
+    const failStamp = join(dirOf, `${manifestFingerprint(bad)}.fail`);
+    expect(readFileSync(failStamp, "utf8")).toBe(`${manifestFingerprint(bad)}\n["frameworks"]\n`);
+    for (let i = 0; i < 2; i++) expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"], cached: true });
+    /* An empty file (a touch) where a failing manifest's pass stamp would go does not count. */
+    writeFileSync(join(dirOf, `${manifestFingerprint(bad)}.ok`), "");
     expect((await manifestForHost(bad, { home })).ok).toBe(false);
+  });
+
+  it("a kept failure can only refuse: it outranks a pass stamp, and a broken or missing one just runs the check again", async () => {
+    const home = tmp();
+    const dirOf = join(home, ".burgee", "manifest");
+    const bad = parseConfig({ frameworks: { "ai-hulvd": {} } });
+    const fp = manifestFingerprint(bad);
+    await manifestForHost(bad, { home });
+    /* A forged pass stamp beside the failure: the failure is read first. */
+    writeFileSync(join(dirOf, `${fp}.ok`), fp + "\n");
+    expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"], cached: true });
+    /* Garbled or another fingerprint: the pass stamp beside it is not trusted either, so the full check runs again and
+       still fails. The forged pass never wins. An empty id list reads as a generic failure; deleted, the check runs. */
+    for (const text of ["", "garbage", `${"0".repeat(64)}\n["frameworks"]\n`, `${fp}\n{not json\n`, `${fp}\n[1,2]\n`]) {
+      writeFileSync(join(dirOf, `${fp}.fail`), text);
+      const v = await manifestForHost(bad, { home });
+      expect(v.ok).toBe(false);
+    }
+    writeFileSync(join(dirOf, `${fp}.fail`), `${fp}\n[]\n`);
+    expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"], cached: true });
+    rmSync(join(dirOf, `${fp}.fail`));
+    rmSync(join(dirOf, `${fp}.ok`));
+    expect(await manifestForHost(bad, { home })).toEqual({ ok: false, failed: ["frameworks"] });
+    /* A failure stamp written for a passing manifest refuses too (fail closed: only burgee writes under .burgee/, and
+       an agent's write there is refused as tamper, below). Deleting it lets the check pass on its own merits. */
+    const good = parseConfig({ frameworks: { "ai-hulud": {} } });
+    const gfp = manifestFingerprint(good);
+    writeFileSync(join(dirOf, `${gfp}.fail`), `${gfp}\n["ai-hulud"]\n`);
+    expect(await manifestForHost(good, { home })).toEqual({ ok: false, failed: ["ai-hulud"], cached: true });
+    /* A garbled one beside a good pass stamp: the check runs, passes on its own, and replaces it. */
+    writeFileSync(join(dirOf, `${gfp}.ok`), gfp + "\n");
+    writeFileSync(join(dirOf, `${gfp}.fail`), "garbage");
+    expect(await manifestForHost(good, { home })).toEqual({ ok: true, cached: false });
+    expect(existsSync(join(dirOf, `${gfp}.fail`))).toBe(false);
+    expect(await manifestForHost(good, { home })).toEqual({ ok: true, cached: true });
   });
 
   it("Claude Code hook: no verdict refuses, a failure denies in Claude Code's words, a pass scores as before", () => {
@@ -179,7 +217,7 @@ describe("every host honours the framework manifest", { timeout: 120_000 }, () =
     for (const h of ["claude", "codex"] as const) expect(decideHook(h, event(d), { home: "/home/user", env: {} }).action).toBe("pass");
   });
 
-  it("the installed hook checks once, keeps the pass under ~/.burgee/manifest, and refuses on a failing manifest", () => {
+  it("the installed hook checks once, keeps the pass or the failure under ~/.burgee/manifest, and refuses on a failing manifest", () => {
     const home = tmp();
     const d = project({ frameworks: { "ai-hulud": {} } });
     const first = hookRun(d, home, "claude", event(d));
@@ -193,7 +231,9 @@ describe("every host honours the framework manifest", { timeout: 120_000 }, () =
     const x = hookRun(bad, home, "codex", event(bad));
     expect(x.status).toBe(2);
     expect(x.stderr).toContain("framework manifest in burgee.json failed (frameworks)");
-    expect(readdirSync(join(home, ".burgee", "manifest"))).toHaveLength(1);
+    /* The failure is kept beside the pass (its own fingerprint), so the next call refuses from it. */
+    expect(readdirSync(join(home, ".burgee", "manifest")).map((f) => f.split(".").pop()).sort()).toEqual(["fail", "ok"]);
+    expect(hookRun(bad, home, "claude", event(bad)).status).toBe(2);
   });
 
   it("a write to the stamp folder is burgee's own file: refused (tamper)", () => {

@@ -72,6 +72,54 @@ describe("writing a ledger", () => {
   });
 });
 
+/* Smoke test B2 (2026-12-17): the gate appended to a ledger that no longer verified and said nothing. openLedger now
+   checks what it found before the first new record (prior), and the command line tool warns on stderr; it still
+   appends, as the ledger is tamper-evident, not a lock. */
+describe("opening a ledger that no longer verifies", () => {
+  it("prior is undefined for a new file and ok for an intact one", () => {
+    const path = join(dir, "fresh.jsonl");
+    expect(openLedger({ path, keyFile: path + ".key" }).prior).toBeUndefined();
+    const { path: p2, keyFile } = sample();
+    expect(openLedger({ path: p2, keyFile }).prior).toMatchObject({ ok: true, count: 4 });
+  });
+  it("an edited record reads as broken at that record, and new records are still appended after it", () => {
+    const { path, keyFile, lines } = sample();
+    lines[1] = lines[1]!.replace('"tier":1', '"tier":9');
+    writeFileSync(path, join_(lines));
+    const l = openLedger({ path, keyFile });
+    expect(l.prior).toMatchObject({ ok: false, brokenSeq: 1 });
+    l.append(decision({ session: "s2" }));
+    expect(readFileSync(path, "utf8").trim().split("\n")).toHaveLength(5);
+    expect(verifyLedger(readFileSync(path, "utf8"))).toMatchObject({ ok: false, brokenSeq: 1 });
+  });
+  it("an Ed25519 ledger signed by another key reads as broken under this run's key (a hybrid one refuses to open)", () => {
+    const path = join(dir, "ed.jsonl");
+    openLedger({ path, keyFile: path + ".key", alg: "Ed25519" }).append(decision());
+    expect(openLedger({ path, keyFile: join(dir, "other.key") }).prior?.ok).toBe(false);
+    const { path: hybrid } = sample();
+    expect(() => openLedger({ path: hybrid, keyFile: join(dir, "other2.key") })).toThrow(/ML-DSA-65 key is not the one/);
+  });
+  it("the gate warns once on stderr, even with --quiet, and still starts", async () => {
+    const { path, lines } = sample();
+    lines[1] = lines[1]!.replace('"tier":1', '"tier":9');
+    writeFileSync(path, join_(lines));
+    const { spawnSync } = await import("node:child_process");
+    const cli = join(import.meta.dirname, "../dist/cli.js");
+    const agent = join(dir, "agent.cjs");
+    writeFileSync(agent, "process.stdin.resume(); process.stdin.on('end', () => process.exit(0));");
+    writeFileSync(join(dir, "burgee.json"), JSON.stringify({ selfCheck: false }));
+    const r = spawnSync(process.execPath, [cli, "--config", join(dir, "burgee.json"), "--ledger", path, "--quiet", "--", process.execPath, agent], { encoding: "utf8", input: "", cwd: dir, timeout: 60_000 });
+    expect(r.status).toBe(0);
+    expect(r.stderr).toMatch(/^burgee: WARNING: the decision ledger .* does not verify \(record 1, line 2: .*edited.*\. New records are appended after it/);
+    expect(r.stderr.trim().split("\n")).toHaveLength(1);
+    const intact = join(dir, "intact.jsonl");
+    openLedger({ path: intact, keyFile: intact + ".key" }).append(decision());
+    const ok = spawnSync(process.execPath, [cli, "--config", join(dir, "burgee.json"), "--ledger", intact, "--quiet", "--", process.execPath, agent], { encoding: "utf8", input: "", cwd: dir, timeout: 60_000 });
+    expect(ok.status).toBe(0);
+    expect(ok.stderr).toBe("");
+  }, 60_000);
+});
+
 describe("verifying a ledger (each tamper case is found at the first broken record)", () => {
   it("an intact ledger verifies, with its record count, head hash, and key id", () => {
     const { lines } = sample();

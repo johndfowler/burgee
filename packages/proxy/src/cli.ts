@@ -227,6 +227,11 @@ let ledger;
 try {
   ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}) }) : undefined;
 } catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message}\n`); process.exit(2); }
+/* An existing ledger that no longer verifies: say so loudly, even with --quiet, and keep going. The ledger is
+   tamper-evident, not a lock: new records chain onto the file as found, and --verify-ledger still reports the break. */
+if (ledger?.prior && !ledger.prior.ok)
+  process.stderr.write(`burgee: WARNING: the decision ledger ${ledgerPaths!.path} does not verify (record ${ledger.prior.brokenSeq}, line ${ledger.prior.line}: ${ledger.prior.problem}). ` +
+    `New records are appended after it, but the chain before them stays broken. Check it with burgee --verify-ledger, or move it aside to start a new ledger.\n`);
 /* Self-check: pin burgee's own settings, plan envelope, and program files before the agent starts. */
 let self: SelfCheck | undefined;
 if (config.selfCheck) {
