@@ -322,7 +322,11 @@ function closest(word: string, known: readonly string[]): string | undefined {
 export function loadConfig(path?: string): GateConfig {
   if (!path) return parseConfig({});
   if (!existsSync(path)) throw new Error(`burgee: config file not found: ${path}`);
-  const cfg = parseConfig(JSON.parse(readFileSync(path, "utf8")));
+  const text = readFileSync(path, "utf8");
+  let raw: unknown;
+  /* Name the file: a bare JSON.parse message ("Expected property name ...") does not say which file is broken. */
+  try { raw = JSON.parse(text); } catch (e) { throw new Error(`burgee: ${path} is not valid JSON: ${(e as Error).message}`); }
+  const cfg = parseConfig(raw);
   if (cfg.plan?.envelope !== undefined) {
     const file = envelopeFileOf(path, cfg.plan.envelope);
     const env = loadPlanEnvelope(file);

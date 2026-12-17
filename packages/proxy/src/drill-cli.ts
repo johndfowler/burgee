@@ -24,7 +24,7 @@ async function checkMain(configPath: string, io: DrillIo): Promise<number> {
   const { checkManifest, formatManifest } = await import("./framework-manifest.js");
   let cfg;
   try { cfg = loadConfig(configPath); }
-  catch (e) { io.err(`burgee drill: ${(e as Error).message}\n`); return 2; }
+  catch (e) { io.err(`burgee drill: ${(e as Error).message.replace(/^burgee: /, "")}\n`); return 2; }
   const r = await checkManifest(cfg);
   io.out(formatManifest(r, configPath));
   return r.ok ? 0 : 1;

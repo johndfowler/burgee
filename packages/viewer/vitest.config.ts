@@ -14,7 +14,7 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     /* Route tests import Next.js and the Workflow SDK on first use; a cold import took 5.2 s on a
-       slow machine against the 5 s default. */
-    testTimeout: 30_000,
+       slow machine against the 5 s default, and two passed 30 s on a loaded laptop (smoke test, 2026-12-17). */
+    testTimeout: 120_000,
   },
 });

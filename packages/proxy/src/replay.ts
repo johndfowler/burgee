@@ -334,5 +334,5 @@ export function replayMain(args: readonly string[], io: ReplayIo): number {
     const r = replaySession(readFileSync(file, "utf8"), cfg);
     io.out(formatReplay(r, file, configPath ?? "default settings"));
     return 0;
-  } catch (e) { io.err(`burgee replay: ${(e as Error).message}\n`); return 2; }
+  } catch (e) { io.err(`burgee replay: ${(e as Error).message.replace(/^burgee: /, "")}\n`); return 2; }
 }
