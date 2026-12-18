@@ -20,6 +20,6 @@ We use the ACP TypeScript SDK's `ndJsonStream` for framing and its types for mes
 
 ## Consequences
 
-- Sits on a standard ACP message, so it is not tied to fx by design. Only fx 0.0.19 and 0.0.20 have been tested (note added 2026-12-09, updated the same day for 0.0.20).
+- Sits on a standard ACP message, so it is not tied to fx by design. Only fx 0.0.19 and 0.0.20 have been tested (note added 2026-12-09, updated the same day for 0.0.20). fx 0.0.21 was checked offline on 2026-12-18 against the real CLI with a stand-in model server and no model: same tiers, full-access switch refused (note added 2026-12-18).
 - burgee only sees what the agent asks about. Actions the agent runs without asking are out of view (README, "Limits").
 - fx must run in ask mode (`fx acp --ask`) for burgee to see most actions. Full-access mode bypasses it.
