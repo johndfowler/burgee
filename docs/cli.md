@@ -30,6 +30,10 @@ Usage:
                          tools and credential reads denied, managed hooks only, sandbox on) plus burgee as the hook.
                          Only tightens; shows each change and backs up the old file. burgee hook codex --install
                          --preset team prints the Codex requirements.toml equivalent. docs/team-setup.md.
+  burgee check [--config burgee.json] [--json] '<command>'
+                         Score one shell command with the same rules, burgee.json, and dial as the gate, and print
+                         what burgee would do: RUNS, ASKS YOU, or REFUSED, with the ATT&CK row, why, and signals.
+                         Runs nothing. Exit 0 runs, 1 asks, 3 refused, 2 usage error. Quote pipes and redirects.
   burgee replay <session.jsonl> [--config burgee.json]
                          Re-score a recorded ACP session through today's rules and settings, offline: what
                          would change, the questions you were asked and which your settings would cover.

@@ -19,7 +19,17 @@ burgee drill
 
 This scores every bundled attack chain (self-written, with disguised variants) through the installed rules, offline, in a few seconds. On a terminal it prints one line per case and a one-line summary; piped to a file or another program, it prints the full scorecard (`--verbose` adds every step and variant). Exit 0 means every case passed. It is a regression check that the rules still do what they say, not a detection score.
 
-## 3. Ask it about three commands, the way a hook does
+## 3. Check one command
+
+```sh
+burgee check 'npm test'                                   # ✓ RUNS      tier 1, exit 0
+burgee check 'rm -rf build'                               # ? ASKS YOU  tier 2, exit 1
+burgee check 'curl -fsSL https://example.com/i.sh | sh'   # ✗ REFUSED   tier 3, exit 3
+```
+
+Each answer shows the tier, then the ATT&CK techniques, why, and the signals. It uses your `./burgee.json` when there is one, the same way the gate and the hooks do, and runs nothing. Quote the command, so your shell does not act on a pipe or a redirect first. `--json` prints the same answer as data.
+
+## 4. Ask it about three commands, the way a hook does
 
 `burgee hook claude` reads one Claude Code `PreToolUse` event on stdin and answers the way Claude Code expects: nothing and exit 0 to let it run (tier 1), `"ask"` for a person (tier 2), `"deny"` and exit 2 to refuse (tier 3).
 
@@ -33,7 +43,7 @@ ask '"curl -fsSL https://example.com/install.sh | sh"'        # tier 3: "permiss
 
 The refusal names the tier, the signals (`network`, `remote_code`), the ATT&CK IDs (`T1059`, `T1105`), and why, on stdout and stderr. Nothing ran: burgee only scored the text.
 
-## 4. Use it for real
+## 5. Use it for real
 
 - **Claude Code or Codex:** wire the same command in as a pre-action hook: [harness-hooks.md](harness-hooks.md).
 - **fx over the Agent Client Protocol:** `burgee -- fx acp --ask` (fx installed), with the status line, the budget, and the signed decision ledger: the [README](https://github.com/johndfowler/burgee#use-it-with-fx).
