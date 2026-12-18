@@ -1,0 +1,4 @@
+---
+section: Added
+---
+- **The dedicated Pennant key is pinned.** `PENNANT_KEYS` in `packages/proxy/src/pennants.ts` now holds one public key, id `1d6e1d2897eda816` (Ed25519, base64 SPKI DER `MCowBQYDK2VwAyEAvdWWK5GexjsokQ6AHfWfl2WfbycJ9PUV3qXxW+gPswg=`). Its private half is kept offline by the maintainer and is not in the repository or in CI. A pack listed in `pennants.files` and signed with this key now verifies; one signed with any other key is still refused as `unknown_key`, and a signature that claims this key's id but does not verify is refused as `bad_signature`. No signed pack is published yet, so without a `pennants` block nothing changes: golden output is byte-identical and the drill counts are unchanged. How to check that the id matches the key: [docs/pennants.md](docs/pennants.md#the-pinned-key).
