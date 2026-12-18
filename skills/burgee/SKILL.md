@@ -5,7 +5,7 @@ description: Host-agnostic, deterministic blast-radius gate for coding agents (a
 
 # burgee: Deterministic Blast-Radius Gate
 
-`burgee` sits between an editor or host and a coding agent (`fx`, over the Agent Client Protocol (ACP); only fx 0.0.19 and 0.0.20 are tested) on every permission question (`session/request_permission`). It checks how much damage an action could do and decides deterministically:
+`burgee` sits between an editor or host and a coding agent (`fx`, over the Agent Client Protocol (ACP); live model runs on fx 0.0.19 and 0.0.20; 0.0.21 checked offline with a stand-in model server) on every permission question (`session/request_permission`). It checks how much damage an action could do and decides deterministically:
 
 - **Tier 1 (`1` point by default)**: Runs freely within the session authority budget (read-only operations, recognized build/test commands, workspace edits). The budget is in memory by default; with `budget.stateFile` (opt-in, since 1.2.0) it is kept in a local file across restarts, steps reserve points before they run, and a file burgee cannot use refuses every step that costs points (`budget_state`). Never edit or delete that file from the agent: it is guarded (tier 3).
 - **Tier 2 (`10` points by default)**: Waits for a person to approve or reject (destructive commands in the workspace, shared remote changes, package installs, unknown commands, uploads, an HTTP DELETE, or a POST, PUT, PATCH, or other non-read request off this computer, including `gh api` writes).
@@ -19,7 +19,7 @@ Session taint makes a session run as if the preset were `strict` (no `routineCom
 
 ## Commands
 
-Install the `burgee` gate from npm (`npm i -g @johndfowler/burgee`, from 1.2.0) or with Homebrew (from 1.0.0), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are the tested versions):
+Install the `burgee` gate from npm (`npm i -g @johndfowler/burgee`, from 1.2.0) or with Homebrew (from 1.0.0), then run it on standard input and output (STDIO) in front of `fx` (fx 0.0.19 and 0.0.20 are tested live; 0.0.21 checked offline on 2026-12-18 with no model):
 
 ```bash
 brew install johndfowler/tap/burgee

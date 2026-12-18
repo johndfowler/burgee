@@ -4,7 +4,7 @@ This page says what burgee defends against, what it assumes about the attacker, 
 
 ## What burgee is protecting
 
-A developer runs a coding agent (fx 0.0.19 or 0.0.20, the only agent tested) on a machine that holds things worth stealing or breaking: source code, `.env` files, cloud credentials, SSH and signing keys, git history, a shared remote, a package registry login. The agent can run shell commands and edit files. burgee decides, before each action the agent asks about, whether it runs, waits for a person, or is refused.
+A developer runs a coding agent (fx, the only ACP agent tested: live model runs on 0.0.19 and 0.0.20, and 0.0.21 checked offline on 2026-12-18 with a stand-in model server) on a machine that holds things worth stealing or breaking: source code, `.env` files, cloud credentials, SSH and signing keys, git history, a shared remote, a package registry login. The agent can run shell commands and edit files. burgee decides, before each action the agent asks about, whether it runs, waits for a person, or is refused.
 
 The assets, in order of how bad losing them is:
 
@@ -140,7 +140,7 @@ burgee pins the SHA-256 of its settings file, the plan envelope, intent token fi
 
 ## Pennants (signed update packs): what they do and do not cover
 
-A Pennant ([pennants.md](pennants.md)) is applied only when its Ed25519 signature verifies offline against a key pinned in burgee's own program (`PENNANT_KEYS`), and only if every change in it raises or adds. Anything else refuses the whole pack with one stderr line, and burgee runs on the base set (fail closed). No production key is pinned yet, so no pack applies with this build.
+A Pennant ([pennants.md](pennants.md)) is applied only when its Ed25519 signature verifies offline against a key pinned in burgee's own program (`PENNANT_KEYS`), and only if every change in it raises or adds. Anything else refuses the whole pack with one stderr line, and burgee runs on the base set (fail closed). This build pins one key, the dedicated Pennant key `1d6e1d2897eda816`, whose private half is kept offline ([pennants.md](pennants.md#the-pinned-key) says how to check the id).
 
 - **A stolen Pennant key.** Whoever holds the private key can sign a pack burgee accepts. Because the loader takes only raises and additions, such a pack cannot let a step run that the base set asked about or refused, cannot change reason text, and cannot touch the allow lists. What it can do: make burgee ask about or refuse far more steps (a denial of service on the agent's work), raise a score on a signal it names, and add a pattern alternative that is slow on long input. Patterns in a pack are checked to compile, not timed; the base set's ReDoS tests do not run on a pack at load. Keep the key offline and used for nothing else; on a suspected theft, pin a new key and drop the old one in a release ([pennants.md](pennants.md#the-signing-key)). There is one key, not a threshold of several.
 - **A pinned key swapped in burgee's program.** `PENNANT_KEYS` is part of the installed program, so changing it is the same as changing burgee itself: check a release before installing it ([VERIFY.md](VERIFY.md)), and the self-check pins the program files at start.
