@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { FACTS, scoreToolCall, type Signal, type ToolCallFacts } from "./core/index.js";
-import { effectiveOf, loadConfig, planOf, type GateConfig } from "./config.js";
+import { effectiveOf, loadConfig, pennantPaths, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
 import type { ManifestVerdict } from "./framework-manifest.js";
 
@@ -203,7 +203,8 @@ export async function hookManifest(harness: Harness, raw: string, o: HookEnv = {
   if (event !== "PreToolUse" && !(harness === "codex" && event === "PermissionRequest")) return undefined;
   const { configPath } = hookPaths(input, o.configPath);
   let cfg: GateConfig;
-  try { cfg = loadConfig(configPath); } catch { return undefined; }
+  /* Quiet here: decideHook reads the same file next and prints any Pennant refusal once. */
+  try { cfg = loadConfig(configPath, { warn: () => {} }); } catch { return undefined; }
   if (!cfg.frameworks || Object.keys(cfg.frameworks).length === 0) return undefined;
   try {
     const { manifestForHost } = await import("./framework-manifest.js");
@@ -244,7 +245,7 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   const noPerson = Boolean(o.noPerson) || mode === "bypassPermissions" || mode === "dontAsk";
   const eff = effectiveOf(cfg);
   const roots = Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((r): r is string => typeof r === "string" && isAbsolute(r)) : [];
-  const protectedPaths = [...(configPath ? [configPath] : []), ...hookFiles(harness, cwd, home, env, roots)];
+  const protectedPaths = [...(configPath ? [configPath, ...pennantPaths(configPath)] : []), ...hookFiles(harness, cwd, home, env, roots)];
   /* One tool call can touch several files (a Codex patch): each is scored, and the worst tier wins. */
   let tier: 1 | 2 | 3 = 1;
   const signalSet = new Set<Signal>(), attackSet = new Set<string>();

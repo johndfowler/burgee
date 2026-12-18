@@ -160,6 +160,9 @@ const RETRY_RULE = /^(?:signal|policy)\.[a-z0-9_]{1,64}$/;
 export type LedgerSelfEvent =
   | { type: "self_pinned"; self: string; config: number; program: number }
   | { type: "self_changed"; role: "config" | "program"; problem: "changed" | "missing" | "unreadable"; pinned: string; found?: string }
+  /* Pennants phase 2: at start, the update packs applied (labels as in decision records) and how many listed packs were
+     refused. Ids and hashes only. */
+  | { type: "pennants"; active: readonly string[]; refused: number }
   /* A signed intent token bound to a session (verified) or refused for it, with a fixed reason code. The token's and its
      jti's SHA-256 only, never the token, its claims, or its plan. */
   | { type: "intent_token"; status: "verified" | "rejected"; reason: string; session: string; tokenHash?: string; jtiHash?: string }
@@ -226,7 +229,14 @@ export type LedgerOptions = {
   /* The record version for a NEW hybrid ledger: 3 (receipts, the default) or 2 (as written before 1.0). An existing
      ledger keeps its genesis record's version whatever this says. */
   recordVersion?: 2 | 3;
+  /* Pennants phase 2: the update packs applied this run, as <id>@<first 16 hex of the pack file's SHA-256>
+     (pennants.ts pennantLabel). Every decision record then names them in "pennants", so a reader can tell which rule set
+     decided it. Left out or empty: decision records are exactly as before. */
+  pennants?: readonly string[];
 };
+
+/* A Pennant label in the ledger: the pack id and a short hash. Fixed shape, so no other text fits. */
+const PENNANT_LABEL = /^PN-\d{4}-W\d{2}(?:\.[1-9]\d{0,2})?@[0-9a-f]{16}$/;
 
 /* Opens a ledger file for appending. A new file starts with a genesis record that carries the public key (and, for a
    hybrid ledger, the ML-DSA-65 public key). An existing file continues from its last record with its genesis record's
@@ -268,6 +278,7 @@ export function openLedger(o: LedgerOptions): Ledger {
     ? verifyLedger(current, { publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(), mlDsa: backend })
     : undefined;
   const ver = version ?? (alg === HYBRID_ALG ? (o.recordVersion ?? LEDGER_VERSION) : LEDGER_VERSION_OF[alg]);
+  const pennants = (o.pennants ?? []).filter((l) => PENNANT_LABEL.test(l));
   const paramsKey = createHash("sha256").update("burgee params v1\0").update(privateKey.export({ type: "pkcs8", format: "der" })).digest();
   const write = (body: Record<string, unknown>) => {
     const rec: Record<string, unknown> = { v: ver, seq: seq + 1, prev, ts: new Date(now()).toISOString(), alg, ...body };
@@ -298,6 +309,7 @@ export function openLedger(o: LedgerOptions): Ledger {
         ...(d.paramsHash && /^[0-9a-f]{64}$/.test(d.paramsHash) ? { paramsHash: d.paramsHash } : {}), ...(d.approver ? { approver: d.approver } : {}),
         ...(d.principal && /^[0-9a-f]{16}$/.test(d.principal) ? { principal: d.principal } : {}), ...(d.service && /^[0-9a-f]{16}$/.test(d.service) ? { service: d.service } : {}),
         ...(d.roleScope && /^[0-9a-f]{16}$/.test(d.roleScope) ? { roleScope: d.roleScope } : {}),
+        ...(pennants.length > 0 ? { pennants: [...pennants] } : {}),
       });
       decisionCount++;
       const every = o.checkpointEvery;
@@ -343,7 +355,8 @@ export function openLedger(o: LedgerOptions): Ledger {
       } else if (e.type === "cost_pressure") {
         if (e.pressure !== "cap_80" && e.pressure !== "cost_jump") throw new Error("burgee: a cost pressure point must be a fixed code");
         write({ type: e.type, pressure: e.pressure, session: e.session, spent: e.spent, cap: e.cap });
-      } else if (e.type === "self_pinned") write({ type: e.type, self: hex(e.self), config: e.config, program: e.program });
+      } else if (e.type === "pennants") write({ type: e.type, active: e.active.filter((l) => PENNANT_LABEL.test(l)), refused: Math.max(0, Math.trunc(e.refused)) });
+      else if (e.type === "self_pinned") write({ type: e.type, self: hex(e.self), config: e.config, program: e.program });
       else write({ type: e.type, role: e.role, problem: e.problem, pinned: hex(e.pinned), ...(e.found ? { found: hex(e.found) } : {}) });
     },
     head: () => ({ seq, hash: prev }),

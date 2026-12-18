@@ -70,11 +70,17 @@ type Mapped
 type McpChange
 type McpChangeRecord
 type McpPins
+value PENNANT_FORMAT
 value POPULAR_NPM
 value POPULAR_PYPI
 value PRESSURE_SHOWN
 value PURPLE
 type Parsed
+type PennantCase
+type PennantCaseResult
+type PennantChange
+type PennantCredit
+type PennantPack
 type Plan
 type PlanAction
 type PlanCall
@@ -107,6 +113,7 @@ type TurnSummary
 type VariantResult
 value ackHandBack
 value actionClass
+value activePennants
 value addExposure
 value applyPlan
 value attackName
@@ -124,6 +131,7 @@ value commandFromTitle
 value commandOf
 value commandSignals
 value commandVariants
+value comparePennantIds
 value costOf
 value costPressure
 value decide
@@ -151,6 +159,7 @@ value isCredentialClass
 value isDelete
 value isFullAccessMode
 value isMcpChange
+value isPennantId
 value isTainted
 value learnMcpServers
 value learnMcpTools
@@ -185,6 +194,8 @@ value outcomeMismatch
 value outsideWorkspace
 value parseShell
 value pathVariants
+value pennantCases
+value pennantProblems
 value pinServers
 value pinTools
 value plainArgv
@@ -214,6 +225,7 @@ value toolLabel
 value tripped
 value turnSummary
 value urlTarget
+value usePennants
 value validBudget
 value validRetryLimit
 value writeSignals

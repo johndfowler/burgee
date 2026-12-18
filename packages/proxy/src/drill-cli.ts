@@ -1,6 +1,7 @@
 /* burgee drill: the drill and its framework records from the installed program, no clone of the repository needed.
      burgee drill [--framework <id>] [--case <prefix>] [--verbose]
-     burgee drill --check [burgee.json]   (the framework manifest and the tier 3 check; framework-manifest.ts)
+     burgee drill --check [burgee.json]   (the framework manifest and the tier 3 check; framework-manifest.ts; and the
+                                          drill steps of each Pennant burgee.json lists, pennants.ts)
    Reads the corpus that ships inside @johndfowler/burgee-core (its drill/ folder), runs it through the same scorer and
    the same plan-aware dial the gate uses, and prints the same scorecard or record as `pnpm drill` in a clone, byte for
    byte. Offline and deterministic: no model, no network, no clock. It writes only a temporary folder for the intent
@@ -67,13 +68,19 @@ async function checkMain(configPath: string, io: DrillIo): Promise<number> {
   const { fileErrorText } = await import("./user-error.js");
   const { loadConfig } = await import("./config.js");
   const { checkManifest, formatManifest } = await import("./framework-manifest.js");
+  const { formatPennantCheck, lastPennantLoad } = await import("./pennants.js");
   let cfg;
-  try { cfg = loadConfig(configPath); }
+  /* Pennant refusals are reported in the check's own section below, not as stderr lines. */
+  try { cfg = loadConfig(configPath, { warn: () => {} }); }
   catch (e) { io.err(`burgee drill: ${fileErrorText(e).replace(/^burgee: /, "")}
 `); return 2; }
   const r = await checkManifest(cfg);
   io.out(formatManifest(r, configPath, io.color, io.theme));
-  return r.ok ? 0 : 1;
+  /* Pennants: only when burgee.json lists some, so a check without them prints exactly what it did before. */
+  if (!cfg.pennants?.files.length) return r.ok ? 0 : 1;
+  const p = formatPennantCheck(lastPennantLoad());
+  io.out(p.text);
+  return r.ok && p.ok ? 0 : 1;
 }
 
 /* The corpus folder shipped with the core package: <core>/drill/, next to <core>/dist/index.js. */

@@ -26,3 +26,4 @@ export * from "./attack.js";
 export * from "./attack-enterprise.js";
 export * from "./drill.js";
 export * from "./framework.js";
+export { PENNANT_FORMAT, isPennantId, comparePennantIds, type PennantPack, type PennantChange, type PennantCase, type PennantCredit } from "./pennant.js";

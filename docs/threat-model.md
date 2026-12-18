@@ -12,7 +12,7 @@ The assets, in order of how bad losing them is:
 2. **Things other people depend on.** Shared branches, published packages, production deploys, CI workflows, lock files.
 3. **The undo.** `.git`, backups, snapshots. Destroying the undo turns a small mistake into a permanent one.
 4. **The developer's machine.** Shell start-up files, cron, launch agents, git hooks: places that make code run later, unseen.
-5. **burgee itself.** Its settings file, trace file, plan envelope or signed intent token and its key file (when one is declared), program files, and process. An agent that can turn the gate off, or widen its own plan, does not have a gate.
+5. **burgee itself.** Its settings file, trace file, plan envelope or signed intent token and its key file (when one is declared), the Pennant files and signatures it names, program files, and process. An agent that can turn the gate off, or widen its own plan, does not have a gate.
 
 ## Who the attacker is
 
@@ -129,7 +129,7 @@ With `--ledger` (or by default beside `--trace-file`), burgee appends one record
 
 ## Self-check (on by default): detects changes, fails closed
 
-burgee pins the SHA-256 of its settings file, the plan envelope it names, and its own program files (the installed gate and scoring core packages) at start, and checks them before each decision, before each new prompt, and when the session ends ([`packages/proxy/src/integrity.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/src/integrity.ts)). On a change it prints one line, stops every session, refuses every later action and prompt (`self_changed`), and writes one signed `self_changed` record to the ledger when one is on. What that does and does not give you:
+burgee pins the SHA-256 of its settings file, the plan envelope, intent token files, and Pennant files it names, and its own program files (the installed gate and scoring core packages) at start, and checks them before each decision, before each new prompt, and when the session ends ([`packages/proxy/src/integrity.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/src/integrity.ts)). On a change it prints one line, stops every session, refuses every later action and prompt (`self_changed`), and writes one signed `self_changed` record to the ledger when one is on. What that does and does not give you:
 
 - **It detects changes to itself and fails closed. It is tamper-resistant only when run as a separate user.** The same operating-system user on the same machine can still change burgee: its program, its settings, its ledger and key. Nothing inside burgee can prevent that. The self-check turns such a change into a refusal of everything after it, nothing more. Real protection needs a privilege boundary: burgee's files owned by another user, so the agent's user cannot write them ([separate-user.md](separate-user.md)). CI checks that, with root owning a copy of the built gate and its settings, an agent's writes to both fail with `EACCES` and burgee keeps gating.
 - **Only after start.** A change made before burgee starts is pinned as if it were the real thing. Check a release before installing it ([VERIFY.md](VERIFY.md)).
@@ -137,6 +137,17 @@ burgee pins the SHA-256 of its settings file, the plan envelope it names, and it
 - **Between two decisions.** A change is found at the next check, not the moment it happens. What the agent does in between without asking is audited like any other unasked step.
 - **The check could be fooled only by a file whose bytes changed while its size, times, and inode stayed the same.** Files written within two seconds of the pin are hashed on every check, so that needs a change to the file's status-change time, which only root (or a changed system clock) can make.
 - **The ledger stays tamper-evident.** The `self_changed` record and the decisions after it are signed like the rest. An agent that can read the key (same user) can rewrite the whole chain; only a head hash kept off the machine shows that.
+
+## Pennants (signed update packs): what they do and do not cover
+
+A Pennant ([pennants.md](pennants.md)) is applied only when its Ed25519 signature verifies offline against a key pinned in burgee's own program (`PENNANT_KEYS`), and only if every change in it raises or adds. Anything else refuses the whole pack with one stderr line, and burgee runs on the base set (fail closed). No production key is pinned yet, so no pack applies with this build.
+
+- **A stolen Pennant key.** Whoever holds the private key can sign a pack burgee accepts. Because the loader takes only raises and additions, such a pack cannot let a step run that the base set asked about or refused, cannot change reason text, and cannot touch the allow lists. What it can do: make burgee ask about or refuse far more steps (a denial of service on the agent's work), raise a score on a signal it names, and add a pattern alternative that is slow on long input. Patterns in a pack are checked to compile, not timed; the base set's ReDoS tests do not run on a pack at load. Keep the key offline and used for nothing else; on a suspected theft, pin a new key and drop the old one in a release ([pennants.md](pennants.md#the-signing-key)). There is one key, not a threshold of several.
+- **A pinned key swapped in burgee's program.** `PENNANT_KEYS` is part of the installed program, so changing it is the same as changing burgee itself: check a release before installing it ([VERIFY.md](VERIFY.md)), and the self-check pins the program files at start.
+- **Rollback and replay of an older pack.** A pack's id is inside its signed bytes and must match its file name (`PN-2026-W51.json`), so an older signed pack cannot be passed off as a newer one under the newer name, and the same id listed twice is refused. burgee does **not** keep a record across runs of the newest pack it applied, so it does not refuse a `burgee.json` that lists only older packs, or one with a newer pack removed. Removing or swapping a listed pack means changing `burgee.json` or the pack files: an agent's step that does it is tier 3 and the self-check stops a running session; before start, whoever can write those files can do it. Since every pack only tightens, falling back to an older pack set loosens only back toward the base set. The ledger records which packs (ids and hashes) were in force for every decision, so a fallback shows there.
+- **Freeze.** burgee does not know which packs exist, so it cannot tell that a newer pack was withheld from the machine.
+- **What the base set already scores is not changed by a refused pack**, and a pack whose own drill steps miss is refused. Packs are applied together in id order; if their steps do not all hold together, all are refused.
+- **Only local files.** Nothing is fetched; where packs are published is not decided. A later fetch step would only write the files `burgee.json` names, and every check above would still run.
 
 ## Release provenance: what it proves
 

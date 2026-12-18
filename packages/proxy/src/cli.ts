@@ -169,7 +169,7 @@ if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
 const { spawn } = await import("node:child_process");
 const { Readable, Writable } = await import("node:stream");
 const { ndJsonStream } = await import("@agentclientprotocol/sdk");
-const { budgetStatePathOf, intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
+const { budgetStatePathOf, intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, pennantPaths, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
 const { jktOf, loadIntentKeys, verifyIntentToken } = await import("./intent-token.js");
 const { claimIntentToken, replayLockOf } = await import("./intent-replay.js");
 const { formatSelfChange, ownProgramFiles, pinSelf } = await import("./integrity.js");
@@ -216,9 +216,13 @@ if (/(^|\/)fx$/.test(agentCmd[0]!) && !agentCmd.includes("--ask") && !quiet)
 const { resolve } = await import("node:path");
 /* burgee's own files: its settings, its trace file, and the plan envelope the settings name, and a WAG grant file. Any change to them is tier 3. */
 const ledgerPaths = ledgerPathsOf(config, { ...(values.ledger ? { ledger: values.ledger } : {}), ...(values["trace-file"] ? { traceFile: values["trace-file"] } : {}) });
+/* Pennants: the update packs loadConfig applied (labels for the ledger), and a one-line note unless quiet. */
+const { appliedPennants, refusedPennantCount } = await import("./pennants.js");
+const pennantsApplied = appliedPennants();
+if (pennantsApplied.length && !quiet) process.stderr.write(`burgee: Pennants applied: ${pennantsApplied.map((l) => l.split("@")[0]).join(", ")}\n`);
 let ledger;
 try {
-  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}) }) : undefined;
+  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(pennantsApplied.length ? { pennants: pennantsApplied } : {}), ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}) }) : undefined;
 } catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
 /* An existing ledger that no longer verifies: say so loudly, even with --quiet, and keep going. The ledger is
    tamper-evident, not a lock: new records chain onto the file as found, and --verify-ledger still reports the break. */
@@ -234,11 +238,13 @@ if (config.selfCheck) {
       ...(configPath ? [{ path: configPath, role: "config" as const }] : []),
       ...(envelope ? [{ path: envelope, role: "config" as const }] : []),
       ...intentTokenPaths(configPath).filter((path) => existsSync(path)).map((path) => ({ path, role: "config" as const })),
+      ...pennantPaths(configPath).filter((path) => existsSync(path)).map((path) => ({ path, role: "config" as const })),
       ...ownProgramFiles().map((path) => ({ path, role: "program" as const })),
     ]);
   } catch (e) { process.stderr.write(`burgee: could not pin its own files for the self-check: ${(e as Error).message}\n`); process.exit(2); }
   if (ledger?.event) ledger.event({ type: "self_pinned", self: self.digest, config: self.counts.config, program: self.counts.program });
 }
+if (ledger?.event && (pennantsApplied.length > 0 || refusedPennantCount() > 0)) ledger.event({ type: "pennants", active: pennantsApplied, refused: refusedPennantCount() });
 /* A signed intent token: verified once, here, offline. A bad token is not an error: the gate runs on burgee.json's own
    plan (or none) and records why (fail closed). A bad key file is an error: it is burgee's own settings. */
 let intent: IntentResult | undefined;
@@ -276,7 +282,7 @@ if (intentCfg) {
     ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...pennantPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = traceMod && values["trace-file"] ? traceMod.traceToFile(values["trace-file"]) : undefined;
 const remote = remoteMod
   ? remoteMod.remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? remoteMod.PINNED_SCORE_ACTION : config.scoring.pin,

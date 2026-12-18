@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { scoreToolCall, type ToolCallFacts } from "./core/index.js";
-import { effectiveOf, loadConfig, parseConfig, planOf, type GateConfig } from "./config.js";
+import { effectiveOf, loadConfig, parseConfig, pennantPaths, planOf, type GateConfig } from "./config.js";
 import { gateStep } from "./gate-step.js";
 import { GLYPHS, VERBS, attackLine, sgr, whyText, wrapWords, type ColorRole, type Theme } from "./status.js";
 import { fileErrorText } from "./user-error.js";
@@ -27,7 +27,7 @@ const LABEL = 8, INDENT = " ".repeat(12), COLUMNS = 80;
 export function checkCommand(command: string, cfg: GateConfig, o: { cwd: string; configPath?: string; now?: number }): CheckResult {
   const facts: ToolCallFacts = { kind: "execute", name: "shell", title: "shell", rawInput: { command } };
   const eff = effectiveOf(cfg);
-  const s = scoreToolCall(facts, { cwd: o.cwd, routineCommands: eff.routineCommands, protectedPaths: o.configPath ? [o.configPath] : [] });
+  const s = scoreToolCall(facts, { cwd: o.cwd, routineCommands: eff.routineCommands, protectedPaths: o.configPath ? [o.configPath, ...pennantPaths(o.configPath)] : [] });
   const g = gateStep(s.tier, facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd: o.cwd, plan: planOf(cfg), now: o.now ?? Date.now(), tainted: false });
   const tier = g.tier;
   return { command, tier, decision: DECISION[tier], signals: [...s.signals], attack: [...s.attack].sort(), why: tier === 1 ? "" : whyText(`tier_${tier}`, s.signals), scoped: g.scoped };

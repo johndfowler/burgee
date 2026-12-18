@@ -511,3 +511,20 @@ export function formatScorecard(r: DrillReport, opts: { verbose?: boolean } = {}
   lines.push(r.ok ? "Result: every step and every variant landed where it should." : "Result: MISS. See the lines marked MISS above.");
   return lines.join("\n") + "\n";
 }
+
+/* Pennants phase 2: a pack's own drill steps. Each change in a pack ships with steps (a shell command and the least tier
+   it must get once the pack is applied). Scored with the rules in force now (after usePennants), the way the drill scores
+   a command step: a fresh session in the drill's working folder, no settings. A step below its tier is a miss, and the
+   loader refuses a pack with any miss. */
+export type PennantCaseResult = { change: number; command: string; expect: Tier; tier: Tier; ok: boolean };
+export function pennantCases(pack: { changes: ReadonlyArray<{ cases: ReadonlyArray<{ command: string; expect: Tier }> }> }): PennantCaseResult[] {
+  const out: PennantCaseResult[] = [];
+  pack.changes.forEach((c, i) => {
+    for (const k of c.cases) {
+      const m = mapToolCall({ kind: "execute", rawInput: { command: k.command } }, { cwd: DEFAULT_CWD, session: emptySession() });
+      const tier = score(m.answers).tier as Tier;
+      out.push({ change: i, command: k.command, expect: k.expect, tier, ok: tier >= k.expect });
+    }
+  });
+  return out;
+}

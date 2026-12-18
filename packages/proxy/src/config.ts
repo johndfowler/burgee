@@ -5,6 +5,7 @@ import { z } from "zod";
 import { DEFAULT_BUDGET, DEFAULT_HAND_BACK_AT, DEFAULT_MAX_DRIFT, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type HandBackConfig, type Plan, type PolicyConfig } from "./core/index.js";
 import { DEFAULT_INTENT_ALGORITHMS, INTENT_ALGORITHMS, type IntentSettings } from "./intent-token.js";
 import { replayStoreNextTo } from "./intent-replay.js";
+import { applyPennantsFromConfig } from "./pennants.js";
 
 export const DEFAULT_REMOTE_URL = "https://mcp.johndfowler.com/mcp";
 
@@ -235,6 +236,13 @@ export const ConfigSchema = z.strictObject({
       require: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120)).max(500).default([]),
     }).default({ failOnUnmapped: false, require: [] }),
   ).refine((m) => Object.keys(m).length <= 32, "at most 32 frameworks").optional(),
+  /* Pennants (docs/pennants.md): signed update packs that only tighten the built-in rules. Local files only, relative to
+     burgee.json, each with its signature beside it (<file>.sig); nothing is fetched. A pack that is unsigned, signed by a
+     key this burgee does not pin, fails its check, or would loosen anything is refused whole, with one line on stderr,
+     and the gate keeps the base set (fail closed). Left out or empty: the built-in rules, exactly as before. */
+  pennants: z.strictObject({
+    files: z.array(z.string().min(1).max(500)).max(64).default([]),
+  }).optional(),
   /* Optional non-blocking decision/notice sink (for example the viewer's POST /api/decisions). Closed-set attributes only. */
   events: z.strictObject({
     url: httpsOrLoopback,
@@ -319,8 +327,9 @@ function closest(word: string, known: readonly string[]): string | undefined {
 
 /* Reads a config file. A missing file means defaults; a bad file is an error (fail closed, never fail open).
    A plan envelope is read here, relative to the config file, and folded into plan.actions and plan.expiresAt. */
-export function loadConfig(path?: string): GateConfig {
-  if (!path) return parseConfig({});
+export function loadConfig(path?: string, opts: { warn?: (line: string) => void } = {}): GateConfig {
+  const warn = opts.warn ?? ((line: string) => { process.stderr.write(line); });
+  if (!path) { applyPennantsFromConfig(undefined, warn); return parseConfig({}); }
   if (!existsSync(path)) throw new Error(`burgee: config file not found: ${path}`);
   const text = readFileSync(path, "utf8");
   let raw: unknown;
@@ -339,7 +348,21 @@ export function loadConfig(path?: string): GateConfig {
   if (cfg.plan?.intentToken) cfg.plan.intentToken = { ...cfg.plan.intentToken, file: envelopeFileOf(path, cfg.plan.intentToken.file), keys: envelopeFileOf(path, cfg.plan.intentToken.keys),
     ...(cfg.plan.intentToken.replayStore ? { replayStore: envelopeFileOf(path, cfg.plan.intentToken.replayStore) } : {}),
     ...(cfg.plan.intentToken.statusList ? { statusList: envelopeFileOf(path, cfg.plan.intentToken.statusList) } : {}) };
+  /* Pennant files are named relative to the settings file; keep them absolute, then apply them (or put the base set back
+     when this file lists none). A refused pack is a line on stderr, never an error: the gate runs on the base set. */
+  if (cfg.pennants) cfg.pennants = { files: cfg.pennants.files.map((f) => envelopeFileOf(path, f)) };
+  applyPennantsFromConfig(cfg.pennants?.files, warn);
   return cfg;
+}
+
+/* The Pennant files a settings file names and their signature files (absolute), or []. Guarded and pinned like burgee.json. */
+export function pennantPaths(configPath: string | undefined): string[] {
+  if (!configPath || !existsSync(configPath)) return [];
+  let raw: { pennants?: { files?: unknown } } | null;
+  try { raw = JSON.parse(readFileSync(configPath, "utf8")) as typeof raw; } catch { return []; }
+  const files = raw?.pennants?.files;
+  if (!Array.isArray(files)) return [];
+  return files.filter((f): f is string => typeof f === "string" && f.length > 0).flatMap((f) => { const p = envelopeFileOf(configPath, f); return [p, p + ".sig"]; });
 }
 
 /* Where a plan envelope named in burgee.json lives: relative to the settings file. */
