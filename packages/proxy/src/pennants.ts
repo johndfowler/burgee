@@ -18,9 +18,9 @@
    refused. A refused pack never changes a rule: the gate keeps the base set plus the packs that passed (fail closed),
    and says so in one line on stderr, even with --quiet.
 
-   The signing key is a dedicated Pennant key, not the release key or a ledger key. PENNANT_KEYS is empty on purpose: no
-   production key has been made yet, so no pack verifies with this build. docs/pennants.md says how the maintainer makes
-   the key offline and pins its public half here. */
+   The signing key is a dedicated Pennant key, not the release key or a ledger key. PENNANT_KEYS pins one key, id
+   1d6e1d2897eda816: its public half is below; its private half is kept offline by the maintainer and is never in this
+   repository or in CI. docs/pennants.md says how the key was made and how anyone can check the pinned id. */
 import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -31,8 +31,10 @@ import { activePennants, pennantCases, pennantProblems, usePennants, comparePenn
    the decision ledger uses) and the base64 SPKI DER itself. */
 export type PennantKey = { id: string; spki: string };
 
-/* The production Pennant keys. Empty until the maintainer makes the dedicated key (docs/pennants.md, "The signing key"). */
-export const PENNANT_KEYS: readonly PennantKey[] = [];
+/* The production Pennant keys: the dedicated Pennant key, kept offline (docs/pennants.md, "The signing key"). */
+export const PENNANT_KEYS: readonly PennantKey[] = [
+  { id: "1d6e1d2897eda816", spki: "MCowBQYDK2VwAyEAvdWWK5GexjsokQ6AHfWfl2WfbycJ9PUV3qXxW+gPswg=" },
+];
 
 /* The largest pack file and signature file burgee reads. */
 export const MAX_PACK_BYTES = 1024 * 1024;

@@ -2,7 +2,7 @@
 
 burgee's built-in rules are data: the base set, [`packages/core/pennants/base.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/pennants/base.json) ([design: rules as data](design.md#rules-as-data-the-base-set-and-pennants)). A **Pennant** is an update pack on top of the base set. It can add to the rules and raise scores; it can never loosen anything. burgee loads a Pennant only from a local file, checks its signature offline against a public key built into burgee, and refuses the whole pack on any fault.
 
-Status (unreleased, on main): the loader, the signature check, the tighten-only rules, the drill check, and the ledger record are built and tested. **No Pennant verifies with this build yet**: the list of pinned Pennant keys is empty until the maintainer makes the dedicated signing key ([below](#the-signing-key)). Pack releases and where packs are published come next ([what is not built](#what-is-not-built-yet)).
+Status (unreleased, on main): the loader, the signature check, the tighten-only rules, the drill check, and the ledger record are built and tested. This build pins one Pennant key, the dedicated signing key with id `1d6e1d2897eda816` ([below](#the-signing-key)), so a pack signed with it verifies; no signed pack has been published yet. Pack releases and where packs are published come next ([what is not built](#what-is-not-built-yet)).
 
 Without a `pennants` block in `burgee.json`, nothing changes: burgee scores every step exactly as before, and its output is byte for byte the same.
 
@@ -21,7 +21,7 @@ Every host that reads `burgee.json` applies them the same way: the ACP gate, `bu
 When a pack is refused, burgee prints one line on stderr, even with `--quiet`, and runs on the base set plus any listed packs that passed:
 
 ```
-burgee: Pennant refused, its rules not applied (unknown_key): /repo/pennants/PN-2026-W51.json: signed by key 3f2a…, and this burgee pins no Pennant key yet
+burgee: Pennant refused, its rules not applied (unknown_key): /repo/pennants/PN-2026-W51.json: signed by key 3f2a…, which this burgee does not pin
 ```
 
 When packs apply, the gate prints `burgee: Pennants applied: PN-2026-W51, PN-2026-W51.1` (not with `--quiet`).
@@ -94,13 +94,42 @@ A label is the pack id and the first 16 hex characters of the SHA-256 of the pac
 
 ## The signing key
 
-Pennants are signed with a **dedicated Pennant key**: an Ed25519 key used for nothing else (not the release key, not a ledger key). The private key lives offline and never goes in the repository or in CI. burgee holds only public keys, in `PENNANT_KEYS` in [`packages/proxy/src/pennants.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/src/pennants.ts). That list is empty in this build, on purpose.
+Pennants are signed with a **dedicated Pennant key**: an Ed25519 key used for nothing else (not the release key, not a ledger key). The private key lives offline and never goes in the repository or in CI. burgee holds only public keys, in `PENNANT_KEYS` in [`packages/proxy/src/pennants.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/src/pennants.ts).
 
-What the maintainer does by hand, once, on a machine that stays offline for it:
+### The pinned key
+
+This build pins one key (on main since 2026-12-18; it ships in the next release):
+
+| Key id | Public key (base64 SPKI DER) |
+| --- | --- |
+| `1d6e1d2897eda816` | `MCowBQYDK2VwAyEAvdWWK5GexjsokQ6AHfWfl2WfbycJ9PUV3qXxW+gPswg=` |
+
+The same public key as a PEM file:
+
+```
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAvdWWK5GexjsokQ6AHfWfl2WfbycJ9PUV3qXxW+gPswg=
+-----END PUBLIC KEY-----
+```
+
+The key id is the first 16 hex characters of the SHA-256 of the base64 text above, so anyone can check that the id matches the key, with Node.js or with OpenSSL:
+
+```sh
+node -e 'const c=require("node:crypto");const s="MCowBQYDK2VwAyEAvdWWK5GexjsokQ6AHfWfl2WfbycJ9PUV3qXxW+gPswg=";console.log(c.createPublicKey({key:Buffer.from(s,"base64"),format:"der",type:"spki"}).asymmetricKeyType, c.createHash("sha256").update(s).digest("hex").slice(0,16))'
+# ed25519 1d6e1d2897eda816
+printf %s 'MCowBQYDK2VwAyEAvdWWK5GexjsokQ6AHfWfl2WfbycJ9PUV3qXxW+gPswg=' | openssl dgst -sha256 -r | cut -c1-16
+# 1d6e1d2897eda816
+```
+
+Save the PEM block as `pennant-key.pub.pem` and `node scripts/pennant.mjs --key-id pennant-key.pub.pem` prints the same id and entry. A pack's `.sig` names the key it was signed with in its `"key"` field; a pack whose `.sig` names any other id is refused as `unknown_key`. The test suite checks that the pinned id is the id of the pinned public key ([`packages/proxy/test/pennants.test.ts`](https://github.com/johndfowler/burgee/blob/main/packages/proxy/test/pennants.test.ts)).
+
+### How the key was made and how packs are signed
+
+The maintainer made the key by hand, on a machine kept offline for it:
 
 1. Make the key: `openssl genpkey -algorithm ed25519 -out pennant-key.pem` (OpenSSL 3), then `openssl pkey -in pennant-key.pem -pubout -out pennant-key.pub.pem`. Keep `pennant-key.pem` offline, with a backup copy kept apart from it.
 2. Print the key id and the entry to pin: `node scripts/pennant.mjs --key-id pennant-key.pub.pem`.
-3. Pin it: add that entry to `PENNANT_KEYS` in a pull request, with the public key file. From the release that carries it, packs signed with the key verify.
+3. Pin it: add that entry to `PENNANT_KEYS` in a pull request. From the release that carries it, packs signed with the key verify.
 4. Sign each pack on the offline machine: `node scripts/pennant.mjs --sign PN-2026-W51.json --key pennant-key.pem` writes `PN-2026-W51.json.sig`. Then check it with `burgee drill --check` on a `burgee.json` that lists it.
 
 Without the script, the signature is an Ed25519 signature over the bytes `burgee pennant v1` and one zero byte, followed by the pack file's bytes, in base64, in a `.sig` file of the shape above; any Ed25519 tool that signs a raw message can make it.

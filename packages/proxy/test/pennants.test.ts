@@ -1,6 +1,7 @@
 /* Pennants phase 2: signed update packs from local files, applied tighten-only, refused whole on any fault (fail closed).
-   Every key here is a throwaway made in the test; no private key is committed, and the production key list is empty. */
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+   Every signing key here is a throwaway made in the test; no private key is committed. The production list pins only the
+   public half of the dedicated Pennant key, whose private half is kept offline. */
+import { createPublicKey, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -123,9 +124,27 @@ describe("every fault refuses the whole pack and keeps the base set", () => {
 });
 
 describe("the production key list", () => {
-  it("is empty until the maintainer pins the dedicated Pennant key, so no pack verifies with this build", () => {
-    expect(PENNANT_KEYS).toEqual([]);
+  it("pins one key, the dedicated Pennant key 1d6e1d2897eda816: an Ed25519 public key whose id is its pennantKeyId", () => {
+    expect(PENNANT_KEYS).toHaveLength(1);
+    const pinned = PENNANT_KEYS[0]!;
+    expect(pinned.id).toBe("1d6e1d2897eda816");
+    const pub = createPublicKey({ key: Buffer.from(pinned.spki, "base64"), format: "der", type: "spki" });
+    expect(pub.asymmetricKeyType).toBe("ed25519");
+    expect(pennantKeyId(pub)).toBe(pinned.id);
+    expect(pub.export({ type: "spki", format: "der" }).toString("base64")).toBe(pinned.spki);
+  });
+  it("the stock build refuses a pack signed by a key it does not pin (a throwaway key made here)", () => {
+    expect(PENNANT_KEYS.map((k) => k.id)).not.toContain(signer.key.id);
     const r = readPennant(write(goodPack()));
+    expect(r).toMatchObject({ problem: "unknown_key" });
+    expect((r as { detail: string }).detail).toContain(`signed by key ${signer.key.id}, which this burgee does not pin`);
+  });
+  it("the stock build refuses a throwaway signature that claims the pinned key's id", () => {
+    const r = readPennant(write(goodPack(), { keyId: PENNANT_KEYS[0]!.id }));
+    expect(r).toMatchObject({ problem: "bad_signature" });
+  });
+  it("with an empty list, the refusal says this burgee pins no Pennant key", () => {
+    const r = readPennant(write(goodPack()), []);
     expect(r).toMatchObject({ problem: "unknown_key" });
     expect((r as { detail: string }).detail).toContain("pins no Pennant key yet");
   });
@@ -146,7 +165,7 @@ describe("burgee.json", () => {
     expect(activePennants()).toEqual([]);
     expect(pennantPaths(p)).toEqual([]);
   });
-  it("names pack files relative to itself; with no pinned key the pack is refused in one stderr line and the base set stays", () => {
+  it("names pack files relative to itself; signed by a key the stock build does not pin, the pack is refused in one stderr line and the base set stays", () => {
     const d = cfgDir();
     const pack = JSON.stringify(goodPack(), null, 2);
     writeFileSync(join(d, "pennants", "PN-2026-W51.json"), pack);
