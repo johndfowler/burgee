@@ -137,6 +137,10 @@ What a team can do instead:
 
 Pi has no permission system and no pre-action hook, so there is no setting to put a team preset in and nothing for burgee to answer ([Pi: no host mode](../README.md#pi-no-host-mode), [Pi security doc](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md)). Where Pi runs on its own, the guard is the sandbox or container you run it in ([Pi containerization](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/containerization.md)). burgee guards only the steps another gated agent takes toward Pi: starting Pi at all asks (`ungated_agent`), and turning off its trust question, writing its extensions and settings, or reading its login store is refused or asks ([harness hooks](harness-hooks.md)).
 
+### Agents through ACS, and other agents
+
+`burgee acs` (experimental) answers an OWASP Agent Control Standard adapter as its Guardian ([other agents through ACS](../README.md#other-agents-through-acs-experimental)). The agent behind the adapter is the host, and any managed settings it has are its own, so burgee has no team preset for ACS. Gemini CLI, Cursor, opencode, and other coding agents have no burgee hook or adapter in this repository, so there is no preset for them either. burgee sees them only as steps a gated agent takes toward them: starting Gemini CLI or opencode with its approvals off is refused (`full_access`, tier 3), and writing their settings, rules, or MCP server lists (`.gemini/settings.json`, Cursor rules, `.cursor/mcp.json`) asks, or is refused when the file runs a command on its own ([how an action is scored](../README.md#how-an-action-is-scored)).
+
 ## What this does not do
 
 - **It does not deploy anything.** It writes one file on this machine, or prints the preset. Getting the file and burgee onto every machine (device management, the Claude or ChatGPT admin console, an image you build) is yours.
