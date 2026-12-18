@@ -118,6 +118,19 @@ The preset leaves three Claude Code switches off. On day one, with an empty allo
 
 In that order: fill the allowlist, check on each kind of machine your team uses that a request to a listed host works and one to an unlisted host is refused, then turn the switches on in managed settings (or `requirements.toml`). burgee's hook still scores each command either way; these switches decide what the sandbox lets through.
 
+## Other hosts
+
+A team preset is written only where the host has managed or administrator settings to write it into: Claude Code and Codex, above. For the other hosts burgee works with, this section says what exists and what a team can do instead.
+
+### fx
+
+fx has no managed or administrator settings layer, so there is no team preset to write. Its permission mode and rules live in each person's `~/.fx/settings.json` (globally or per workspace; a project's `.fx.json` cannot define rules), and a command-line flag or `FX_PERMISSION_MODE` overrides the file for one process ([permissions](https://fx.sh/docs/configure-fx/permissions), [configuration](https://fx.sh/docs/configure-fx/configuration), checked 2026-12-17). Nothing an administrator writes keeps a person out of `full-access`.
+
+What a team can do instead:
+
+- Start fx through burgee in ask mode (`burgee -- fx acp --ask`). burgee refuses to start fx with `--full-access` or `--yolo`, and refuses a tool call that switches fx's checks off (`full_access`, tier 3) ([use it with fx](../README.md#use-it-with-fx)).
+- Add deny rules for secret files to each person's `~/.fx/settings.json` (`read`, `glob`, `grep`): fx's own read tool never asks, so burgee cannot stop it first ([limits](../README.md#limits-and-threat-model)).
+
 ## What this does not do
 
 - **It does not deploy anything.** It writes one file on this machine, or prints the preset. Getting the file and burgee onto every machine (device management, the Claude or ChatGPT admin console, an image you build) is yours.
