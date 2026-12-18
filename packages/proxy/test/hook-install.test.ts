@@ -304,6 +304,8 @@ describe("team preset for Codex: requirements.toml", () => {
     expect(p.allowed_approval_policies).not.toContain("never");
     expect(p.allowed_sandbox_modes).not.toContain("danger-full-access");
     expect(JSON.stringify(p)).not.toMatch(/https?:|\.com\b|\.org\b|\.io\b/);
+    // no deny-read glob from "/": Codex CLI 0.178.0 on Linux refuses to start a session with one
+    expect((p as unknown as { permissions: { filesystem: { deny_read: string[] } } }).permissions.filesystem.deny_read.filter((x) => x.startsWith("/"))).toEqual([]);
     // the documented OFF-by-default knob stays off: the managed allowlist is not exclusive
     expect("managed_allowed_domains_only" in p.network_proxy).toBe(false);
   });
@@ -347,7 +349,7 @@ describe("team preset for Codex: requirements.toml", () => {
     expect("default_permissions" in m).toBe(false); // :workspace is not allowed by this file, so no default is set
     expect(m.allow_managed_hooks_only).toBe(true);
     expect(m.features).toEqual({ hooks: true, plugins: false });
-    expect((m.permissions!.filesystem as Obj).deny_read).toEqual(expect.arrayContaining(["~/.ssh", "/srv/secrets/**", "~/.aws", "/**/.env"]));
+    expect((m.permissions!.filesystem as Obj).deny_read).toEqual(expect.arrayContaining(["~/.ssh", "/srv/secrets/**", "~/.aws", "~/.npmrc"]));
     expect(((m.permissions!.filesystem as Obj).deny_read as string[]).filter((x) => x === "~/.ssh")).toHaveLength(1);
     expect((m.rules!.prefix_rules as Obj[])[0]).toEqual({ pattern: [{ token: "rm" }], decision: "forbidden" });
     expect(m.rules!.prefix_rules).toHaveLength(2);

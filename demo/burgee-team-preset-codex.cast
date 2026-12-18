@@ -112,7 +112,7 @@
 [4.56,"o","  + allow_managed_hooks_only  true\r\n"]
 [4.62,"o","  + allowed_permission_profiles  {\":read-only\":true,\":workspace\":true}\r\n"]
 [4.68,"o","  + features.hooks  true\r\n"]
-[4.74,"o","  + permissions.filesystem.deny_read  [\"~/.ssh\",\"~/.gnupg\",\"~/.aws\",\"~/.azure\",\"~/.config/gcloud\",\"~/.kube\",\"~/.docker/config.json\",\"~/.config/gh\",\"~/.git-credentials\",\"~/.netrc\",\"~/.npmrc\",\"/**/.env\",\"/**/.env.*\",\"/**/*.pem\",\"/**/*.key\"]\r\n"]
+[4.74,"o","  + permissions.filesystem.deny_read  [\"~/.ssh\",\"~/.gnupg\",\"~/.aws\",\"~/.azure\",\"~/.config/gcloud\",\"~/.kube\",\"~/.docker/config.json\",\"~/.config/gh\",\"~/.git-credentials\",\"~/.netrc\",\"~/.npmrc\"]\r\n"]
 [4.8,"o","  + rules.prefix_rules  [{\"pattern\":[{\"any_of\":[\"curl\",\"wget\",\"nc\",\"ncat\"]}],\"decision\":\"forbidden\",\"justification\":\"Team preset: network fetch tools are not run by the agent. Ask an administrator to allow what you need.\"}]\r\n"]
 [4.86,"o","  + network_proxy.enabled  true\r\n"]
 [4.92,"o","  + hooks.managed_dir  \"/opt/burgee/bin\"\r\n"]

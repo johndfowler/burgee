@@ -232,12 +232,15 @@ export const CODEX_STRICT: Readonly<Record<string, unknown>> = {
   "experimental_network.enabled": true, // the documented alias of [network_proxy]; one name per file
 };
 
-/* Credential files, the same set as the Claude Code preset's Read deny rules. Path forms from the managed-configuration
-   page ("Enforce deny-read requirements"): absolute globs, or paths under the home folder with "~". */
+/* Credential files under the home folder, the same as the Claude Code preset's home-folder Read deny rules (path form
+   "~/..." from the managed-configuration page, "Enforce deny-read requirements"). The Claude preset's any-depth globs
+   for .env, .env.*, .pem, and .key files are left out: Codex CLI 0.178.0 on Linux refuses to start a session with a
+   glob that starts at the root folder ("cannot be safely expanded; use a pattern with a non-root directory prefix",
+   checked 2026-12-17 against the real CLI, offline), and a glob under "~" is expanded by a scan of the home folder
+   with no depth limit before the sandbox starts. burgee's hook still refuses a direct read of those files (tier 3). */
 export const CODEX_DENY_READ: readonly string[] = [
   "~/.ssh", "~/.gnupg", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.kube", "~/.docker/config.json", "~/.config/gh",
   "~/.git-credentials", "~/.netrc", "~/.npmrc",
-  "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key",
 ];
 
 /* curl, wget, nc, ncat forbidden, as the Claude Code preset's Bash deny rules. Requirements rules may only prompt or
