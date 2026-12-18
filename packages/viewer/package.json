@@ -21,7 +21,7 @@
     "@johndfowler/burgee": "workspace:*",
     "@johndfowler/burgee-core": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
-    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/react": "0.1.0-beta.24",
     "@vercel/analytics": "^2.0.1",
     "@vercel/config": "^0.15.2",
