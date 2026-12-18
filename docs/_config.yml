@@ -4,8 +4,13 @@
 title: burgee
 description: A host-agnostic, deterministic blast-radius gate for coding agents. Documentation for burgee 1.x.
 theme: jekyll-theme-primer
-# Link previews: the social card (summary_large_image) instead of GitHub's generic one.
-image: /assets/social-preview.png
+# Link previews: the social card (summary_large_image) instead of GitHub's generic one. jekyll-seo-tag reads
+# page.image, not a site-level image key, so every page gets it through front matter defaults.
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: /assets/social-preview.png
 plugins:
   - jekyll-relative-links
   - jekyll-readme-index
