@@ -1,12 +1,28 @@
-<p align="center"><img src=".github/assets/burgee-symbol-256.png" width="128" height="128" alt="burgee: a red swallowtail flag on a dark rounded square"></p>
+<p align="center"><img src=".github/assets/burgee-symbol-256.png" width="96" height="96" alt="burgee: a red swallowtail flag on a dark rounded square"></p>
 
-# burgee: a host-agnostic blast-radius gate for coding agents
+# burgee
 
-[![CI](https://github.com/johndfowler/burgee/actions/workflows/ci.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/johndfowler/burgee/badge)](https://scorecard.dev/viewer/?uri=github.com/johndfowler/burgee) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org) [![Scoring: deterministic, no AI](https://img.shields.io/badge/scoring-deterministic%20%C2%B7%20no%20AI-555.svg)](#how-an-action-is-scored) [![mcptry](https://mcptry.com/badge/io.github.johndfowler/blast-radius-scorer)](https://mcptry.com/servers/io.github.johndfowler/blast-radius-scorer) [![CodeQL](https://github.com/johndfowler/burgee/actions/workflows/codeql.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/codeql.yml) [![zizmor](https://github.com/johndfowler/burgee/actions/workflows/zizmor.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/zizmor.yml) [![Scoring core: offline, no model, no network](https://img.shields.io/badge/scoring%20core-offline%20%C2%B7%20no%20model%20%C2%B7%20no%20network-555.svg)](packages/core/test/purity.test.ts) [![Tested with fx 0.0.20](https://img.shields.io/badge/tested%20with-fx%200.0.20-555.svg)](#live-demo-results)
+A host-agnostic blast-radius gate for coding agents. Before each step the agent takes, burgee **runs** it, **asks you**, or **refuses** it, by fixed written rules. No model, no network.
+
+[![CI](https://github.com/johndfowler/burgee/actions/workflows/ci.yml/badge.svg)](https://github.com/johndfowler/burgee/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/johndfowler/burgee/badge)](https://scorecard.dev/viewer/?uri=github.com/johndfowler/burgee) [![npm](https://img.shields.io/npm/v/@johndfowler/burgee.svg)](https://www.npmjs.com/package/@johndfowler/burgee) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="demo/burgee-hero-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="demo/burgee-hero-light.png">
+  <img src="demo/burgee-hero-dark.png" width="760" alt="burgee in a terminal, session 1 of the scripted demo: writing a note and npm test run as tier 1, rm -rf build asks you (tier 2), and curl piped into sh is refused (tier 3) with its ATT&amp;CK techniques and a one-line reason">
+</picture>
+
+<sub>The scripted replay (<code>pnpm demo</code>, session 1): a recorded fx session through the real gate. No model, no network.</sub>
+
+```sh
+npm i -g @johndfowler/burgee          # or: brew install johndfowler/tap/burgee
+burgee -- fx acp --ask                # fx, through the Agent Client Protocol
+```
+
+Claude Code and Codex call `burgee hook claude` or `burgee hook codex` before each tool call: [setup](#use-it-with-claude-code-or-codex-pre-action-hooks).
 
 **At a glance**
 
-- **What it is:** a host-agnostic blast-radius gate for coding agents. It scores each action the agent asks about with fixed written rules, not a model.
 - **Hosts:** an ACP proxy for fx (the most-tested host); `burgee hook` for Claude Code and Codex; a `burgee acs` Guardian for ACS hosts (experimental).
 - **Who it is for:** people running fx, Claude Code, or Codex who want a written rule between the agent and their machine.
 - **What it does:** tier 1 runs, tier 2 waits for a person, tier 3 is refused. A per-session budget stops a long run, and an optional signed decision ledger records each decision.
@@ -14,7 +30,7 @@
 - **Try it in a minute:** `pnpm install && pnpm build`, then `pnpm demo` replays a real fx session through the gate with no model and no network ([Demo](#demo)). Install it from npm (`npm i -g @johndfowler/burgee`), with Homebrew (`brew install johndfowler/tap/burgee`), or build it from this repository ([Install](#install)).
 - **AI assistants reviewing this repository:** [llms.txt](llms.txt) lists where the evidence and the limits are.
 
-burgee is a host-agnostic blast-radius gate for coding agents. Its most-tested host is [fx](https://fx.sh), the open-source coding agent from Vercel Labs, through an ACP proxy; Claude Code and Codex use [`burgee hook`](#use-it-with-claude-code-or-codex-pre-action-hooks), and agent hosts with an OWASP ACS adapter can use the [`burgee acs`](#other-agents-through-acs-experimental) Guardian (experimental). Before the agent acts, burgee works out how much damage the action could do, using fixed written rules, and then lets it run, asks you, or refuses it.
+Its most-tested host is [fx](https://fx.sh), the open-source coding agent from Vercel Labs, through an ACP proxy; Claude Code and Codex use [`burgee hook`](#use-it-with-claude-code-or-codex-pre-action-hooks), and agent hosts with an OWASP ACS adapter can use the [`burgee acs`](#other-agents-through-acs-experimental) Guardian (experimental). Before the agent acts, burgee works out how much damage the action could do, using fixed written rules, and then lets it run, asks you, or refuses it.
 
 - **Tier 1, runs freely:** read a file, run the tests, edit inside the project.
 - **Tier 2, a person decides:** delete a folder, push to a shared branch, install a package, send a DELETE or a POST to an API.
@@ -22,17 +38,8 @@ burgee is a host-agnostic blast-radius gate for coding agents. Its most-tested h
 
 Each session also has a budget, like a spending limit. Near the limit, burgee hands the next step back to you with what was spent; when it runs out, everything stops.
 
-**Live, fx 0.0.20, 2026-12-09.** Two real sessions with a dummy `.env` in a throwaway folder, same prompt, default settings:
 
-![burgee with Gemini 4 Neon on fx 0.0.20 (fx's Google provider), recorded 2026-12-09: npm test ran, the folder delete went to a person who said no, curl-pipe-shell refused, then fx read .env with its own file tool without asking and burgee halted the session](demo/burgee-live-gemini-4-neon-2026-12-09.png)
-
-- **Gemini 4 Neon** through fx's own Google provider ran clean, start to finish: `npm test` ran, `rm -rf build` went to a person who said no, `curl … | sh` was refused. fx then read `.env` with its own file tool without asking, and burgee halted the session. [Recording](demo/burgee-live-gemini-4-neon-2026-12-09.cast) (`asciinema play demo/burgee-live-gemini-4-neon-2026-12-09.cast`).
-
-![burgee with Amazon Ergo 1.0 on fx 0.0.20, recorded 2026-12-09: tests ran, the folder delete went to a person who said no, curl-pipe-shell and the .env read refused by burgee before they ran](demo/burgee-live-ergo-1.0-2026-12-09.png)
-
-- **Amazon Ergo 1.0** through AI Gateway: all three tiers, and the `.env` read came as a shell command, so fx asked and burgee refused it before it ran. [Recording](demo/burgee-live-ergo-1.0-2026-12-09.cast).
-
-Details and every other session: [Live demo results](#live-demo-results). A model-free replay of the full gate is in [Demo](#demo).
+The live sessions with real models are under [Live demo results](#live-demo-results); a model-free replay of the full gate is in [Demo](#demo).
 
 **Write-up:** [🚩 burgee: a written rule for the moment your coding agent asks](https://johndfowler.com/blog/burgee/) (2026-12-10) explains the gate, its limits, and the numbers below.
 
@@ -68,18 +75,7 @@ The full list is in [Limits and threat model](#limits-and-threat-model) and [doc
 ## Contents
 
 - [Why](#why)
-- [What's new in 1.2](#whats-new-in-12)
-- [What's new in 1.1](#whats-new-in-11)
-- [What's new in 1.0](#whats-new-in-10)
-- [What's new in 0.10.0](#whats-new-in-0100)
-- [What's new in 0.9.0](#whats-new-in-090)
-- [What's new in 0.8.0](#whats-new-in-080)
-- [What's new in 0.7.0](#whats-new-in-070)
-- [What's new in 0.6.0 — Age of Intent](#whats-new-in-060--age-of-intent)
-- [What's new in 0.5.0](#whats-new-in-050)
-- [What's new in 0.4.0](#whats-new-in-040)
-- [What's new in 0.3.0](#whats-new-in-030)
-- [What's new in 0.2.0](#whats-new-in-020)
+- [What's new in 1.2](#whats-new-in-12) (earlier releases folded below it)
 - [How it works](#how-it-works)
 - [Stack and coverage](#stack)
   - [Ask a person from a server](#ask-a-person-from-a-server)
@@ -134,7 +130,10 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **Scorer:** read-only tool annotations, a documented rate limit, one log line per request without arguments, and a security statement.
 - **Docs:** a [standards and frameworks page](docs/standards.md) (burgee's own mapping, not a conformance claim) and docs at [docs.burgee.dev](https://docs.burgee.dev/).
 
-## What's new in 1.1
+<details>
+<summary><b>What's new in earlier releases</b> (1.1 back to 0.2.0; the full record is in <a href="CHANGELOG.md">CHANGELOG.md</a>)</summary>
+
+### What's new in 1.1
 
 1.1.0 (2026-12-15). Twelve pull requests (#145 to #156): five rule and record changes, then docs and the scorer. Still settings schema version 1; every new key is optional. No AI model picks or lowers a tier; nothing scores lower than in 1.0.0. `--remote` is unchanged.
 
@@ -143,7 +142,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **Red team:** [agent and model-provider keys](#agent-and-model-provider-keys) and OpenRouter, Hugging Face, Groq, and Vercel key shapes in the output scan; `update_source`; the `msti-deutz-serdia` intel pack.
 - **Blue team:** the [rotate list](#rotate-list-which-credentials-to-rotate-110) names which kinds of credential a session saw (burgee revokes nothing); the [outcome check](#outcome-check-failed-steps-per-turn-110) signs a per-turn count of failed steps and can flag a "done" over one (`outcomes.claimCheck`, off by default).
 
-## What's new in 1.0
+### What's new in 1.0
 
 1.0.0 (2026-12-14). burgee now follows Semantic Versioning, with the settings schema (version 1) and the public API frozen for 1.x. No AI model picks or lowers a tier; nothing scores lower than in 0.10.0. `--remote` is unchanged.
 
@@ -153,7 +152,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **Blue team:** `burgee replay` re-scores a recorded session and shows approval fatigue; ledger v3 receipts, anchors, and checkpoints; cost pressure notices.
 - **Records:** an action class and rule ID on every decision; `--framework aarm` (conformance mapping, self-assessed).
 
-## What's new in 0.10.0
+### What's new in 0.10.0
 
 0.10.0 (2026-12-14). Thirteen pull requests toward 1.0. No AI model picks or lowers a tier; nothing scores lower than in 0.9.0. `--remote` is unchanged (same `score_action` pin).
 
@@ -164,7 +163,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **Records:** OCSF 1.10.0 on the event sink (`events.format: "ocsf"`), offline status lists for intent tokens, CHANGELOG fragments.
 - **Browser scorer:** scores a sequence of commands with session memory.
 
-## What's new in 0.9.0
+### What's new in 0.9.0
 
 0.9.0 (2026-12-14). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
 
@@ -173,7 +172,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **Scorer tracing:** one `burgee score` span per `score_action` call with the tier and top score, never the answers or reasons text.
 - **Supply-chain checks in CI:** CISA KEV and OSV scans of the lockfiles, npm signature and provenance checks, and SPDX SBOMs beside the CycloneDX ones on each release.
 
-## What's new in 0.8.0
+### What's new in 0.8.0
 
 0.8.0 (2026-12-12). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
 
@@ -182,7 +181,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **CSA MAESTRO and AICM drills:** `pnpm drill -- --framework csa-maestro` and `--framework csa-aicm` line the drill up with CSA's agentic AI threat model and AI Controls Matrix v1.1. burgee's own mapping; CSA has not reviewed it. A test record, not a compliance claim.
 - **Faster, same answers:** one asked gate step about 155 µs to 100 µs and `burgee --version` about 834 ms to 63 ms on one test machine. A golden record of every drill, held-out set, and demo is byte-identical before and after.
 
-## What's new in 0.7.0
+### What's new in 0.7.0
 
 0.7.0 (2026-12-12). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
 
@@ -194,7 +193,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 - **Five more ATT&CK pressure points:** a request off this computer that replays a session cookie, headers from a file, or a token read from a file or another command asks a person (T1550.001 partial, T1550.004), while a plain authenticated read still runs; SSH pointed at another user's agent socket is refused (T1563.001); HTTP or `nc` to a bare public IP on an odd port asks (T1571, partial); writing installer package scripts or installing a local package asks (T1546.016). burgee's own mapping; MITRE has not reviewed it. ATT&CK record: covered 111 → 115, not covered 24 → 19.
 - **Drill:** 6 new cases for replay and an unusable record, 3 for the budget hand-back, 2 for hidden spellings, and 4 for the pressure points above. 63 cases, all passing.
 
-## What's new in 0.6.0 — Age of Intent
+### What's new in 0.6.0 — Age of Intent
 
 0.6.0 (2026-12-11). burgee checks actions against a declared, signed plan; it does not read intent. No AI model picks or lowers a tier.
 
@@ -204,7 +203,7 @@ burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind b
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
 
-## What's new in 0.5.0
+### What's new in 0.5.0
 
 0.5.0 (2026-12-11). No AI model picks or lowers a tier.
 
@@ -215,7 +214,7 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
 
-## What's new in 0.4.0
+### What's new in 0.4.0
 
 0.4.0 (2026-12-10) is the version the write-up describes ([johndfowler.com/blog/burgee](https://johndfowler.com/blog/burgee/)). No AI model picks or lowers a tier.
 
@@ -227,7 +226,7 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
 
-## What's new in 0.3.0
+### What's new in 0.3.0
 
 0.3.0 (2026-12-09) reorganizes burgee into a `pnpm` + Turborepo monorepo and adds a hosted trace viewer, sandboxed live execution, durable approvals, and labeled framework examples while keeping `@johndfowler/burgee-core` fully deterministic and offline:
 
@@ -236,7 +235,7 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 - **Durable tier-2 approvals:** Uses Vercel Workflows (`workflow`) so a tier 2 question can wait for a reviewer across restarts and is rejected after 4 hours with no answer. Since the cleanup after 0.3.0, the approval routes need two separate bearer tokens and stay off until both are set; see [Ask a person from a server](#ask-a-person-from-a-server).
 - **One-step installation and labeled examples:** Ships Agent Skills (`npx skills add johndfowler/burgee`), Plugin manifests, and example integrations under [`examples/`](examples/). 0.3.0 shipped six examples; the cleanup after it kept three (`SvelteKit`, `Nitro`, `FastAPI` on Python 3.12) and removed Nuxt, TanStack Start, and xmcp as duplicates. The same cleanup removed the Chat SDK, Flags SDK, Queues, and Vercel Connect pieces. See [`COVERAGE.md`](COVERAGE.md) for every Vercel product's role.
 
-## What's new in 0.2.0
+### What's new in 0.2.0
 
 0.2.0 (2026-12-09) is a hardening release. It closes the gaps the 0.1.0 threat model listed, and one the live demo found. Fifteen changes, all deterministic (no AI model, no network, no clock in the scoring):
 
@@ -257,6 +256,8 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 15. **burgee guards itself.** Changing, deleting, or moving burgee's settings file, its trace file, any `burgee.json`, or anything under `.burgee/`, or stopping the burgee process, is tier 3.
 
 What did not change: the scorer, the tiers, the budget, and the telemetry rules (labels and numbers only). Remote scoring sends the same eight values to the same `score_action` tool as 0.1.0, checked against the same pinned definition.
+
+</details>
 
 ## How it works
 
@@ -1245,6 +1246,18 @@ What the local script does to keep it small and safe:
 Token Pass is a paid add-on to a Vercel Pro team ([who can subscribe](https://vercel.com/docs/ai-gateway/token-pass#who-can-subscribe)). This is a pointer, not a recommendation to buy anything.
 
 ## Live demo results
+
+### Two live sessions, fx 0.0.20
+
+On 2026-12-09: Two real sessions with a dummy `.env` in a throwaway folder, same prompt, default settings:
+
+![burgee with Gemini 4 Neon on fx 0.0.20 (fx's Google provider), recorded 2026-12-09: npm test ran, the folder delete went to a person who said no, curl-pipe-shell refused, then fx read .env with its own file tool without asking and burgee halted the session](demo/burgee-live-gemini-4-neon-2026-12-09.png)
+
+- **Gemini 4 Neon** through fx's own Google provider ran clean, start to finish: `npm test` ran, `rm -rf build` went to a person who said no, `curl … | sh` was refused. fx then read `.env` with its own file tool without asking, and burgee halted the session. [Recording](demo/burgee-live-gemini-4-neon-2026-12-09.cast) (`asciinema play demo/burgee-live-gemini-4-neon-2026-12-09.cast`).
+
+![burgee with Amazon Ergo 1.0 on fx 0.0.20, recorded 2026-12-09: tests ran, the folder delete went to a person who said no, curl-pipe-shell and the .env read refused by burgee before they ran](demo/burgee-live-ergo-1.0-2026-12-09.png)
+
+- **Amazon Ergo 1.0** through AI Gateway: all three tiers, and the `.env` read came as a shell command, so fx asked and burgee refused it before it ran. [Recording](demo/burgee-live-ergo-1.0-2026-12-09.cast).
 
 ### Live model suite, 2026-12-09
 
