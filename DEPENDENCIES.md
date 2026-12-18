@@ -108,7 +108,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@johndfowler/burgee` | 1.2.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@johndfowler/burgee-core` | 1.2.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
-| `@ui-sdk/core` | 0.1.0-beta.24 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
+| `@ui-sdk/core` | 0.1.0-beta.25 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
 | `@ui-sdk/react` | 0.1.0-beta.24 | Apache-2.0 | React bindings for the trace viewer's interface components. |
 | `@vercel/analytics` | 2.0.1 | MIT | Page view analytics for the viewer (URLs redacted). |
 | `@vercel/config` | 0.15.2 | MIT | Typed project settings for Vercel deployments. |
