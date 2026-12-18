@@ -22,7 +22,7 @@
    production key has been made yet, so no pack verifies with this build. docs/pennants.md says how the maintainer makes
    the key offline and pins its public half here. */
 import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { wrapWords } from "./status.js";
 import { activePennants, pennantCases, pennantProblems, usePennants, comparePennantIds, type PennantPack } from "./core/index.js";
@@ -65,20 +65,33 @@ export const pennantKeyId = (publicKey: KeyObject): string => keyIdOf(publicKey.
 /* The message a Pennant signature covers. */
 export const pennantMessage = (bytes: Buffer): Buffer => Buffer.concat([Buffer.from(PENNANT_SIGNING_CONTEXT, "utf8"), bytes]);
 
+/* A file's bytes, read through one open descriptor whose size is checked first. */
+function readCapped(path: string, max: number): Buffer | "missing" | "too_large" {
+  let fd: number;
+  try { fd = openSync(path, "r"); } catch { return "missing"; }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) return "missing";
+    if (st.size > max) return "too_large";
+    const bytes = readFileSync(fd);
+    return bytes.length > max ? "too_large" : bytes;
+  } catch { return "missing"; } finally { closeSync(fd); }
+}
+
 const isB64 = (v: unknown): v is string => typeof v === "string" && v.length > 0 && Buffer.from(v, "base64").toString("base64") === v;
 
 /* Checks one pack file up to step 5 (signature, format, tighten-only, name). Pure apart from reading the two files. */
 export function readPennant(file: string, keys: readonly PennantKey[] = PENNANT_KEYS): LoadedPennant | RefusedPennant {
   const refuse = (problem: PennantProblem, detail: string, id?: string): RefusedPennant => ({ file, ...(id ? { id } : {}), problem, detail });
-  /* Sizes are checked before a file is read whole, so a huge file cannot stall the start. */
-  try { if (statSync(file).size > MAX_PACK_BYTES) return refuse("malformed", `the pack file is larger than ${MAX_PACK_BYTES / 1024} KiB`); } catch { return refuse("unreadable", "the pack file cannot be read"); }
-  let bytes: Buffer;
-  try { bytes = readFileSync(file); } catch { return refuse("unreadable", "the pack file cannot be read"); }
-  let sigText: string;
-  try {
-    if (statSync(file + ".sig").size > MAX_SIG_BYTES) return refuse("bad_signature", "the signature file is too large");
-    sigText = readFileSync(file + ".sig", "utf8");
-  } catch { return refuse("unsigned", `no signature file (${basename(file)}.sig)`); }
+  /* Sizes are checked on the open file before it is read whole, so a huge file cannot stall the start (one open, no
+     check-then-read race). */
+  const bytes = readCapped(file, MAX_PACK_BYTES);
+  if (bytes === "missing") return refuse("unreadable", "the pack file cannot be read");
+  if (bytes === "too_large") return refuse("malformed", `the pack file is larger than ${MAX_PACK_BYTES / 1024} KiB`);
+  const sigBytes = readCapped(file + ".sig", MAX_SIG_BYTES);
+  if (sigBytes === "missing") return refuse("unsigned", `no signature file (${basename(file)}.sig)`);
+  if (sigBytes === "too_large") return refuse("bad_signature", "the signature file is too large");
+  const sigText = sigBytes.toString("utf8");
   let sig: unknown;
   try { sig = JSON.parse(sigText); } catch { return refuse("bad_signature", "the signature file is not JSON"); }
   const s = sig as Record<string, unknown>;

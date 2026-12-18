@@ -357,7 +357,7 @@ export function loadConfig(path?: string, opts: { warn?: (line: string) => void 
 
 /* The Pennant files a settings file names and their signature files (absolute), or []. Guarded and pinned like burgee.json. */
 export function pennantPaths(configPath: string | undefined): string[] {
-  if (!configPath || !existsSync(configPath)) return [];
+  if (!configPath) return [];
   let raw: { pennants?: { files?: unknown } } | null;
   try { raw = JSON.parse(readFileSync(configPath, "utf8")) as typeof raw; } catch { return []; }
   const files = raw?.pennants?.files;
