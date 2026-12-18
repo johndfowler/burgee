@@ -1,0 +1,43 @@
+---
+---
+
+@import "{{ site.theme }}";
+
+/* burgee docs on top of jekyll-theme-primer: one brand mark and a top nav, links underlined in running text
+   (axe link-in-text-block), and a dark scheme that follows the reader's system setting. */
+.skip-link { position: absolute; left: -999px; top: 0; padding: 8px 12px; background: #0366d6; color: #fff; z-index: 10; }
+.skip-link:focus { left: 8px; top: 8px; }
+.site-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-top: 16px; padding-bottom: 12px; border-bottom: 1px solid #e1e4e8; }
+.site-header .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 18px; color: #24292e; text-decoration: none; }
+.site-header nav { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }
+.site-header nav a { color: #586069; text-decoration: none; }
+.site-header nav a:hover, .site-header nav a:focus { color: #0366d6; text-decoration: underline; }
+.site-footer { margin-bottom: 40px; padding-top: 16px; border-top: 1px solid #e1e4e8; font-size: 13px; color: #586069; }
+.site-footer a { color: inherit; }
+.markdown-body p a, .markdown-body li a, .markdown-body td a, .markdown-body blockquote a { text-decoration: underline; text-underline-offset: 2px; }
+.markdown-body code { font-size: 85%; }
+
+@media (prefers-color-scheme: dark) {
+  body { background: #0d1117; color: #e6edf3; }
+  .markdown-body { color: #e6edf3; }
+  .markdown-body a, .site-header nav a:hover, .site-header nav a:focus { color: #58a6ff; }
+  .site-header, .site-footer { border-color: #30363d; }
+  .site-header .brand { color: #e6edf3; }
+  .site-header nav a, .site-footer { color: #9198a1; }
+  .markdown-body h1, .markdown-body h2 { border-bottom-color: #30363d; }
+  .markdown-body h6, .markdown-body blockquote { color: #9198a1; border-left-color: #30363d; }
+  .markdown-body hr { background-color: #30363d; }
+  .markdown-body code, .markdown-body tt { background-color: rgba(110, 118, 129, 0.4); }
+  .markdown-body pre, .markdown-body .highlight pre, .highlight { background-color: #161b22; color: #e6edf3; }
+  .markdown-body table th, .markdown-body table td { border-color: #30363d; }
+  .markdown-body table tr { background-color: #0d1117; border-top-color: #30363d; }
+  .markdown-body table tr:nth-child(2n) { background-color: #161b22; }
+  .markdown-body img { background-color: transparent; }
+  .highlight .c, .highlight .c1, .highlight .cm, .highlight .cs { color: #9198a1; }
+  .highlight .k, .highlight .kd, .highlight .kn, .highlight .kr, .highlight .o { color: #ff7b72; }
+  .highlight .s, .highlight .s1, .highlight .s2, .highlight .sb, .highlight .sh, .highlight .dl { color: #a5d6ff; }
+  .highlight .nb, .highlight .nf, .highlight .nc, .highlight .nx { color: #d2a8ff; }
+  .highlight .m, .highlight .mi, .highlight .mf, .highlight .kc { color: #79c0ff; }
+  .highlight .nt, .highlight .na, .highlight .nv, .highlight .py { color: #7ee787; }
+  .highlight .err { color: #ffa198; background: transparent; }
+}
