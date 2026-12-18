@@ -131,6 +131,10 @@ What a team can do instead:
 - Start fx through burgee in ask mode (`burgee -- fx acp --ask`). burgee refuses to start fx with `--full-access` or `--yolo`, and refuses a tool call that switches fx's checks off (`full_access`, tier 3) ([use it with fx](../README.md#use-it-with-fx)).
 - Add deny rules for secret files to each person's `~/.fx/settings.json` (`read`, `glob`, `grep`): fx's own read tool never asks, so burgee cannot stop it first ([limits](../README.md#limits-and-threat-model)).
 
+### Pi
+
+Pi has no permission system and no pre-action hook, so there is no setting to put a team preset in and nothing for burgee to answer ([Pi: no host mode](../README.md#pi-no-host-mode), [Pi security doc](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/security.md)). Where Pi runs on its own, the guard is the sandbox or container you run it in ([Pi containerization](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/containerization.md)). burgee guards only the steps another gated agent takes toward Pi: starting Pi at all asks (`ungated_agent`), and turning off its trust question, writing its extensions and settings, or reading its login store is refused or asks ([harness hooks](harness-hooks.md)).
+
 ## What this does not do
 
 - **It does not deploy anything.** It writes one file on this machine, or prints the preset. Getting the file and burgee onto every machine (device management, the Claude or ChatGPT admin console, an image you build) is yours.
