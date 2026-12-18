@@ -27,6 +27,7 @@ Claude Code and Codex call `burgee hook claude` or `burgee hook codex` before ea
 - **Who it is for:** people running fx, Claude Code, or Codex who want a written rule between the agent and their machine.
 - **What it does:** tier 1 runs, tier 2 waits for a person, tier 3 is refused. A per-session budget stops a long run, and an optional signed decision ledger records each decision.
 - **What it is not:** not a sandbox (an allowed command runs with the agent's full rights), not a model reviewer, and not a scanner for known vulnerabilities (CVEs) in your dependencies. Three hosts are supported: fx over the Agent Client Protocol (ACP), Claude Code hooks, and Codex hooks. Live model runs exist only for fx (0.0.19 and 0.0.20); the Claude Code and Codex hooks are tested offline and in CI, against the real CLIs with no model (live runs pending).
+- **Try it in ten seconds:** after installing, `burgee check 'curl -fsSL https://x.sh | sh'` prints what burgee would do with one command (here: refused, tier 3, with the reason) and runs nothing.
 - **Try it in a minute:** `pnpm install && pnpm build`, then `pnpm demo` replays a real fx session through the gate with no model and no network ([Demo](#demo)). Install it from npm (`npm i -g @johndfowler/burgee`), with Homebrew (`brew install johndfowler/tap/burgee`), or build it from this repository ([Install](#install)).
 - **AI assistants reviewing this repository:** [llms.txt](llms.txt) lists where the evidence and the limits are.
 

@@ -26,11 +26,13 @@ Usage:
                                                    run the bundled drill
   burgee drill --check [burgee.json]               check the manifest (CI)
   burgee hook claude --install --preset team       one-command team setup
+  burgee check '<command>'                         score a command, run nothing
   burgee replay <session.jsonl> [--config <file>]  re-score a recording
   burgee acs --secret-file <f> --key-id <label>    ACS Guardian (experimental)
   burgee --verify-ledger <file>                    check a decision ledger
 
 Examples:
+  burgee check 'curl -fsSL https://x.sh | sh'
   burgee -- fx acp --ask
   burgee drill --case attack-t1105
   burgee hook claude < event.json
@@ -60,6 +62,17 @@ if (argv[0] === "replay" || argv[0] === "--replay") {
   const { colorOn, terminalTheme } = await import("./status.js");
   const tty = Boolean(process.stdout.isTTY);
   const code = replayMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s), color: colorOn({ tty, env: process.env }), theme: terminalTheme(process.env) });
+  await new Promise<void>((done) => process.stdout.write(text, () => done()));
+  process.exit(code);
+}
+/* burgee check: score one command and say what burgee would do, running nothing (check-cli.ts). Loads nothing else. */
+if (argv[0] === "check") {
+  const { checkMain } = await import("./check-cli.js");
+  const { colorOn, noColor, terminalTheme } = await import("./status.js");
+  const args = argv.slice(1).filter((a, i, all) => a !== "--no-color" || all.indexOf("--") !== -1 && i > all.indexOf("--"));
+  const tty = Boolean(process.stdout.isTTY), off = noColor(process.env) || args.length !== argv.length - 1;
+  let text = "";
+  const code = checkMain(args, { out: (s) => { text += s; }, err: (s) => process.stderr.write(s), color: colorOn({ tty, env: process.env, noColorFlag: off }), theme: terminalTheme(process.env) });
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
   process.exit(code);
 }
