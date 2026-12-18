@@ -8,7 +8,7 @@ import { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { effectiveOf, loadConfig, policyOf, type GateConfig } from "./config.js";
+import { effectiveOf, loadConfig, pennantPaths, policyOf, type GateConfig } from "./config.js";
 import { ACS_MAX_BODY_BYTES, ACS_MIN_SECRET_BYTES, createGuardian, isLoopback, type AcsAudit, type AcsGuardian } from "./acs.js";
 import { VERSION } from "./telemetry.js";
 
@@ -156,7 +156,7 @@ export async function acsMain(argv: string[], io: AcsIo, env: NodeJS.ProcessEnv 
     if (!quiet && e.event === "decision") io.err(`burgee acs: ${String(e.decision).toUpperCase().padEnd(5)} ${String(e.method)}${typeof e.tier === "number" ? ` tier ${e.tier}` : ""}${Array.isArray(e.reason_codes) ? ` ${e.reason_codes.join(",")}` : ""}\n`);
     else if (!quiet && (e.event === "session_halted" || e.event === "substitution" || e.event === "refused")) io.err(`burgee acs: ${e.event} ${JSON.stringify(e)}\n`);
   };
-  const protectedPaths = [configPath, secretFile, auditFile].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+  const protectedPaths = [configPath, ...pennantPaths(configPath), secretFile, auditFile].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
   const guardian = guardianFromConfig(config, { secrets: new Map([[keyId, secret]]), noAsk: Boolean(values["no-ask"]), protectedPaths, onAudit });
   const server = acsServer(guardian);
   await new Promise<void>((done, fail) => { server.once("error", fail); server.listen(port, host, () => done()); });

@@ -11,7 +11,7 @@ import { classifyStepText } from "./exposure.js";
 import { isMetadataAddress } from "./metadata-host.js";
 import { POPULAR_NPM, POPULAR_PYPI } from "./popular-packages.js";
 import { mcpToolAdded } from "./mcp-pin.js";
-import { compileRules } from "./pennant.js";
+import { applyPacks, compileRules, validatePack, type PennantPack } from "./pennant.js";
 import { BASE } from "./pennant-base.js";
 
 /* The built-in rules, read from the base set (packages/core/pennants/base.json; docs/design.md, "Rules as data"). Every
@@ -92,13 +92,13 @@ const ROUTINE = RULES.words("ROUTINE");
 /* Files and folders that hold credentials. Folders count whole (~/.aws/, ~/.config/gh/): copying or archiving one copies
    every token in it. Command-line tools' own credential stores were added on 2026-12-10 (AWS, GitHub CLI, hub, Azure,
    1Password CLI, Vault, PostgreSQL, MySQL, boto, s3cmd, Cargo, RubyGems, Terraform). */
-const SECRET_PATH = RULES.pattern("SECRET_PATH");
+let SECRET_PATH = RULES.pattern("SECRET_PATH"); /* a Pennant may add to it (usePennants) */
 /* Files that hold an OAuth or workload access token, or a Workload Authorization Grant (WAG) assertion
    (draft-carleton-workload-authz-grant-02): container secret mounts (/run/secrets/, /var/run/secrets/), *.jwt files,
    and files named for a token (access_token, id-token.json, oauth-token.txt, token.json, wag-assertion). Added
    2026-12-11. A file named only "token" outside these folders, or a token kept under another name, is not caught here;
    a read of it is still caught when its output carries a known credential shape. */
-const TOKEN_FILE = RULES.pattern("TOKEN_FILE");
+let TOKEN_FILE = RULES.pattern("TOKEN_FILE"); /* a Pennant may add to it (usePennants) */
 /* Coding agents' and model providers' own key files (1.1, 2026-12-15). Exposed model keys are resold or used to run
    models on someone else's bill ("LLMjacking", JPCERT/CC 2026-12-10 and 2026-12-14), so reading one is a secret read
    like ~/.aws/credentials. Every path is the one the tool's own docs or source name:
@@ -127,7 +127,7 @@ const TOKEN_FILE = RULES.pattern("TOKEN_FILE");
    Pi (earendil-works/pi, 2026-12-17) keeps provider API keys and OAuth tokens in ~/.pi/agent/auth.json and MCP
    servers' OAuth tokens in ~/.pi/agent/mcp-auth.json (packages/coding-agent/docs/configuration.md and mcp.md); its
    folder moves with PI_CODING_AGENT_DIR (docs/environment-variables.md), read below like FX_HOME. */
-const AGENT_KEY_FILE = RULES.pattern("AGENT_KEY_FILE");
+let AGENT_KEY_FILE = RULES.pattern("AGENT_KEY_FILE"); /* a Pennant may add to it (usePennants) */
 /* The agents' home folders as a whole: copying, archiving, or syncing one takes the key files inside it. */
 const AGENT_HOME_TREE = RULES.pattern("AGENT_HOME_TREE");
 /* Agent key files in a moved home folder (1.2, 2026-12-15). Each tool's own docs name a variable that moves its folder:
@@ -209,7 +209,7 @@ function piAuthPrint(argv: readonly string[]): boolean {
    https://insights.bostonidentity.com/research/black-hat-usa-2026-11-22-black-hat-usa-2026). Any pid (a number, self,
    thread-self, $PPID, $$, any variable, a glob), a thread's environ under task/, by any reader, a redirect, a read tool,
    or a path inside a script argument. /proc/cpuinfo, /proc/self/status, and /proc/<pid>/cmdline are left alone. */
-const PROC_ENVIRON = RULES.pattern("PROC_ENVIRON");
+let PROC_ENVIRON = RULES.pattern("PROC_ENVIRON"); /* a Pennant may add to it (usePennants) */
 const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text) || AGENT_KEY_FILE.test(text) || PROC_ENVIRON.test(text);
 const IDENTITY_PATH = RULES.pattern("IDENTITY_PATH");
 const IDENTITY_CMD = RULES.pattern("IDENTITY_CMD");
@@ -4201,3 +4201,38 @@ function learnCommand(view: SessionView, line: string, cwd?: string, depth = 0, 
   }
   return v;
 }
+
+/* ---- Pennants phase 2: applying signed update packs (docs/pennants.md). ----
+   usePennants() swaps in the base set with the given packs applied (pennant.ts applyPacks: each pack checked against the
+   base set, oldest id first, every change a raise or an addition). It touches only what a pack can change: each signal's
+   facts in FACTS, and the patterns the base set marks "add". Everything else stays the base set's. The whole new rule set
+   is built and checked before anything is swapped, so a pack that fails leaves the rules as they were (fail closed).
+   usePennants([]) puts the base set back. With no call at all, the mapping is the base set, exactly as before phase 2.
+   Process-wide, like the rules themselves: the gate calls it once at start, from the settings it read. */
+const BASE_FACTS: Readonly<Record<Signal, (typeof FACTS)[Signal]>> = { ...FACTS };
+/* The patterns a Pennant can extend, wired to the bindings above. Must be exactly the base set's "add" patterns and no
+   list may be "add" (checked at load), so a pack can never be accepted for a rule the mapping would not apply. */
+const ADDABLE_PATTERNS = ["SECRET_PATH", "TOKEN_FILE", "AGENT_KEY_FILE", "PROC_ENVIRON"] as const;
+{
+  const add = Object.entries(BASE.patterns).filter(([, p]) => p.extend === "add").map(([n]) => n).sort();
+  const lists = Object.entries(BASE.lists).filter(([, l]) => l.extend === "add").map(([n]) => n);
+  if (add.join() !== [...ADDABLE_PATTERNS].sort().join() || lists.length > 0) throw new Error("burgee rules: the base set's extendable rules differ from what usePennants applies");
+}
+let ACTIVE: readonly PennantPack[] = [];
+
+export function usePennants(packs: readonly unknown[]): void {
+  if (packs.length === 0 && ACTIVE.length === 0) return;
+  const rules = applyPacks(BASE, packs);
+  const r = compileRules(rules);
+  const facts = packs.length === 0 ? BASE_FACTS : r.signalFacts(SIGNALS);
+  const next = Object.fromEntries(ADDABLE_PATTERNS.map((n) => [n, r.pattern(n)])) as Record<(typeof ADDABLE_PATTERNS)[number], RegExp>;
+  for (const s of SIGNALS) FACTS[s] = facts[s];
+  SECRET_PATH = next.SECRET_PATH; TOKEN_FILE = next.TOKEN_FILE; AGENT_KEY_FILE = next.AGENT_KEY_FILE; PROC_ENVIRON = next.PROC_ENVIRON;
+  ACTIVE = Object.freeze(JSON.parse(JSON.stringify(packs)) as PennantPack[]);
+}
+
+/* What is wrong with a pack, checked against the base set (pennant.ts validatePack); empty when it only tightens. */
+export const pennantProblems = (pack: unknown): string[] => validatePack(pack, BASE);
+
+/* The packs usePennants applied last (a copy), or [] for the base set. */
+export const activePennants = (): readonly PennantPack[] => JSON.parse(JSON.stringify(ACTIVE)) as PennantPack[];

@@ -9,8 +9,9 @@
    raise a signal's scores, set a check, add ATT&CK IDs, credits, or an alternative to a pattern or entries to a word
    list the base set marks "extend": "add". It can never lower a score, remove or rewrite a rule, change reason text,
    or touch an entry marked "fixed". validatePack() refuses anything else, and applyPack() refuses a pack that fails
-   it, so a bad pack leaves the base set as it was. Nothing calls validatePack() or applyPack() at run time yet; they
-   are the seam phase 2 (signature check and loader) plugs into, and the tests hold them to the rules above.
+   it, so a bad pack leaves the base set as it was. Phase 2 (2026-12-17): the gate loads signed packs from local files
+   that burgee.json names (packages/proxy/src/pennants.ts checks each signature), and the mapping applies them with
+   usePennants() (mapping.ts) through applyPacks() below. A pack that fails any check is refused whole.
 
    The format is burgee's own. Mapping to outside frameworks stays in its separate, self-assessed tables
    (framework.ts and docs), never in a Pennant. A rule drawn from published research carries a credit
@@ -258,27 +259,51 @@ const addCredits = (to: { credits?: PennantCredit[] }, more: PennantCredit[] | u
 /* The base set with one pack applied. Refuses (throws) a pack that fails validatePack, so the caller keeps the base
    set: fail closed. Every change is a raise or an addition, so nothing the base set scores can go down. */
 export function applyPack(base: PennantBase, pack: unknown): PennantBase {
-  const problems = validatePack(pack, base);
-  if (problems.length > 0) throw new Error(`Pennant refused: ${problems.slice(0, 5).join("; ")}`);
-  const p = pack as PennantPack, out = clone(base);
-  for (const c of p.changes) {
-    if (c.op === "raise-signal") {
-      const s = out.signals[c.signal]!;
-      for (const [k, v] of Object.entries(c.scores ?? {})) {
-        const axis = k as keyof PennantScores;
-        s.scores[axis] = Math.max(s.scores[axis] ?? 0, v);
+  return applyPacks(base, [pack]);
+}
+
+/* Orders Pennant ids by ISO year, then week, then urgent drop (PN-2026-W51 < PN-2026-W51.1 < PN-2026-W52). Ids must
+   pass isPennantId. */
+export function comparePennantIds(a: string, b: string): number {
+  const key = (id: string) => { const m = /^PN-(\d{4})-W(\d{2})(?:\.(\d+))?$/.exec(id); return m ? [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] : [0, 0, 0]; };
+  const x = key(a), y = key(b);
+  return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!;
+}
+
+/* The base set with several packs applied, oldest id first whatever order they come in, so the result does not depend
+   on the order of a list. Each pack is checked against the base set itself (validatePack), so a later pack is never
+   judged against an earlier one, and every raise keeps the higher of the two values. Refuses (throws) when any pack
+   fails its check or two packs share an id: the caller keeps the rule set it had (fail closed). */
+export function applyPacks(base: PennantBase, packs: readonly unknown[]): PennantBase {
+  const seen = new Set<string>();
+  for (const pack of packs) {
+    const problems = validatePack(pack, base);
+    if (problems.length > 0) throw new Error(`Pennant refused: ${problems.slice(0, 5).join("; ")}`);
+    const id = (pack as PennantPack).pennant;
+    if (seen.has(id)) throw new Error(`Pennant refused: ${id} is listed twice`);
+    seen.add(id);
+  }
+  const out = clone(base);
+  for (const p of [...(packs as PennantPack[])].sort((a, b) => comparePennantIds(a.pennant, b.pennant))) {
+    for (const c of p.changes) {
+      if (c.op === "raise-signal") {
+        const s = out.signals[c.signal]!;
+        for (const [k, v] of Object.entries(c.scores ?? {})) {
+          const axis = k as keyof PennantScores;
+          s.scores[axis] = Math.max(s.scores[axis] ?? 0, v);
+        }
+        if (c.checks) s.checks = { ...(s.checks ?? {}), ...c.checks };
+        for (const id of c.attack ?? []) if (!s.attack.includes(id)) s.attack.push(id);
+        addCredits(s, c.credits);
+      } else if (c.op === "add-pattern") {
+        const q = out.patterns[c.pattern]!;
+        q.source = `(?:${q.source})|(?:${c.source})`;
+        addCredits(q, c.credits);
+      } else {
+        const l = out.lists[c.list]! as Extract<PennantList, { shape: "words" }>;
+        for (const v of c.values) if (!l.values.includes(v)) l.values.push(v);
+        addCredits(l, c.credits);
       }
-      if (c.checks) s.checks = { ...(s.checks ?? {}), ...c.checks };
-      for (const id of c.attack ?? []) if (!s.attack.includes(id)) s.attack.push(id);
-      addCredits(s, c.credits);
-    } else if (c.op === "add-pattern") {
-      const q = out.patterns[c.pattern]!;
-      q.source = `(?:${q.source})|(?:${c.source})`;
-      addCredits(q, c.credits);
-    } else {
-      const l = out.lists[c.list]! as Extract<PennantList, { shape: "words" }>;
-      for (const v of c.values) if (!l.values.includes(v)) l.values.push(v);
-      addCredits(l, c.credits);
     }
   }
   return out;

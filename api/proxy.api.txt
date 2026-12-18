@@ -118,6 +118,7 @@ type LedgerDecision
 type LedgerOptions
 type LedgerRecord
 type LedgerSelfEvent
+type LoadedPennant
 value MAX_ALIASES
 value MAX_BUDGETS
 value MAX_CLAIM
@@ -126,6 +127,7 @@ value MAX_FILES
 value MAX_MCP_SERVERS
 value MAX_MCP_TOOLS
 value MAX_NOTES
+value MAX_PACK_BYTES
 value MAX_REFS
 value MAX_RESERVED
 value MAX_RETRIES_AFTER_REFUSAL
@@ -145,6 +147,10 @@ type MlDsaBackend
 type MlDsaBackendName
 value NO_SCOPES
 value PALETTES
+value PENNANT_FORMAT
+value PENNANT_KEYS
+value PENNANT_PROBLEMS
+value PENNANT_SIGNING_CONTEXT
 value PINNED_SCORE_ACTION
 value POPULAR_NPM
 value POPULAR_PYPI
@@ -152,6 +158,14 @@ value PRESETS
 value PRESSURE_SHOWN
 value PURPLE
 type Parsed
+type PennantCase
+type PennantCaseResult
+type PennantChange
+type PennantCredit
+type PennantKey
+type PennantLoad
+type PennantPack
+type PennantProblem
 type PersonAnswerCode
 type PinRole
 type PinnedFile
@@ -173,6 +187,7 @@ value RULES
 type Realpath
 type Reason
 type Redirect
+type RefusedPennant
 type RemoteApprovalOptions
 type RemoteScorer
 type ReplayStore
@@ -221,10 +236,13 @@ type WagSettings
 value ackHandBack
 value ackIn
 value actionClass
+value activePennants
 value addExposure
 value admit
 value agentEnv
 value agentLabel
+value appliedPennants
+value applyPennantsFromConfig
 value applyPlan
 value applyScopes
 value approvalText
@@ -254,6 +272,7 @@ value commandFromTitle
 value commandOf
 value commandSignals
 value commandVariants
+value comparePennantIds
 value configJsonSchema
 value costOf
 value costPressure
@@ -284,6 +303,8 @@ value formatDecision
 value formatDrift
 value formatFrameworkRecord
 value formatHandBack
+value formatPennantCheck
+value formatPennantRefusal
 value formatReplayStore
 value formatScorecard
 value formatSelfChange
@@ -306,8 +327,10 @@ value isCredentialClass
 value isDelete
 value isFullAccessMode
 value isMcpChange
+value isPennantId
 value isTainted
 value jktOf
+value lastPennantLoad
 value learnMcpServers
 value learnMcpTools
 value learnSnapshotRefs
@@ -320,6 +343,7 @@ value loadConfig
 value loadIntentKeys
 value loadOrCreateKey
 value loadOrCreatePqKey
+value loadPennants
 value loadPlanEnvelope
 value looksLikeSecret
 value mapToolCall
@@ -364,6 +388,12 @@ value parseReplayStore
 value parseShell
 value pathInScope
 value pathVariants
+value pennantCases
+value pennantKeyId
+value pennantLabel
+value pennantMessage
+value pennantPaths
+value pennantProblems
 value pinSelf
 value pinServers
 value pinTools
@@ -379,6 +409,7 @@ value planStep
 value programFilesIn
 value quietFromEnv
 value readGrant
+value readPennant
 value receiptIdentity
 value recordHash
 value recordUse
@@ -424,6 +455,7 @@ value traceToFile
 value tripped
 value turnSummary
 value urlTarget
+value usePennants
 value validBudget
 value validRetryLimit
 value verifyIntentToken

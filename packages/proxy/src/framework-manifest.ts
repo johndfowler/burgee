@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DrillCase, DrillConfig, DrillReport, FrameworkMap, FrameworkRecord } from "./core/index.js";
-import { runDrill, runFramework } from "./core/index.js";
+import { activePennants, runDrill, runFramework, usePennants } from "./core/index.js";
 import type { GateConfig } from "./config.js";
 import { casesFor, coreCorpus, drillDir, intentsFor, knownFrameworks, loadFramework } from "./drill-cli.js";
 import { drillDial } from "./gate-step.js";
@@ -122,7 +122,17 @@ function frameworkLine(id: string, map: FrameworkMap, record: FrameworkRecord, o
 }
 
 /* Checks a manifest against this program: each listed record and pack, then tier 3 under the project's settings. */
+/* The framework records and intel packs describe the built-in rules, so they are checked on the base set alone, with any
+   Pennants set aside for the check and put back after it (a Pennant only tightens, so a tier 3 hold on the base set
+   still holds with it). */
 export async function checkManifest(cfg: GateConfig, dir = drillDir()): Promise<ManifestResult> {
+  const pennants = activePennants();
+  if (pennants.length === 0) return checkManifestOnBase(cfg, dir);
+  usePennants([]);
+  try { return await checkManifestOnBase(cfg, dir); } finally { usePennants(pennants); }
+}
+
+async function checkManifestOnBase(cfg: GateConfig, dir: string): Promise<ManifestResult> {
   const manifest: Manifest = (cfg.frameworks ?? {}) as Manifest;
   const lines: ManifestLine[] = [];
   const unknown = unknownIds(manifest, dir);

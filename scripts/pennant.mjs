@@ -1,9 +1,15 @@
-// Pennants (burgee's rules as data; docs/design.md, "Rules as data"). Node.js built-ins only, no network.
+// Pennants (burgee's rules as data; docs/design.md, "Rules as data"; docs/pennants.md). Node.js built-ins only, no network.
 //   node scripts/pennant.mjs --write   after editing packages/core/pennants/base.json: writes packages/core/src/pennant-base.ts
 //                                      (the base set as a module, so core reads it with no I/O), then, from the built core,
 //                                      pennant.schema.json (the published JSON Schema). Build core again after it.
 //   node scripts/pennant.mjs --check   exits 1 when either file is out of date. packages/core/test/pennant.test.ts checks
 //                                      the same, so CI fails on drift.
+//   node scripts/pennant.mjs --key-id <public.pem>             prints the key id and the PENNANT_KEYS entry for a public key
+//   node scripts/pennant.mjs --sign <PN-....json> --key <private.pem>
+//                                      writes <pack>.sig: an Ed25519 signature over "burgee pennant v1\0" and the pack's
+//                                      exact bytes. Run it on the offline machine that holds the Pennant key; the private
+//                                      key never goes in the repository. The pack is not checked here: burgee checks it.
+import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +27,27 @@ import type { PennantBase } from "./pennant.js";
 
 export const BASE: PennantBase = ${JSON.stringify(base, null, 2)};
 `;
+}
+
+const arg = (name) => { const i = process.argv.indexOf(name); return i === -1 ? undefined : process.argv[i + 1]; };
+const keyIdOf = (pub) => createHash("sha256").update(pub.export({ type: "spki", format: "der" }).toString("base64"), "utf8").digest("hex").slice(0, 16);
+if (process.argv.includes("--key-id")) {
+  const pub = createPublicKey(readFileSync(arg("--key-id"), "utf8"));
+  if (pub.asymmetricKeyType !== "ed25519") { process.stderr.write("not an Ed25519 public key\n"); process.exit(2); }
+  const spki = pub.export({ type: "spki", format: "der" }).toString("base64");
+  process.stdout.write(`${keyIdOf(pub)}\n{ id: "${keyIdOf(pub)}", spki: "${spki}" }\n`);
+  process.exit(0);
+}
+if (process.argv.includes("--sign")) {
+  const file = arg("--sign"), keyFile = arg("--key");
+  if (!file || !keyFile) { process.stderr.write("usage: node scripts/pennant.mjs --sign <PN-....json> --key <private.pem>\n"); process.exit(2); }
+  const key = createPrivateKey(readFileSync(keyFile, "utf8"));
+  if (key.asymmetricKeyType !== "ed25519") { process.stderr.write("not an Ed25519 private key\n"); process.exit(2); }
+  const bytes = readFileSync(file);
+  const sig = sign(null, Buffer.concat([Buffer.from("burgee pennant v1\0", "utf8"), bytes]), key).toString("base64");
+  writeFileSync(file + ".sig", JSON.stringify({ format: 1, alg: "Ed25519", key: keyIdOf(createPublicKey(key)), sig }) + "\n");
+  process.stdout.write(`${file}.sig written (key ${keyIdOf(createPublicKey(key))})\n`);
+  process.exit(0);
 }
 
 const ts = baseModule(readFileSync(BASE_JSON, "utf8"));

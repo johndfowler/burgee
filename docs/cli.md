@@ -96,7 +96,7 @@ Decision notes and status line (stderr only; stdout carries the protocol):
 | Command | 0 | 1 | 2 |
 |---|---|---|---|
 | `burgee drill` | every step and variant held | a miss | a usage error (unknown option, missing corpus) |
-| `burgee drill --check` | the manifest and the tier 3 check passed | a check failed | the settings file could not be read |
+| `burgee drill --check` | the manifest, the tier 3 check, and every listed [Pennant](pennants.md) passed | a check failed, or a Pennant was refused or missed one of its drill steps | the settings file could not be read |
 | `burgee hook` | tier 1, or tier 2 asked | | refused (tier 3, or fail closed) |
 | `burgee replay` | replayed | | a usage error or an unreadable file |
 | `burgee --verify-ledger` | intact | broken at a record | the file could not be read |

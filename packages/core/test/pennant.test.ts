@@ -2,10 +2,10 @@
    and the published schema match the JSON, and the seam for later packs only ever adds or raises. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { FACTS } from "../src/index.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { FACTS, activePennants, pennantCases, pennantProblems, scoreToolCall, usePennants } from "../src/index.js";
 import { BASE } from "../src/pennant-base.js";
-import { applyPack, compileRules, isoWeeksInYear, isPennantId, pennantJsonSchema, validateBase, validatePack, type PennantBase } from "../src/pennant.js";
+import { applyPack, applyPacks, comparePennantIds, compileRules, isoWeeksInYear, isPennantId, pennantJsonSchema, validateBase, validatePack, type PennantBase } from "../src/pennant.js";
 
 const repo = join(import.meta.dirname, "../../..");
 const baseJson = JSON.parse(readFileSync(join(repo, "packages/core/pennants/base.json"), "utf8"));
@@ -73,7 +73,7 @@ describe("Pennant ids", () => {
   });
 });
 
-describe("a pack can only tighten (the phase 2 seam; nothing loads packs yet)", () => {
+describe("a pack can only tighten", () => {
   it("raises a signal's scores, sets a check, adds an ATT&CK ID and a credit", () => {
     const out = applyPack(BASE, pack([{ op: "raise-signal", signal: "network", scores: { reach: 2 }, checks: { agent_unsure: true }, attack: ["T1048"], credits: [{ by: "Example Lab", url: "https://example.org/research" }], cases: kase }]));
     expect(out.signals.network!.scores.reach).toBe(2);
@@ -119,5 +119,62 @@ describe("a pack can only tighten (the phase 2 seam; nothing loads packs yet)", 
     for (const [name, s] of Object.entries(BASE.signals)) {
       for (const axis of ["reversibility", "reach", "sensitivity", "who_else_cares"] as const) expect(out.signals[name]!.scores[axis] ?? 0).toBeGreaterThanOrEqual(s.scores[axis] ?? 0);
     }
+  });
+});
+
+/* Phase 2: the mapping applies packs (usePennants), and puts the base set back. */
+describe("usePennants applies packs to the mapping, tighten-only, and fails closed", () => {
+  afterEach(() => usePennants([]));
+  const tierOf = (command: string) => scoreToolCall({ kind: "execute", rawInput: { command } }, { cwd: "/work/demo" });
+  const keyPack = (id = "PN-2026-W51") => pack([{ op: "add-pattern", pattern: "SECRET_PATH", source: "\\.example\\/key\\.json", cases: [{ command: "cat ~/.example/key.json", expect: 3 }] }], { pennant: id });
+  const netPack = (id = "PN-2026-W52") => pack([{ op: "raise-signal", signal: "network", scores: { reach: 2, reversibility: 2 }, cases: [{ command: "curl https://example.com", expect: 2 }] }], { pennant: id });
+
+  it("with no call, and after usePennants([]), the mapping is the base set", () => {
+    expect(activePennants()).toEqual([]);
+    expect(tierOf("cat ~/.example/key.json").tier).toBe(2);
+    usePennants([]);
+    expect(tierOf("cat ~/.example/key.json").tier).toBe(2);
+    for (const [name, s] of Object.entries(BASE.signals)) { const { credits: _c, ...fact } = s; expect(FACTS[name as keyof typeof FACTS]).toEqual(fact); }
+  });
+  it("an added pattern and a raised signal tighten the steps they name, and the base set comes back", () => {
+    usePennants([keyPack(), netPack()]);
+    expect(tierOf("cat ~/.example/key.json")).toMatchObject({ tier: 3, signals: expect.arrayContaining(["secrets"]) });
+    expect(tierOf("curl https://example.com").tier).toBe(2);
+    expect(tierOf("cat ~/.aws/credentials").tier).toBe(3);
+    expect(activePennants().map((p) => p.pennant)).toEqual(["PN-2026-W51", "PN-2026-W52"]);
+    expect(pennantCases(keyPack()).every((c) => c.ok)).toBe(true);
+    usePennants([]);
+    expect(tierOf("cat ~/.example/key.json").tier).toBe(2);
+    expect(tierOf("curl https://example.com").tier).toBe(1);
+    expect(FACTS.network.scores).toEqual(BASE.signals.network!.scores);
+  });
+  it("a pack that fails its check changes nothing, even after a good one is in force", () => {
+    usePennants([keyPack()]);
+    const lower = pack([{ op: "raise-signal", signal: "secrets", scores: { sensitivity: 1 }, cases: kase }], { pennant: "PN-2026-W52" });
+    expect(() => usePennants([keyPack(), lower])).toThrow(/Pennant refused/);
+    expect(activePennants().map((p) => p.pennant)).toEqual(["PN-2026-W51"]);
+    expect(tierOf("cat ~/.example/key.json").tier).toBe(3);
+    expect(() => usePennants([keyPack(), keyPack()])).toThrow(/listed twice/);
+    expect(activePennants().map((p) => p.pennant)).toEqual(["PN-2026-W51"]);
+  });
+  it("applyPacks does not depend on list order, and judges every pack against the base set", () => {
+    const a = applyPacks(BASE, [keyPack(), netPack()]), b = applyPacks(BASE, [netPack(), keyPack()]);
+    expect(a).toEqual(b);
+    const lowerThanW51 = pack([{ op: "raise-signal", signal: "network", scores: { reach: 1 }, cases: kase }], { pennant: "PN-2026-W53" });
+    expect(applyPacks(BASE, [netPack(), lowerThanW51]).signals.network!.scores.reach).toBe(2);
+  });
+  it("orders ids by year, week, then urgent drop", () => {
+    expect(["PN-2027-W01", "PN-2026-W51.2", "PN-2026-W52", "PN-2026-W51", "PN-2026-W51.1"].sort(comparePennantIds)).toEqual(["PN-2026-W51", "PN-2026-W51.1", "PN-2026-W51.2", "PN-2026-W52", "PN-2027-W01"]);
+  });
+  it("a pack's own drill steps report a miss when the pack does not reach the tier it names", () => {
+    const weak = pack([{ op: "add-words", list: "ROUTINE", values: ["x"], cases: kase }]);
+    expect(pennantProblems(weak).join()).toMatch(/fixed/);
+    const shy = pack([{ op: "raise-signal", signal: "network", scores: { reach: 2 }, cases: [{ command: "echo hi", expect: 3 }] }]);
+    usePennants([shy]);
+    expect(pennantCases(shy)).toEqual([{ change: 0, command: "echo hi", expect: 3, tier: 1, ok: false }]);
+  });
+  it("pennantProblems checks against the base set", () => {
+    expect(pennantProblems(keyPack())).toEqual([]);
+    expect(pennantProblems({})).not.toEqual([]);
   });
 });
