@@ -19,7 +19,7 @@ Other targets:
 | `burgee hook claude --install --preset team --project [dir]` | `<dir>/.claude/settings.json` (default: this folder), to commit for the team |
 | add `--dry-run` | shows each change and writes nothing |
 | add `--hook-command <path>` | the program the hook runs (default `burgee` on `PATH`; managed settings are better with an absolute path in a folder only an administrator can write) |
-| `burgee hook codex --install --preset team` | prints the Codex CLI equivalent for `requirements.toml`; writes nothing ([Codex](#codex-cli)) |
+| `burgee hook codex --install --preset team --managed --hook-command <absolute path>` | the Codex equivalent in its system `requirements.toml`; without a target it prints the preset and writes nothing ([Codex](#codex-cli)) |
 
 ## What it writes, line by line
 
@@ -51,27 +51,64 @@ The project preset (`--project`) is the same without `allowManagedHooksOnly`. A 
 
 ## Codex CLI
 
-`burgee hook codex --install --preset team` prints a block for Codex's managed `requirements.toml` (`/etc/codex/requirements.toml` on macOS and Linux, `%ProgramData%\OpenAI\Codex\requirements.toml` on Windows). It writes nothing: burgee has no TOML parser and does not edit TOML files, so an administrator merges the block by hand.
+```sh
+sudo burgee hook codex --install --preset team --managed --hook-command "$(command -v burgee)"
+```
 
-| Line | What it does | Docs |
+That writes Codex's system `requirements.toml` (`/etc/codex/requirements.toml` on macOS and Linux, `%ProgramData%\OpenAI\Codex\requirements.toml` on Windows; [locations and precedence](https://developers.openai.com/codex/enterprise/managed-configuration)). Requirements are the admin-enforced layer: when a user's `config.toml`, a profile, or a `-c` override asks for something a requirement does not allow, Codex falls back to an allowed value and tells the user. A cloud policy (Agent security in the admin console) or a macOS device profile ranks above the system file; the same TOML can go there.
+
+| Command | Writes |
+| --- | --- |
+| `burgee hook codex --install --preset team --managed --hook-command <absolute path>` | the system `requirements.toml` (needs administrator rights) |
+| `burgee hook codex --install --preset team --file <path> --hook-command <absolute path>` | the preset into a file you choose, to review it or paste it into the admin console or a device profile |
+| `burgee hook codex --install --preset team` | prints the preset; writes nothing |
+| add `--dry-run` | shows each change and writes nothing |
+
+A recording, offline: [`demo/burgee-team-preset-codex.cast`](../demo/burgee-team-preset-codex.cast).
+
+`--hook-command` must be an absolute path to write a file: Codex loads managed hooks from a managed hook folder (`[hooks] managed_dir`, which must be absolute and exist), and the preset sets that folder to the one holding burgee. Codex does not install the program there; your device management does.
+
+### What it writes, line by line
+
+Every key below is in OpenAI's Codex docs, linked beside it, checked on 2026-12-17. A key that could not be found there is not in the preset.
+
+| Setting | Value | What it does, and why |
 | --- | --- | --- |
-| `allowed_approval_policies = ["untrusted", "on-request"]` | No `never` approval policy (no approve-everything mode). Copied from the example on Codex's page. | [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
-| `default_permissions = ":workspace"` and `[allowed_permission_profiles]` with `":read-only"` and `":workspace"` | Read-only and workspace access only; full access is left out, so it is denied. | [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
-| `allow_managed_hooks_only = true` | Skips user, project, session, and plugin hooks; managed hooks still load. | [hooks](https://developers.openai.com/codex/hooks) |
-| `[features] hooks = true` | Pins hooks on, so a user cannot turn them off locally. | [hooks](https://developers.openai.com/codex/hooks) |
-| `[[hooks.PreToolUse]]` and `[[hooks.PermissionRequest]]` running `burgee hook codex` | burgee scores each tool call, and each approval Codex is about to ask for. | [hooks](https://developers.openai.com/codex/hooks), [harness hooks](harness-hooks.md#codex-cli) |
+| `allowed_approval_policies` | `["untrusted", "on-request"]` | No `never` approval policy (`--ask-for-approval never`), so nobody approves everything. Copied from OpenAI's example; `untrusted` here allows the stricter behavior of an untrusted project and is not the retired `approval_policy = "untrusted"`. [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
+| `allowed_sandbox_modes` | `["read-only", "workspace-write"]` | No `danger-full-access` sandbox mode, including `--yolo`, for deployments that still use `sandbox_mode`. [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
+| `allowed_permission_profiles` and `default_permissions` | `":read-only"` and `":workspace"` allowed; default `":workspace"` | The same for permission profiles: full access (`:danger-full-access`) is left out, so it is denied, including built-ins added later. [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
+| `allowed_web_search_modes` | `["cached"]` | No live web search (`disabled` stays allowed). Codex's hosted search does not go through hooks, so burgee never sees it; the Claude Code preset leaves web tools to burgee's hook, which sees them there. [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
+| `deny_read` under `[permissions.filesystem]` | the same credential files as the Claude Code preset: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker/config.json`, `~/.config/gh`, `~/.git-credentials`, `~/.netrc`, `~/.npmrc`, and `/**/.env`, `/**/.env.*`, `/**/*.pem`, `/**/*.key` | Admin-enforced read denials a user cannot weaken. With them present Codex also refuses full-access permissions so it can enforce them. burgee already refuses a direct read of these (tier 3); the deny also covers reads burgee's hook does not see. On native Windows it applies to Codex's file tools, not to shell commands. [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
+| `prefix_rules` under `[rules]` | `curl`, `wget`, `nc`, `ncat` → `"forbidden"` | Codex refuses these commands outright, as the Claude Code preset's `Bash(curl *)` rules do. Requirement rules can only prompt or forbid, merge with `.rules` files, and the most restrictive decision wins. [managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) |
+| `enabled` under `[network_proxy]` | `true`, with no domain rules | Starts Codex's managed network proxy for sandboxed commands, with an empty admin allowlist: the preset names no company's hosts. It grants no network access the sandbox does not already allow (OpenAI's recommended defaults keep `network_access = false` for `workspace-write`); where a command does get network access, each new host goes through Codex's network approval. Add your hosts under `[network_proxy.domains]`. Support is limited on Windows. [config reference](https://developers.openai.com/codex/config-reference) |
+| `allow_managed_hooks_only` | `true` | Skips user, project, session, and plugin hooks; managed hooks still load. [hooks](https://developers.openai.com/codex/hooks) |
+| `hooks` under `[features]` | `true` | Pins hooks on, so a user cannot turn them off locally. [hooks](https://developers.openai.com/codex/hooks) |
+| `managed_dir` under `[hooks]` (`windows_managed_dir` on Windows) | the folder of `--hook-command` | The managed hook folder Codex requires for hooks in `requirements.toml`. [hooks](https://developers.openai.com/codex/hooks) |
+| `PreToolUse` and `PermissionRequest` under `[hooks]` | `<burgee> hook codex` for every tool, `timeout = 30` | burgee scores each tool call, and each approval Codex is about to ask for. Managed hooks are trusted by policy and cannot be turned off in the user's hook browser. [hooks](https://developers.openai.com/codex/hooks), [harness hooks](harness-hooks.md#codex-cli) |
 
-Gaps against the Claude Code preset, plainly:
+### How it treats a requirements.toml that already exists
 
-- **No written merge.** The block is printed; you merge it. burgee does not check your existing `requirements.toml` for looser values.
-- **No deny list for network tools or credential reads in this block.** Codex expresses command rules in its own rules files, not in `requirements.toml`; burgee's hook still scores those calls (credential reads are tier 3).
-- **No network allowlist in this block.** The Claude Code preset's `sandbox.network.allowedDomains` has no line here; set network access in Codex's own configuration.
-- **Tier 2 is refused, not asked, in Codex's `PreToolUse`,** and a hook that cannot start may let a call run; Codex has no `onFailure` setting ([harness hooks](harness-hooks.md#codex-cli)).
-- **Managed hook commands should be absolute paths** under Codex's managed hook folder; pass `--hook-command /absolute/path/to/burgee`.
+The same rules as for Claude Code, with one difference that allowlists need:
+
+- **Only tightens.** Deny lists (`deny_read`, `prefix_rules`, your other hooks) gain the preset's entries and never lose one of yours. The allowlists (`allowed_approval_policies`, `allowed_sandbox_modes`, `allowed_web_search_modes`) only narrow: a value the preset does not allow is removed, and nothing is added to a list you already have; a list that has nothing in common with the preset is left alone with a note. In an existing `allowed_permission_profiles` table, `:danger-full-access` is turned to `false` and no profile is added; `default_permissions` is set only when you have none and your table allows `:workspace`. The switches (`allow_managed_hooks_only`, `features.hooks`, the proxy's `enabled`) move only toward on. If your file already uses `[experimental_network]`, the documented alias, the preset writes there (Codex wants one name per file). Everything else stays as it is.
+- **A burgee hook already there** (a command running `burgee hook codex`) is not added twice. A different `managed_dir` of yours is kept, with a note.
+- **Checks before it writes.** burgee refuses to write if any list entry would be lost, any allowlist would gain a value, a profile would be turned back on, or any other value would change, and it reads the new text back to check it holds exactly the merged values.
+- **Backs up first.** The old file is copied to `<name>.<YYYY-MM-DD>.bak.toml` beside it (then `-2`, `-3`), and the new file is written to a temporary name and moved into place. Comments are not carried over (the file is written from its values); the backup keeps them, and burgee says so.
+- **Refuses what it cannot read.** A file that is not valid TOML, or that holds a date or an integer too large to rewrite exactly (no requirements key takes one), is refused and left byte for byte.
+- **TOML is read and written with [smol-toml](https://github.com/squirrelchat/smol-toml)** (TOML 1.1, BSD-3-Clause, no dependencies; see [DEPENDENCIES.md](../DEPENDENCIES.md)). burgee does not parse TOML itself.
+
+There is no `--project` for Codex: a project's `.codex/config.toml` holds defaults a user can change, and hooks there run only after the user trusts them.
+
+### What Codex has no setting for
+
+- **Fail closed when the hook cannot run.** Codex has no setting like Claude Code's `onFailure: "block"`. burgee refuses (exit 2) on anything it cannot read and on its own errors, but if the program cannot start, is killed, or passes the `timeout`, Codex may run the call ([harness hooks](harness-hooks.md#codex-cli)). Install burgee in the managed folder and check the hook once with a harmless refused step.
+- **Refuse to start without a sandbox.** OpenAI's docs list no equivalent of Claude Code's `sandbox.failIfUnavailable` (checked 2026-12-17). The `deny_read` requirements do keep Codex out of full access.
+- **Ask from `PreToolUse`.** Codex's `PreToolUse` cannot ask a person yet, so burgee refuses tier 2 there ([harness hooks](harness-hooks.md#codex-cli)).
+- **The same deny rules for every spelling.** A prefix rule matches the command as written, so `/usr/bin/curl` is not matched by the `curl` token; the sandbox and burgee's hook are the other layers. Hosted tools, direct calls from MCP Apps, and some specialized tool paths do not go through hooks at all.
 
 ## What this does not do
 
-- **It does not deploy anything.** It writes one file on this machine, or prints a block. Getting the file onto every machine (device management, the Claude admin console, an image you build) is yours.
+- **It does not deploy anything.** It writes one file on this machine, or prints the preset. Getting the file and burgee onto every machine (device management, the Claude or ChatGPT admin console, an image you build) is yours.
 - **It does not fill in your network allowlist** or pick your hosts. Until you add them, sandboxed commands ask (or are refused, by your permission mode) on each new host.
 - **It does not stop an administrator.** Anyone with administrator rights on a machine can edit or remove managed settings ([what a developer can change](https://code.claude.com/docs/en/managed-settings)).
 - **It does not make the deny rules complete.** A Bash deny rule matches the command as written, so `/usr/bin/curl` or `sh -c 'curl …'` is not matched by `Bash(curl *)` ([permissions.deny](https://code.claude.com/docs/en/settings-reference#permissions-deny)); the sandbox and burgee's hook are the other layers. Read deny rules do not cover a script that opens files itself.

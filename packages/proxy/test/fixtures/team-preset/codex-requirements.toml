@@ -1,9 +1,11 @@
-# burgee team preset for Codex CLI: merge into requirements.toml (/etc/codex/requirements.toml on macOS and Linux,
-# %ProgramData%\OpenAI\Codex\requirements.toml on Windows). Every line only narrows what Codex allows.
-# What each line does: docs/team-setup.md. Managed hook commands should be absolute paths (--hook-command).
+# burgee team preset for Codex: requirements.toml (/etc/codex/requirements.toml).
+# Every line only narrows what Codex allows. What each line does, with OpenAI's docs: docs/team-setup.md.
+# Write or merge it with: burgee hook codex --install --preset team --managed --hook-command /absolute/path/to/burgee
+# Managed hooks need an absolute command and its folder as [hooks] managed_dir; pass --hook-command.
 
-# No approve-everything mode: "never" and full access are not offered.
-allowed_approval_policies = ["untrusted", "on-request"]
+allowed_approval_policies = [ "untrusted", "on-request" ]
+allowed_sandbox_modes = [ "read-only", "workspace-write" ]
+allowed_web_search_modes = [ "cached" ]
 default_permissions = ":workspace"
 allow_managed_hooks_only = true
 
@@ -13,6 +15,19 @@ allow_managed_hooks_only = true
 
 [features]
 hooks = true
+
+[permissions.filesystem]
+deny_read = [ "~/.ssh", "~/.gnupg", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.kube", "~/.docker/config.json", "~/.config/gh", "~/.git-credentials", "~/.netrc", "~/.npmrc", "/**/.env", "/**/.env.*", "/**/*.pem", "/**/*.key" ]
+
+[[rules.prefix_rules]]
+decision = "forbidden"
+justification = "Team preset: network fetch tools are not run by the agent. Ask an administrator to allow what you need."
+
+[[rules.prefix_rules.pattern]]
+any_of = [ "curl", "wget", "nc", "ncat" ]
+
+[network_proxy]
+enabled = true
 
 [[hooks.PreToolUse]]
 matcher = "*"

@@ -28,8 +28,12 @@ Usage:
   burgee hook claude --install --preset team (--managed | --project [dir] | --file <path>) [--dry-run]
                          Team setup in one command: Claude Code's own settings (bypass and auto mode off, network
                          tools and credential reads denied, managed hooks only, sandbox on) plus burgee as the hook.
-                         Only tightens; shows each change and backs up the old file. burgee hook codex --install
-                         --preset team prints the Codex requirements.toml equivalent. docs/team-setup.md.
+                         Only tightens; shows each change and backs up the old file. docs/team-setup.md.
+  burgee hook codex --install --preset team [--managed | --file <path>] [--dry-run] [--hook-command <absolute path>]
+                         The same for Codex's requirements.toml (approval, sandbox, and profile allowlists without
+                         full access, credential reads and network tools denied, managed network proxy with an
+                         empty allowlist, managed hooks only, burgee as the hook). Writing needs an absolute
+                         --hook-command; with no target it prints the preset. docs/team-setup.md.
   burgee check [--config burgee.json] [--json] '<command>'
                          Score one shell command with the same rules, burgee.json, and dial as the gate, and print
                          what burgee would do: RUNS, ASKS YOU, or REFUSED, with the ATT&CK row, why, and signals.
