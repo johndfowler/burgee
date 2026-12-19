@@ -2,7 +2,7 @@
 
 burgee's built-in rules are data: the base set, [`packages/core/pennants/base.json`](https://github.com/johndfowler/burgee/blob/main/packages/core/pennants/base.json) ([design: rules as data](design.md#rules-as-data-the-base-set-and-pennants)). A **Pennant** is an update pack on top of the base set. It can add to the rules and raise scores; it can never loosen anything. burgee loads a Pennant only from a local file, checks its signature offline against a public key built into burgee, and refuses the whole pack on any fault.
 
-Status (unreleased, on main): the loader, the signature check, the tighten-only rules, the drill check, and the ledger record are built and tested. This build pins one Pennant key, the dedicated signing key with id `1d6e1d2897eda816` ([below](#the-signing-key)), so a pack signed with it verifies; no signed pack has been published yet. Pack releases and where packs are published come next ([what is not built](#what-is-not-built-yet)).
+Status (1.3.0): the loader, the signature check, the tighten-only rules, the drill check, and the ledger record are built and tested. This release pins one Pennant key, the dedicated signing key with id `1d6e1d2897eda816` ([below](#the-signing-key)), so a pack signed with it verifies. The first signed pack, PN-2026-W51, is published in [johndfowler/burgee-rules](https://github.com/johndfowler/burgee-rules) (pack commit `febc640`, signature commit `6602551`); its SHA-256 is `e6cc1e0662a09aef708012e0137d7e58571cfe3290c14dbd3f1f331cf1bbc7de`, and burgee 1.2.0 and older refuse it (`unknown_key`). burgee never fetches a pack: copy the pack and its `.sig` next to `burgee.json` and list them. Pack releases with a checksum list come next ([what is not built](#what-is-not-built-yet)).
 
 Without a `pennants` block in `burgee.json`, nothing changes: burgee scores every step exactly as before, and its output is byte for byte the same.
 
@@ -138,7 +138,7 @@ To replace the key (it is lost or may have been copied), pin the new key and dro
 
 ## What is not built yet
 
-- **Where packs are published.** Not decided: the burgee repository or a separate rules repository. Nothing fetches a pack; a later fetch step would only write the files `burgee.json` already names, and the same checks would run on them.
+- **Fetching packs.** Packs are published in the separate [johndfowler/burgee-rules](https://github.com/johndfowler/burgee-rules) repository. Nothing fetches a pack; a later fetch step would only write the files `burgee.json` already names, and the same checks would run on them.
 - **Pack releases.** Signing and publishing packs in the release flow, with a checksum list.
 - **A noise gate in CI.** A pack that makes a person answer many more questions on the held-out safe commands should not ship. The replay fatigue report and the held-out set are the measures; the gate is not built.
 - **A record across runs of the newest pack applied.** See [rollback](threat-model.md#pennants-signed-update-packs-what-they-do-and-do-not-cover).

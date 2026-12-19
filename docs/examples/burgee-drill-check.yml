@@ -23,7 +23,7 @@ jobs:
           node-version: 24
       - name: Install burgee from its release files, after checking them
         env:
-          BURGEE_VERSION: "1.2.0"
+          BURGEE_VERSION: "1.3.0"
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

@@ -1,4 +1,0 @@
----
-section: Changed
----
-- **The demo recording is the short cut, at 80 columns.** `demo/burgee-demo.cast` now holds the opener and session 1 (a write and `npm test` run, `rm -rf build` and a force push ask you, `curl … | sh` is refused), about 30 seconds instead of 2 minutes 48, 80 columns wide instead of 110. `node scripts/demo.mjs --cast <file> --fast --full` still records the whole tour, and `pnpm demo` on a terminal plays all of it. Every demo line now fits 80 columns: long prose wraps at a word under its own indent (no more mid-word breaks), and the shortened ledger records split across rows. Decision notes take a `columns` width (`formatDecision`'s options); when the first row would run past it, the trailing codes move to their own `codes` row. Wording and layout only: no signal, score, or tier changes.
