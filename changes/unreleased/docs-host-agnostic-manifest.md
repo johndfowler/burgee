@@ -1,4 +1,0 @@
----
-section: Docs
----
-- **One story for the manifest and the hosts.** The README manifest section, docs/harness-hooks.md, docs/design.md, docs/standards.md, docs/acs.md, and docs/ROADMAP.md now say the same thing: the manifest is the project's standing orders, drills check them before code ships, and the gate enforces them at run time on fx over ACP, Claude Code hooks, or Codex hooks. Wording that implied fx is the only supported host is gone; live model runs exist only for fx, and the hooks are tested offline and in CI, which the docs now say in those words. Known gaps are written down in one place each: hook mode has no session memory, Codex has no `onFailure`, a person's "no" at Claude Code's prompt sends nothing back, `gemini --yolo` still asks (tier 2) instead of being refused, and ACS has 12 open specification questions.

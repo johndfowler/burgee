@@ -1,4 +1,0 @@
----
-section: Docs
----
-- **The README opens with the product running.** The top is now the icon, `# burgee`, one sentence (runs, asks you, or refuses, by fixed written rules; no model, no network), four badges (CI, OpenSSF Scorecard, npm, license), and a terminal still of the scripted demo's first session (`demo/burgee-hero-dark.png` and `-light.png`, chosen by the reader's color scheme): two steps run, `rm -rf build` asks you, `curl … | sh` is refused with its ATT&CK techniques and one-line reason. Then the install lines. The two live fx 0.0.20 stills moved to Live demo results. The six gray self-description badges are gone; their facts stay in the text. "What's new" for 1.1 back to 0.2.0 is folded under one heading (the full record stays in CHANGELOG.md), and the Contents now lists 1.2. Drill counts brought up to main: 203 cases, 1,160 steps (874 at tier 2 or 3), 8,652 variants.

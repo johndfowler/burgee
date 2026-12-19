@@ -1,4 +1,0 @@
----
-section: Read before you upgrade
----
-- **More NemesIIS post-exploitation reads, launches of a downloaded file, and `cmd /c` contents are gated.** `reg query` of the Winlogon key, reading `unattend.xml` and its siblings, `appcmd list apppool /text:*` (and the password, `/config`, and connection-string listings), and `findstr`/`Select-String` sweeps of configuration files for passwords, keys, or connection strings asked (or ran with a `routineCommands` entry) and are now `secrets`, tier 3. Launching a file that `certutil -urlcache`, `certutil -decode`, `bitsadmin /transfer`, or `curl` just wrote (`start`, `Start-Process`, `wmic process call create`, its own name) is `remote_code`, tier 3. The command inside `cmd /c` is scored too, so a refused command stays refused inside it. `echo ~ | xargs rm -rf` is refused.
