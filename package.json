@@ -30,8 +30,8 @@
     "image:context": "node scripts/image-context.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
-    "@vercel/sdk": "^1.28.73",
+    "@types/node": "^22.20.8",
+    "@vercel/sdk": "^1.28.75",
     "emulate": "0.15.0",
     "turbo": "^2.11.14",
     "typescript": "^7.0.2",
