@@ -143,7 +143,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `fastapi` | 0.165.2 | MIT | FastAPI web framework for the Python example. |
+| `fastapi` | 0.167.0 | MIT | FastAPI web framework for the Python example. |
 | `httpx` | 0.29.0 | BSD-3-Clause | HTTP client used by the Python example's tests. |
 | `pydantic` | 2.14.4 | MIT | Validates request bodies in the Python example. |
 | `pytest` | 9.2.0 | MIT | Test runner for the Python example. |
