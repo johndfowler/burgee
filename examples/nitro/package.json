@@ -1,6 +1,6 @@
 {
   "name": "@johndfowler/burgee-example-nitro",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Example integration: Nitro server preset Vercel calling @johndfowler/burgee-core deterministically.",
   "license": "MIT",

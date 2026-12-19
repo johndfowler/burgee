@@ -1,8 +1,12 @@
 # Upgrading burgee
 
-This guide covers moving from one release to the next: 1.2.0 to 1.3.0 first, then each earlier step back to any 0.x release. Read it with [CHANGELOG.md](https://github.com/johndfowler/burgee/blob/main/CHANGELOG.md), which lists every change by release. From 1.0.0 burgee follows Semantic Versioning; [API.md](API.md) says what is public and what counts as breaking.
+This guide covers moving from one release to the next: 1.3.0 to 1.3.1 first, then 1.2.0 to 1.3.0, then each earlier step back to any 0.x release. Read it with [CHANGELOG.md](https://github.com/johndfowler/burgee/blob/main/CHANGELOG.md), which lists every change by release. From 1.0.0 burgee follows Semantic Versioning; [API.md](API.md) says what is public and what counts as breaking.
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
+
+## From 1.3.0 to 1.3.1
+
+Nothing to act on. 1.3.1 has no code changes: the gate's 1.3.0 on npm required a burgee-core 1.3.0 that the npm registry never made available, so `npm i @johndfowler/burgee` failed with `ETARGET`. Both packages are republished as 1.3.1. If you pinned `@johndfowler/burgee@1.3.0`, pin 1.3.1 instead. Rules, scoring, and settings are the same as 1.3.0.
 
 ## From 1.2.0 to 1.3.0
 

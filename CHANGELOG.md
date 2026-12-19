@@ -2,6 +2,14 @@
 
 All notable changes to burgee. Dates are UTC. Changes not yet released are in [`changes/unreleased/`](changes/README.md), one file per pull request.
 
+## 1.3.1 (2026-12-19)
+
+One fix, no code changes: the npm packages are republished as 1.3.1 so the gate installs again. Rules, scoring, and settings are the same as 1.3.0; only the version numbers change.
+
+### Fixed
+
+- **1.3.0 of the gate on npm required a burgee-core 1.3.0 that the npm registry never made available, so installs failed. 1.3.1 republishes both packages with no code changes.** `npm i @johndfowler/burgee@1.3.0` stopped with `ETARGET`, because the gate pins `@johndfowler/burgee-core` to its own version and the registry never served core 1.3.0. Install 1.3.1 instead; its rules and scoring are the same as 1.3.0.
+
 ## 1.3.0 (2026-12-19)
 
 Forty-five pull requests (#182, #185 to #222, #225 to #230). Pennants arrive: burgee's built-in rules now live in a data file, and signed update packs that can only tighten them load from local files, checked offline against a dedicated Pennant key pinned in the program; the first pack, PN-2026-W51 from johndfowler/burgee-rules, verifies with this release. Also new: `burgee check '<command>'` to see a decision without wiring up a host, team presets for Claude Code and Codex in one command, more coding agents (Gemini CLI, Qwen Code, opencode, Copilot CLI, Pi, fx) refused when started or set to approve everything, terminal output that fits 80 columns with short refusal reasons, a gate that fails the run when its agent dies, fx 0.0.21 checked offline, and dependency updates. Still settings schema version 1; every new key is optional. Several rules tighten (below). No AI model picks or lowers a tier, the scoring core still has no runtime dependencies, and nothing scores lower than in 1.2.0. `--remote` is unchanged.

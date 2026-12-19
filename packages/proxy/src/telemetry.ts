@@ -8,7 +8,7 @@ import { isMcpChange, type Decision, type DriftSummary, type McpChange, type Pla
 import type { GateNotice } from "./proxy.js";
 
 export const TRACER_NAME = "burgee";
-export const VERSION = "1.3.0";
+export const VERSION = "1.3.1";
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export const tracer = (): Tracer => trace.getTracer(TRACER_NAME, VERSION);

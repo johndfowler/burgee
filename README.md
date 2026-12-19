@@ -118,7 +118,7 @@ fx already has a good permission system. In its default "auto" mode, fx sends ea
 
 burgee is a deterministic gate that sits in front. Run fx in "ask" mode behind burgee, and burgee answers the permission questions itself: by rule, offline, at no cost. The design intent is decisions you can read and predict, and fewer paid review calls. burgee does not measure or claim any savings; that depends on your work.
 
-**Upgrading:** [docs/UPGRADING.md](docs/UPGRADING.md) covers what to act on from 1.2.0 to 1.3.0 first, then the 1.1.0 to 1.2.0 and 1.0.0 to 1.1.0 tightenings and every 0.x to 1.0 change (ledger version 3, new event fields, approval prompt wording, new optional settings).
+**Upgrading:** [docs/UPGRADING.md](docs/UPGRADING.md) covers 1.3.0 to 1.3.1 (version numbers only), then what to act on from 1.2.0 to 1.3.0, then the 1.1.0 to 1.2.0 and 1.0.0 to 1.1.0 tightenings and every 0.x to 1.0 change (ledger version 3, new event fields, approval prompt wording, new optional settings).
 
 ## What's new in 1.3
 
@@ -431,7 +431,7 @@ Each version tag also feeds three install channels. The container image is publi
 
 | Channel | Command | Notes |
 | --- | --- | --- |
-| npm | `npm i -g @johndfowler/burgee` (the gate); `npm install @johndfowler/burgee-core` (core library) | `@johndfowler/burgee` and `@johndfowler/burgee-core` 1.2.0 are on npm (published by hand on 2026-12-16, without npm provenance). The core's first version, 1.1.0, was published by hand on 2026-12-15, byte-identical to the release tarball (same SHA-512), also without npm provenance. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. Later versions will be published with npm provenance through trusted publishing, once that is switched on ([docs/RELEASING.md](docs/RELEASING.md#npm)). Scoped name only. |
+| npm | `npm i -g @johndfowler/burgee` (the gate); `npm install @johndfowler/burgee-core` (core library) | Install 1.3.1, the current version of both packages. Do not install the gate's 1.3.0 from npm: it requires a burgee-core 1.3.0 that the npm registry never made available, so it fails with `ETARGET`. 1.2.0 of both packages was published by hand on 2026-12-16, without npm provenance. The core's first version, 1.1.0, was published by hand on 2026-12-15, byte-identical to the release tarball (same SHA-512), also without npm provenance. Ignore `0.0.0-stage`, an empty placeholder left by npm's staged publishing. Later versions will be published with npm provenance through trusted publishing, once that is switched on ([docs/RELEASING.md](docs/RELEASING.md#npm)). Scoped name only. |
 | Container | `docker run --rm --network none ghcr.io/johndfowler/burgee:X.Y.Z --version` | Published from 0.5.0 on. Distroless, unprivileged user, no network needed; build provenance attestation in the registry. |
 | Homebrew | `brew install johndfowler/tap/burgee` | Published from 1.0.0 on. The tap's own scheduled workflow copies each release's attested `burgee.rb` in after the release is published ([docs/RELEASING.md](docs/RELEASING.md#homebrew)). Needs Node.js 22 or newer (Homebrew's `node`). |
 
