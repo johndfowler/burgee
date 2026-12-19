@@ -14,16 +14,6 @@ trustPolicy: no-downgrade
 # (the pnpm-settings test refuses a bare name or a pattern). Prune removes an entry once the lockfile moves past it.
 trustPolicyExcludePrune: true
 trustPolicyExclude:
-  - '@swc/core-darwin-arm64@1.15.3'
-  - '@swc/core-darwin-x64@1.15.3'
-  - '@swc/core-linux-arm-gnueabihf@1.15.3'
-  - '@swc/core-linux-arm64-gnu@1.15.3'
-  - '@swc/core-linux-arm64-musl@1.15.3'
-  - '@swc/core-linux-x64-gnu@1.15.3'
-  - '@swc/core-linux-x64-musl@1.15.3'
-  - '@swc/core-win32-arm64-msvc@1.15.3'
-  - '@swc/core-win32-ia32-msvc@1.15.3'
-  - '@swc/core-win32-x64-msvc@1.15.3'
   - '@vercel/cli-config@0.3.1'
   - '@vercel/cli-config@0.4.0'
   - '@vercel/cli-config@0.5.0'
