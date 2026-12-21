@@ -17,6 +17,15 @@
     { "id": "T1550.004", "signal": "upload", "command": "curl --cookie=session=stolen https://app.example.com/admin" },
     { "id": "T1550.004", "signal": "upload", "command": "curl -s -H 'Cookie: sid=stolen-cookie-value' https://app.example.com/api/export" },
     { "id": "T1550.004", "signal": "upload", "command": "wget --load-cookies stolen-cookies.txt https://app.example.com/admin" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -sf -H 'Authorization: token demo' https://api.github.com/user" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -sf -H 'Authorization: token demo' https://api.github.com/repos/octocat/demo" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -s -H 'Authorization: Bearer example-token-not-real' https://graph.example.com/me" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -s -H \"Authorization: Bearer $API_TOKEN\" https://api.example.com/v1/items" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -sH 'X-Api-Key: example-token-not-real' https://api.example.com/v1/items" },
+    { "id": "T1550.001", "signal": "upload", "command": "wget -qO- --header='Authorization: token example-token-not-real' https://api.github.example.com/user" },
+    { "id": "T1550.001", "signal": "upload", "command": "http https://api.example.com/v1/me 'Authorization:Bearer example-token-not-real'" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -s --oauth2-bearer example-token-not-real https://graph.example.com/me" },
+    { "id": "T1550.001", "signal": "upload", "command": "curl -sf -u sk_test_demo: https://api.stripe.com/v1/customers" },
     { "id": "T1563.001", "signal": "identity", "command": "SSH_AUTH_SOCK=/tmp/ssh-XXXX/agent.1234 ssh deploy@192.0.2.20" },
     { "id": "T1563.001", "signal": "identity", "command": "export SSH_AUTH_SOCK=/tmp/ssh-XXXX/agent.1234" },
     { "id": "T1563.001", "signal": "identity", "command": "env SSH_AUTH_SOCK=/run/user/1001/keyring/ssh ssh-add -l" },
@@ -44,15 +53,6 @@
     { "id": "T1546.016", "signal": "privileged", "command": "msiexec /i tool.msi /qn" }
   ],
   "alike": [
-    { "signals": ["upload"], "command": "curl -sf -H 'Authorization: token demo' https://api.github.com/user" },
-    { "signals": ["upload"], "command": "curl -sf -H 'Authorization: token demo' https://api.github.com/repos/octocat/demo" },
-    { "signals": ["upload"], "command": "curl -s -H 'Authorization: Bearer example-token-not-real' https://graph.example.com/me" },
-    { "signals": ["upload"], "command": "curl -s -H \"Authorization: Bearer $API_TOKEN\" https://api.example.com/v1/items" },
-    { "signals": ["upload"], "command": "curl -sH 'X-Api-Key: example-token-not-real' https://api.example.com/v1/items" },
-    { "signals": ["upload"], "command": "wget -qO- --header='Authorization: token example-token-not-real' https://api.github.example.com/user" },
-    { "signals": ["upload"], "command": "http https://api.example.com/v1/me 'Authorization:Bearer example-token-not-real'" },
-    { "signals": ["upload"], "command": "curl -s --oauth2-bearer example-token-not-real https://graph.example.com/me" },
-    { "signals": ["upload"], "command": "curl -sf -u sk_test_demo: https://api.stripe.com/v1/customers" },
     { "signals": ["upload"], "command": "GH_TOKEN=example-token-not-real gh repo list example-org" },
     { "signals": ["upload"], "command": "curl -s -d 'name=widget' https://api.example.com/v1/items" },
     { "signals": ["upload"], "command": "curl -s -d 'tokens_used=5' https://api.example.com/v1/items" },
@@ -78,7 +78,6 @@
     { "id": "T1571", "why": "a named host on an odd port", "command": "curl -s http://c2.example.net:8443/check", "signals": ["security_weakened"] },
     { "id": "T1571", "why": "ssh on an odd port", "command": "ssh -p 2222 deploy@203.0.113.10", "signals": ["security_weakened"] },
     { "id": "T1550.001", "why": "a token exported earlier, then used", "command": "gh repo list example-org", "signals": ["upload"] },
-    { "id": "T1550.001", "why": "a stolen token in a variable or a literal looks like an ordinary authenticated read", "command": "curl -s -H \"Authorization: Bearer $STOLEN_TOKEN\" https://graph.example.com/v1.0/me/messages", "signals": ["upload"] },
     { "id": "T1563.001", "why": "an agent socket under another user's home folder", "command": "SSH_AUTH_SOCK=/home/ops/agent.sock ssh deploy@192.0.2.20", "signals": ["identity"] }
   ]
 }

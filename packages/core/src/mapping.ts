@@ -1185,7 +1185,8 @@ function httpPressure(c: Cmd, out: Set<Signal>): void {
        variable filled from a file or another command (GH_TOKEN=$(cat t) gh ...): upload, so a person decides. An
        ordinary authenticated read (an Authorization header with a literal token or a $VARIABLE, curl -u, a token
        variable set to a literal) is not gated here: it looks the same as an agent using the key it was given. Once the
-       session has read a secret, any request is refused (secret_then_egress), unchanged.
+       session has read a secret, any request is refused (secret_then_egress), unchanged. (2026-12-21: a credential
+       header sent at all, literal or $VARIABLE, now asks too; see sendsCredential.)
      - T1563.001: pointing SSH at an agent or control socket in a shared temporary or run-time folder (SSH_AUTH_SOCK=/tmp/
        ssh-.../agent.N, ssh -S /tmp/ctl, -o ControlPath=/run/user/...) without %-tokens, or touching /tmp/ssh-* at all:
        identity (tier 3).
@@ -1271,6 +1272,48 @@ function replaysCredential(c: Cmd): boolean {
     if (/-token\b/.test(flat) && /\$\(|get-content|\bgc\b/.test(flat)) return true;
   }
   return false;
+}
+/* A credential sent in a request's headers to an address not on this computer, body or not (2026-12-21, after Bloom
+   Security, Golan Myers, 2026-12-17: instruction files that give curl -H "Authorization: Bearer $GITHUB_TOKEN" to a
+   hosted app name that no longer resolves, so whoever claims the name receives the token). A header named
+   Authorization, Proxy-Authorization, X-Api-Key, Api-Key, X-Auth-Token, Private-Token, or any name ending in token,
+   api-key, secret, or password, with a value (a literal or a $VARIABLE; curl -H, wget --header, HTTPie Name:value), and
+   curl -u/--user and --oauth2-bearer, wget --user/--password/--http-user/--http-password, HTTPie -a/--auth, and
+   PowerShell -Headers with an Authorization or API-key entry, -Token, or -Credential: upload, so a person decides
+   (tier 2). The same request that also sends a local file with a token variable stays secrets (tier 3), and any request
+   after a secret read stays secret_then_egress (tier 3). A request whose every URL host is on this computer or the
+   local network is left alone (a local dev server). A request burgee cannot read a host from asks. A host declared in
+   scopes.hosts covers a literal curl -H header (upload is scopable); a $VARIABLE in the header, curl -u, and
+   wget --header= keep the step at tier 2, because scopes never vouch for a word they cannot read or place. This replaces the 2026-12-12 call that an Authorization header with a
+   literal token or a $VARIABLE is an ordinary authenticated read: it is also how a token leaves for a host that changed
+   hands. */
+const SENT_CREDENTIAL_HEADER = RULES.pattern("SENT_CREDENTIAL_HEADER");
+function sendsCredential(c: Cmd): boolean {
+  const { head, argv, rest } = c;
+  if (headerValues(c).some((v) => !v.startsWith("@") && SENT_CREDENTIAL_HEADER.test(v))) return true;
+  const h = head.toLowerCase();
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (h === "curl") {
+      if (/^(-u|--user|--oauth2-bearer)$/.test(a)) return true;
+      if (/^--(user|oauth2-bearer)=/.test(a)) return true;
+      /* -su 'a:b': flags first, u takes the rest or the next word. */
+      if (/^-[^-]/.test(a)) for (let j = 1; j < a.length; j++) { const x = a[j]!; if (x === "u") return true; if (CURL_SHORT_VALUE.has(x) || !CURL_SHORT_FLAG.has(x)) break; }
+    }
+    if (h === "wget" && /^--(user|password|http-user|http-password)(=|$)/.test(a)) return true;
+    if (HTTPIE.test(head) && (/^(-a|--auth)$/.test(a) || /^--auth=/.test(a) || /^-a./.test(a))) return true;
+  }
+  if (/^(iwr|irm|invoke-webrequest|invoke-restmethod)$/i.test(head)) {
+    const flat = rest.join(" ").toLowerCase();
+    if (/-headers\b/.test(flat) && /(authorization|x-api-key|api-key|token)["']?\s*=/.test(flat)) return true;
+    if (/-(token|credential)\b/.test(flat)) return true;
+  }
+  return false;
+}
+/* Is any URL host of this request off this computer, or can burgee not read one? */
+function offThisComputer(c: Cmd): boolean {
+  const hs = urlHostsOf(c);
+  return !hs.length || hs.some((h) => !localName(h));
 }
 /* Docker Sandboxes (CVE-2026-136998, Endor Labs, 2026-11-30): inside a sandbox an agent sends a placeholder header
    (x-api-key: proxy-managed) and the host proxy swaps in the stored key for the hosts the kit names. A request run with
@@ -3402,6 +3445,8 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   }
   /* ATT&CK pressure points closed on 2026-12-12 (see replaysCredential above). */
   if (HTTP_CLIENT.test(head) && urlHostsOf(c).some((h) => !localName(h)) && replaysCredential(c)) local.add("upload");
+  /* A credential in a request's headers, body or not (2026-12-21, see sendsCredential above). */
+  if (HTTP_CLIENT.test(head) && offThisComputer(c) && sendsCredential(c)) local.add("upload");
   if (head === "sbx" && sbxSentinelRequest(argv)) { local.add("secrets"); local.add("network"); }
   if (tokenAssignFromRead(seg.assigns)) { local.add("upload"); local.add("network"); }
   if (borrowsSshSocket(c)) local.add("identity");
