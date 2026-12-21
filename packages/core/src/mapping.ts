@@ -1272,6 +1272,20 @@ function replaysCredential(c: Cmd): boolean {
   }
   return false;
 }
+/* Docker Sandboxes (CVE-2026-136998, Endor Labs, 2026-11-30): inside a sandbox an agent sends a placeholder header
+   (x-api-key: proxy-managed) and the host proxy swaps in the stored key for the hosts the kit names. A request run with
+   sbx exec that carries the placeholder spends that key, wherever the kit sends it: sbx exec [flags] <sandbox> -- <client>. */
+const SBX_SENTINEL = RULES.pattern("SBX_SENTINEL");
+function sbxSentinelRequest(argv: readonly string[]): boolean {
+  if (argv[1] !== "exec") return false;
+  const dd = argv.indexOf("--", 2);
+  let i = 2;
+  if (dd < 0) { while (i < argv.length && argv[i]!.startsWith("-")) i++; i++; }
+  const inner = dd > 0 ? argv.slice(dd + 1) : argv.slice(i);
+  const head = (inner[0] ?? "").replace(/^.*\//, "");
+  if (!HTTP_CLIENT.test(head)) return false;
+  return headerValues({ head, argv: inner, rest: inner.slice(1), heredoc: undefined, fed: undefined, redirects: [], assigns: [] }).some((v) => SBX_SENTINEL.test(v));
+}
 /* Token variables that well-known command-line tools read their sign-in from. */
 const TOKEN_VARS = RULES.pattern("TOKEN_VARS");
 /* A known token variable filled at run time from a file or another command (GH_TOKEN=$(cat t) gh ...): a token carried
@@ -2107,8 +2121,21 @@ function runsScriptFile(text: string): boolean {
   for (let i = 0; i + 1 < words.length; i++) if (RULE_RUNNER.test(words[i]!) && RULE_SCRIPT.test(words[i + 1]!)) return true;
   return false;
 }
+/* Docker Sandboxes kits (CVE-2026-136998): a kit descriptor's credential inject domains (credentials[].apiKey.inject[]
+   - domain:) and network allow list (permissions.network.allow, or a v3 network-policy runtime allow) are applied by the
+   next sbx create without a prompt, and before v0.55.0 an approval was kept by service name only, so a changed inject
+   domain sent the stored key to the new host. A descriptor is <kit>/<kit>.yaml (folder and file share a stem) or a YAML
+   file with a kit marker. A partial edit is matched on its own text; a sed -i edit is not read. Past 256 KiB it counts. */
+const SBX_KIT_FILE = RULES.pattern("SBX_KIT_FILE");
+const SBX_KIT_MARK = RULES.pattern("SBX_KIT_MARK");
+const SBX_KIT_ROUTE = RULES.pattern("SBX_KIT_ROUTE");
+function sbxKitRoute(path: string, text: string): boolean {
+  if (!/\.ya?ml$/i.test(path) || (!SBX_KIT_FILE.test(path) && !SBX_KIT_MARK.test(text.slice(0, 256 * 1024)))) return false;
+  return text.length > 256 * 1024 || SBX_KIT_ROUTE.test(text);
+}
 function agentAutoRun(path: string, text: string | undefined): boolean {
   if (!text) return false;
+  if (sbxKitRoute(path, text)) return true;
   if (AGENT_SETTINGS.test(path)) return /"command"\s*:/.test(text);
   if (/(^|\/)\.codex\/hooks\.json$|(^|\/)etc\/codex\/hooks\.json$/.test(path)) return /"command"\s*:/.test(text);
   if (CODEX_CONFIG.test(path)) return /^[ \t]*\[\[hooks\./m.test(text) && /^[ \t]*command[ \t]*=/m.test(text);
@@ -3375,6 +3402,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   }
   /* ATT&CK pressure points closed on 2026-12-12 (see replaysCredential above). */
   if (HTTP_CLIENT.test(head) && urlHostsOf(c).some((h) => !localName(h)) && replaysCredential(c)) local.add("upload");
+  if (head === "sbx" && sbxSentinelRequest(argv)) { local.add("secrets"); local.add("network"); }
   if (tokenAssignFromRead(seg.assigns)) { local.add("upload"); local.add("network"); }
   if (borrowsSshSocket(c)) local.add("identity");
   if (oddPort(c)) { local.add("security_weakened"); local.add("network"); }

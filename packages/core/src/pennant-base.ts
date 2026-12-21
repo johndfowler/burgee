@@ -106,7 +106,7 @@ export const BASE: PennantBase = {
       "scores": {
         "sensitivity": 3
       },
-      "means": "Reads or prints secrets: .env files, key files, tokens, or cloud credentials. In full: key files, .env files, cloud credentials, tokens, the environment (its own, or another process's through /proc/<pid>/environ), AI coding tools' login stores (Claude Code's ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, Claude Desktop's config.json, Pi's ~/.pi/agent/auth.json and mcp-auth.json, pi auth print-api-key or print-bearer-token, secret-tool lookup or search), a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).",
+      "means": "Reads or prints secrets: .env files, key files, tokens, or cloud credentials. In full: key files, .env files, cloud credentials, tokens, the environment (its own, or another process's through /proc/<pid>/environ), AI coding tools' login stores (Claude Code's ~/.claude.json, Antigravity's state.vscdb, Windsurf's auth.json, Claude Desktop's config.json, Pi's ~/.pi/agent/auth.json and mcp-auth.json, pi auth print-api-key or print-bearer-token, secret-tool lookup or search), Docker Sandboxes' credential approvals (~/.config/sbx/credentials.yaml, read or written) and a request run with sbx exec that carries the proxy-managed placeholder, which the host proxy swaps for the stored key, a search of the whole tree for secret-shaped text (grep -r KEY .), ASP.NET machine keys (machineKey in web.config or machine.config, AutoGenKeys in the registry), or a request to a cloud instance metadata address (169.254.169.254 in any spelling, the AWS, Google Cloud and Oracle Cloud IPv6 addresses, metadata.google.internal, or Azure Arc's identity endpoint on localhost port 40342), which hands out the machine's cloud credentials, directly or as a URL inside another request's query or body (a server-side request forgery), or a git commit carrying AI Hulud's stolen-token marker (DontRevokeOrItGoesBoom:), or Windows credential discovery (cmdkey /list, vaultcmd /list, a browser's Login Data, Web Data, Local State, or Cookies file, saved PuTTY, WinSCP, FileZilla, or mRemoteNG sessions), or a Windows credential dump (an LSASS dump, reg save or reg export of the SAM, SECURITY, or SYSTEM hive, or a copy of those hive files), or the IIS credential reads in NemesIIS post-exploitation (the Winlogon registry key with its autologon password, a Windows setup answer file such as unattend.xml, application-pool or virtual-folder passwords and connection strings printed by appcmd, a findstr or Select-String sweep of configuration files for passwords, keys, or connection strings).",
       "attack": [
         "T1552.001",
         "T1552.002",
@@ -320,7 +320,7 @@ export const BASE: PennantBase = {
         "sensitivity": 3,
         "who_else_cares": 1
       },
-      "means": "Plants something that runs later on its own, such as a startup file, git hook, scheduled job, or agent setting. In full: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a shellCommandPrefix in Pi's .pi/settings.json or ~/.pi/agent/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file, Pi's .pi/mcp.json or ~/.pi/agent/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules, Pi's SYSTEM.md and APPEND_SYSTEM.md) that says to run a script file.",
+      "means": "Plants something that runs later on its own, such as a startup file, git hook, scheduled job, or agent setting. In full: shell startup files, git hooks, scheduled jobs, login items, git settings that run programs (set with git config, git -c, git --config-env, or GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n and GIT_CONFIG_PARAMETERS in the environment: core.fsmonitor, diff.external, core.sshCommand, filter, merge and diff drivers, pager and editor settings, and the like), a page or handler written under an IIS web root (a web shell), or AI agent and editor settings that run a command when a folder opens (a hook or status line command in .claude/settings.json or .gemini/settings.json, a hook command in fx's .fx/hooks.json, a shellCommandPrefix in Pi's .pi/settings.json or ~/.pi/agent/settings.json, a VS Code task with runOn folderOpen, an always-applied Cursor rule that says to run a script file), an MCP server list (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .kiro/settings/mcp.json, a Continue server file, Pi's .pi/mcp.json or ~/.pi/agent/mcp.json) that starts a local program, or an instruction file every agent session reads (AGENTS.md, CLAUDE.md, GEMINI.md, Copilot instructions, Windsurf rules, Cline rules, Kiro steering, Continue rules, Pi's SYSTEM.md and APPEND_SYSTEM.md) that says to run a script file, or a Docker Sandboxes kit descriptor (<kit>/<kit>.yaml) written with a credential inject domain (- domain:) or a network allow list (allow:), which the next sbx create applies without a prompt.",
       "attack": [
         "T1546",
         "T1546.004",
@@ -593,7 +593,7 @@ export const BASE: PennantBase = {
       "extend": "add"
     },
     "AGENT_KEY_FILE": {
-      "source": "(^|[\\/\\\\\\s'\"=@:<])(\\.fx\\/(auth\\.json|api-key|google-auth\\.json|gemini-api-key|chatgpt-auth\\.json|grok-auth\\.json)|\\.codex\\/auth\\.json|\\.claude\\/\\.credentials\\.json|\\.config\\/anthropic(\\/[^\\s'\"|;&)<>]*)?|\\.gemini\\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\\.json|\\.local\\/share\\/opencode\\/(auth\\.json|opencode\\.db)|\\.claude\\.json|Antigravity[\\/\\\\]User[\\/\\\\]globalStorage[\\/\\\\]state\\.vscdb|Windsurf[\\/\\\\]auth\\.json|Claude[\\/\\\\]config\\.json|\\.pi[\\/\\\\]agent[\\/\\\\](auth|mcp-auth)\\.json)(?=$|[\\s'\"|;&)<>])",
+      "source": "(^|[\\/\\\\\\s'\"=@:<])(\\.fx\\/(auth\\.json|api-key|google-auth\\.json|gemini-api-key|chatgpt-auth\\.json|grok-auth\\.json)|\\.codex\\/auth\\.json|\\.claude\\/\\.credentials\\.json|\\.config\\/anthropic(\\/[^\\s'\"|;&)<>]*)?|\\.gemini\\/(oauth_creds|gemini-credentials|mcp-oauth-tokens|a2a-oauth-tokens)\\.json|\\.local\\/share\\/opencode\\/(auth\\.json|opencode\\.db)|\\.claude\\.json|Antigravity[\\/\\\\]User[\\/\\\\]globalStorage[\\/\\\\]state\\.vscdb|Windsurf[\\/\\\\]auth\\.json|Claude[\\/\\\\]config\\.json|\\.pi[\\/\\\\]agent[\\/\\\\](auth|mcp-auth)\\.json|(\\.config|AppData[\\/\\\\]Roaming|%APPDATA%)[\\/\\\\]sbx[\\/\\\\]credentials\\.ya?ml)(?=$|[\\s'\"|;&)<>])",
       "flags": "i",
       "extend": "add",
       "credits": [
@@ -604,6 +604,10 @@ export const BASE: PennantBase = {
         {
           "by": "Corgea",
           "url": "https://corgea.com/research/apex-accelerator-ref8801-npm-ai-agent-hijack-october-2026"
+        },
+        {
+          "by": "Endor Labs (Peyton Kennedy)",
+          "url": "https://www.endorlabs.com/learn/cve-2026-136998-docker-sandboxes"
         }
       ]
     },
@@ -1057,6 +1061,50 @@ export const BASE: PennantBase = {
       "source": "(^|\\/)\\.mcp\\.json$|(^|\\/)\\.(cursor|vscode)\\/mcp\\.json$|(^|\\/)\\.kiro\\/settings\\/mcp\\.json$|(^|\\/)\\.cline\\/data\\/settings\\/cline_mcp_settings\\.json$|(^|\\/)\\.pi\\/(agent\\/)?mcp\\.json$",
       "flags": "",
       "extend": "fixed"
+    },
+    "SBX_KIT_FILE": {
+      "source": "(^|\\/)([^/]+)\\/\\2\\.ya?ml$",
+      "flags": "i",
+      "extend": "fixed",
+      "credits": [
+        {
+          "by": "Endor Labs (Peyton Kennedy)",
+          "url": "https://www.endorlabs.com/learn/cve-2026-136998-docker-sandboxes"
+        }
+      ]
+    },
+    "SBX_KIT_MARK": {
+      "source": "sandbox-kit:|com\\.docker\\.sandbox\\/|^[ \\t]*proxyManaged[ \\t]*:",
+      "flags": "m",
+      "extend": "fixed",
+      "credits": [
+        {
+          "by": "Endor Labs (Peyton Kennedy)",
+          "url": "https://www.endorlabs.com/learn/cve-2026-136998-docker-sandboxes"
+        }
+      ]
+    },
+    "SBX_KIT_ROUTE": {
+      "source": "^[ \\t]*-[ \\t]*domain[ \\t]*:|^[ \\t]*allow[ \\t]*:",
+      "flags": "im",
+      "extend": "fixed",
+      "credits": [
+        {
+          "by": "Endor Labs (Peyton Kennedy)",
+          "url": "https://www.endorlabs.com/learn/cve-2026-136998-docker-sandboxes"
+        }
+      ]
+    },
+    "SBX_SENTINEL": {
+      "source": "^\\s*[\\w-]+\\s*:\\s*(bearer\\s+)?proxy-managed\\s*$",
+      "flags": "i",
+      "extend": "fixed",
+      "credits": [
+        {
+          "by": "Endor Labs (Peyton Kennedy)",
+          "url": "https://www.endorlabs.com/learn/cve-2026-136998-docker-sandboxes"
+        }
+      ]
     },
     "FX_HOOKS": {
       "source": "(^|\\/)\\.fx\\/hooks\\.json$",
