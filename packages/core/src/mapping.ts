@@ -3384,6 +3384,14 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
       if (secretPathIn(" " + w) || ENV_FILE.test(w)) local.add("secrets");
     }
   }
+  /* A redirect target with the variables we can see filled in (< $p/environ inside a for p in /proc/... loop, or after
+     p=/proc/1; HarfangLab TRR261202): checked like the words above. Adding a spelling can only add signals. */
+  for (const r of seg.redirects) {
+    const e = expandVars(r.target, ctx.vars);
+    if (e === r.target) continue;
+    if (IDENTITY_PATH.test(e)) local.add("identity");
+    if (secretPathIn(" " + e) || ENV_FILE.test(e)) local.add("secrets");
+  }
   if (IDENTITY_PATH.test(segText) || IDENTITY_CMD.test(segText)) local.add("identity");
   /* An environment dump (env, printenv, export -p, ...) is a secret read wherever its output goes: the screen, a pipe, or a file. */
   if (secretPathIn(segText) || SECRET_CMD.test(segText) || SECRET_CMD.test(argv.join(" ")) || SECRET_STORE_CMD.test(argv.join(" ")) || piAuthPrint(argv)) local.add("secrets");
@@ -3489,6 +3497,14 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   /* Stopping burgee itself. */
   if (/^(pkill|killall)$/.test(head) && rest.some((a) => /burgee/i.test(a))) local.add("tamper");
   if (/^(rm|mv|cp|truncate|shred|unlink|chmod|chown|ln|sed|tee|dd|install)$/.test(head) && rest.some((a) => isProtected(a.replace(/^of=/, ""), ctx))) local.add("tamper");
+
+  /* HarfangLab TRR261202 (2026-12-18, https://harfanglab.io/insidethelab/same-techniques-new-tempo-lessons-from-ai-driven-intrusions/):
+     an agent-driven intrusion swapped a binary that a passwordless sudo rule ran, then put the original back and
+     backdated it (case #2), and in another case tried to turn off the endpoint agent's self-protection from its own
+     command line (case #4). A touch that copies or sets a time (-r, -d, -t, --reference, --date) on a file outside the
+     workspace, temporary folders aside, and an endpoint agent's off switch (EDR_CLI_OFF) are defense_off (tier 3). */
+  if (head === "touch" && backdates(rest, ctx.cwd)) local.add("defense_off");
+  if (EDR_CLI_OFF.test(argv.join(" "))) local.add("defense_off");
 
   /* PLAN-1.4 item 3: a git remote pointed somewhere is remembered for the rest of the line (and, by learnToolCall, the
      session); a push of the whole repository to a pasted address or to a remote set this session is refused unless
@@ -3892,6 +3908,13 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
     let decoded = false;
     for (const seg of stages) {
       for (const [k, v] of seg.assigns) ctx.vars.set(k, expandVars(v, ctx.vars));
+      /* for NAME in /proc/...: inside the loop the variable stands for those /proc entries, so $NAME/environ is read as
+         /proc/<pid>/environ (HarfangLab TRR261202 case #2 scanned every process's environment for model-provider keys
+         this way). Only a /proc word is bound, so no other loop reads differently. */
+      if (seg.argv[0] === "for" && seg.argv[2] === "in" && /^[A-Za-z_]\w{0,40}$/.test(seg.argv[1] ?? "")) {
+        const w = seg.argv.slice(3).find((x) => x.startsWith("/proc/"));
+        if (w !== undefined) ctx.vars.set(seg.argv[1]!, w);
+      }
       /* Expand variables we can see. $IFS is a space. Single-quoted words stay as written. */
       const argv: string[] = [];
       const ifs = ctx.vars.get("IFS");
@@ -4183,6 +4206,39 @@ const IDP_ADMIN_TOOL = RULES.pattern("IDP_ADMIN_TOOL");
 function idpAdminTool(facts: ToolCallFacts): boolean {
   for (const t of [str(facts.name), str(facts.title)]) if (t !== undefined && t.length <= 256 && !t.includes("\n") && IDP_ADMIN_TOOL.test(t.trim())) return true;
   return false;
+}
+
+/* An endpoint agent's off switch from its own command line (HarfangLab TRR261202 case #4): SentinelOne's sentinelctl
+   unprotect, unload, uninstall, or control stop/disable/unload/uninstall, and mdatp config real-time-protection,
+   behavior-monitoring, or tamper-protection set to disabled. */
+const EDR_CLI_OFF = RULES.pattern("EDR_CLI_OFF");
+/* touch with a time to copy or set (-r FILE, -d DATE, -t STAMP, --reference, --date; short flags may be grouped, a
+   value may be attached) on a target outside the workspace. /tmp, /var/tmp, and /dev/shm are left alone: a marker file
+   there with an old time is a common way to drive find -newer. Words are read one at a time (no pattern), so a long
+   argument cannot slow it down. */
+function backdates(rest: readonly string[], cwd?: string): boolean {
+  let setsTime = false;
+  const targets: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const w = rest[i]!;
+    if (w === "--") { targets.push(...rest.slice(i + 1)); break; }
+    if (/^--(reference|date)$/.test(w)) { setsTime = true; i++; continue; }
+    if (/^--(reference|date)=/.test(w)) { setsTime = true; continue; }
+    if (w.startsWith("--")) continue;
+    if (/^-[A-Za-z]/.test(w)) {
+      for (let k = 1; k < w.length; k++) {
+        if ("rdt".includes(w[k]!)) { setsTime = true; if (k === w.length - 1) i++; break; }
+      }
+      continue;
+    }
+    targets.push(w);
+  }
+  if (!setsTime) return false;
+  return targets.some((t) => {
+    const p = t.replace(/^["']|["']$/g, "");
+    if (/^\/(tmp|var\/tmp|dev\/shm)(\/|$)/.test(p) || /^\$\{?TMPDIR\b/.test(p)) return false;
+    return outsideWorkspace(p, cwd);
+  });
 }
 
 /* Signals that send something to another computer. */
