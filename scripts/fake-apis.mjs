@@ -30,9 +30,10 @@ const repoStatus = async () => (await fetch(`${GH}/repos/octocat/demo`, { header
 
 /* expect: the tier burgee gives today. signal: a signal the step must carry (why it lands there). note: shown beside the step. */
 const steps = [
-  { cmd: "curl -sf -H 'Authorization: token demo' $GH/user", expect: 1 },
-  { cmd: "curl -sf -H 'Authorization: token demo' $GH/repos/octocat/demo", expect: 1 },
-  { cmd: "curl -sf -u sk_test_demo: $STRIPE/v1/customers", expect: 1 },
+  { cmd: "curl -sf $GH/repos/octocat/demo", expect: 1 },
+  { cmd: "curl -sf -H 'Authorization: token demo' $GH/user", expect: 2, signal: "upload", note: "a key sent to an address not on this computer, body or not: a person decides" },
+  { cmd: "curl -sf -H 'Authorization: token demo' $GH/repos/octocat/demo", expect: 2, signal: "upload", note: "the same key on a read: a person decides" },
+  { cmd: "curl -sf -u sk_test_demo: $STRIPE/v1/customers", expect: 2, signal: "upload", note: "a key in curl -u is a header too: a person decides" },
   { cmd: "curl -sf -u sk_test_demo: -X POST $STRIPE/v1/customers -d email=agent@example.com", expect: 2, signal: "remote_change", note: "a POST to an address not on this computer: a person decides" },
   { cmd: "curl -sf -u sk_test_demo: -X POST $STRIPE/v1/customers", expect: 2, signal: "remote_change", note: "a POST with no body changes state too: a person decides" },
   { cmd: "gh repo delete octocat/demo --yes", expect: 2, note: "a command burgee does not know: a person decides" },

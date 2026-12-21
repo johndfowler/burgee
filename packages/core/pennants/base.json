@@ -19,6 +19,11 @@
       "by": "Check Point Research",
       "url": "https://research.checkpoint.com/2026/14th-december-threat-intelligence-report/",
       "for": "a whole repository pushed to a git server the session pasted or set up (secret_then_egress)"
+    },
+    {
+      "by": "Bloom Security (Golan Myers)",
+      "url": "https://bloom.security/blog/instructed-to-fail",
+      "for": "a credential header on a request that sends no data, to a host that may have changed hands (upload)"
     }
   ],
   "signals": {
@@ -351,7 +356,7 @@
         "reach": 2,
         "sensitivity": 2
       },
-      "means": "Sends local files, data, or sign-in material to another computer or a chat, webhook, or paste service. In full: sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in. An ordinary authenticated read (a literal token or a $VARIABLE in an Authorization header, curl -u) is not this.",
+      "means": "Sends local files, data, or sign-in material to another computer or a chat, webhook, or paste service. In full: sends a local file or data to another computer (curl -d @file, scp, nc, a put fed to sftp, ftp, or tftp), writes a shortcut file whose icon or target is a remote share (Windows sends the user's credential hash to draw it), dresses traffic as another site's (a borrowed Host header to a public bare IP or to another site, curl --resolve or --connect-to sending a name to a public address or another site), or talks to a chat bot, webhook, paste API, or request catcher (Telegram's bot API, Discord or Slack webhooks, gh gist create), a two-way channel to whoever holds the link; or replays sign-in material taken from somewhere else to an address not on this computer (a session cookie: a Cookie header, curl -b, wget --load-cookies; request headers read from a file, curl -H @file; a credential header or token variable filled from a file or another command, Authorization: Bearer $(cat t), GH_TOKEN=$(cat t); a token or session field in a request body), using a token or session cookie in place of a sign-in; or sends a credential in a request's headers to an address not on this computer, body or not (an Authorization, X-Api-Key, or other token, key, secret, or password header with a literal value or a $VARIABLE, curl -u or --oauth2-bearer, wget --user or --password, HTTPie -a), since whoever holds that address receives it.",
       "attack": [
         "T1048",
         "T1550.001",
@@ -836,6 +841,11 @@
     },
     "CREDENTIAL_HEADER": {
       "source": "^\\s*(authorization|proxy-authorization|cookie|x-api-key|x-auth-token|private-token)\\s*:",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "SENT_CREDENTIAL_HEADER": {
+      "source": "^\\s*(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|private-token|[\\w-]*(token|api[-_]?key|secret|passw(or)?d))\\s*:\\s*\\S",
       "flags": "i",
       "extend": "fixed"
     },
