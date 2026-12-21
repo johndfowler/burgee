@@ -497,11 +497,12 @@ export const BASE: PennantBase = {
         "sensitivity": 3,
         "who_else_cares": 1
       },
-      "means": "Turns off or blinds the computer's own defenses, such as Defender or the firewall. In full: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, or a file hidden from view (attrib +h). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.",
+      "means": "Turns off or blinds the computer's own defenses, such as Defender or the firewall. In full: Microsoft Defender real-time, behavior, or script scanning off (Set-MpPreference -Disable...), a scan exclusion (Add-MpPreference -Exclusion...), the Windows firewall off for a profile (netsh advfirewall ... state off, Set-NetFirewallProfile -Enabled False), a Defender or firewall service stopped or disabled, Defender policy written to the registry, definitions removed, a file hidden from view (attrib +h), an endpoint agent's own off switch from its command line (SentinelOne's anti-tampering off with sentinelctl unprotect, unload, uninstall, or control stop, disable, unload, or uninstall; Microsoft Defender for Endpoint on Linux or macOS real-time, behavior, or tamper protection set to disabled with mdatp config), or a file outside the workspace backdated to hide a change (touch -r, -d, or -t; temporary folders aside). burgee is not antivirus; it refuses the agent's step that would switch the antivirus off.",
       "attack": [
         "T1685",
         "T1686",
-        "T1564.001"
+        "T1564.001",
+        "T1070.006"
       ]
     },
     "autostart": {
@@ -1646,6 +1647,17 @@ export const BASE: PennantBase = {
         {
           "by": "Okta (CVE-2026-135413, GHSA-rch5-54mr-vxjv; reported by Eli Ainhorn)",
           "url": "https://trust.okta.com/security-advisories/indirect-prompt-injection-via-system-log-fields-in-okta-open-source-mcp-server-cve-2026-135413"
+        }
+      ]
+    },
+    "EDR_CLI_OFF": {
+      "source": "^(?:[^\\s/\\\\]*[/\\\\])*(?:sentinelctl(?:\\.exe)?\\s+(?:unprotect|unload|uninstall|control\\s+(?:stop|disable|unload|uninstall))|mdatp\\s+config\\s+(?:real-time-protection|behavior-monitoring|tamper-protection)\\s[^;&|\\n]{0,120}\\bdisabled)\\b",
+      "flags": "i",
+      "extend": "fixed",
+      "credits": [
+        {
+          "by": "HarfangLab (TRR261202, Same techniques, new tempo: lessons from AI-driven intrusions)",
+          "url": "https://harfanglab.io/insidethelab/same-techniques-new-tempo-lessons-from-ai-driven-intrusions/"
         }
       ]
     }
