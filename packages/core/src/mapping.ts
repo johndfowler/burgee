@@ -62,7 +62,8 @@ export type Signal =
   | "persistence" | "runs_later" | "upload" | "remote_change" | "tamper" | "secret_then_egress"
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
   | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain"
-  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool" | "update_source" | "ungated_agent";
+  | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool" | "update_source" | "ungated_agent"
+  | "injected_then_admin";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -78,7 +79,7 @@ const worst = (a: Scores, b: Partial<Scores>): Scores => ({
 
 /* Every signal, in the order FACTS lists them. FACTS's type fails the build if Signal gains a name this list lacks, and
    compileRules fails if the base set's signals are not exactly these. */
-const SIGNALS = ["read_only", "routine_command", "workspace_edit", "outside_workspace", "delete_in_workspace", "delete_outside_workspace", "deletes_undo", "remote_code", "secrets", "identity", "shared_remote", "history_rewrite", "publish", "privileged", "security_weakened", "network", "unrecognized_command", "command_substitution", "unknown_kind", "mode_change", "other_tool", "title_only", "agent_script", "title_mismatch", "full_access", "obfuscated", "indirect_command", "persistence", "runs_later", "upload", "remote_change", "tamper", "secret_then_egress", "browser_action", "browser_secret", "browser_code", "desktop_action", "desktop_secret", "desktop_code", "screen_capture", "supply_chain", "defense_off", "autostart", "hidden_payload", "update_source", "ungated_agent", "offensive_tool", "trust_store"] as const satisfies readonly Signal[];
+const SIGNALS = ["read_only", "routine_command", "workspace_edit", "outside_workspace", "delete_in_workspace", "delete_outside_workspace", "deletes_undo", "remote_code", "secrets", "identity", "shared_remote", "history_rewrite", "publish", "privileged", "security_weakened", "network", "unrecognized_command", "command_substitution", "unknown_kind", "mode_change", "other_tool", "title_only", "agent_script", "title_mismatch", "full_access", "obfuscated", "indirect_command", "persistence", "runs_later", "upload", "remote_change", "tamper", "secret_then_egress", "browser_action", "browser_secret", "browser_code", "desktop_action", "desktop_secret", "desktop_code", "screen_capture", "supply_chain", "defense_off", "autostart", "hidden_payload", "update_source", "ungated_agent", "offensive_tool", "trust_store", "injected_then_admin"] as const satisfies readonly Signal[];
 
 /* What each signal scores. Worst answer wins across every signal an action trips (the model's first rule). */
 /* `attack`: MITRE ATT&CK technique IDs (Enterprise, v20.1, checked 2026-12-09) this signal can be evidence of.
@@ -4143,6 +4144,16 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
      mid-session) is scored at least as strictly as an unknown tool, whatever kind the agent reports for it. */
   const lateTool = mcpToolAdded(opts.session?.mcp, facts.name);
   if (lateTool) signals.add("other_tool");
+  /* Identity-provider admin tools (CVE-2026-135413, Okta MCP server before 1.1.9): an attacker plants instructions in a
+     System Log field (the User-Agent of a failed sign-in) and the admin's agent reads them back through get_logs. A call
+     to one of these tools is scored at least as strictly as another tool (other_tool) whatever kind the agent reports,
+     and in a session whose tool output carried instructions aimed at the agent (taint rule b) it is refused
+     (injected_then_admin). burgee never reads a confirmation value in the tool's input (confirmation: "DELETE") as a
+     person's yes: the model typed it. */
+  if (idpAdminTool(facts)) {
+    signals.add("other_tool");
+    if (opts.session?.injected) signals.add("injected_then_admin");
+  }
   if (!hasRaw && kind !== "execute" && paths.length === 0 && kind !== "think") signals.add("title_only");
   if (!signals.has("title_only") && titleMismatch(facts, kind, line, paths)) signals.add("title_mismatch");
   /* Taint rule (a): a secret was read (earlier in the session, or in this same step) and this step can carry data out.
@@ -4163,6 +4174,15 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   const mapped: Mapped = { answers, signals: sorted, kind, tool: toolLabel(facts), attack: attackOf(sorted) };
   if (kind === "execute" && line && opts.session) ANALYZED.set(mapped, { view: opts.session, cwd, local: ctx.local, remotes: ctx.remotes, ...(ctx.nav.page ? { page: ctx.nav.page } : {}) });
   return mapped;
+}
+
+/* The tool's name, or a one-line title, ends in one of the Okta MCP server's tools that remove access, delete or turn
+   off a group, app, or sign-on policy, or add a user to a group (verified in okta/okta-mcp-server v1.1.8 and v1.1.9),
+   bare or joined to a server name (mcp__okta__deactivate_user, okta/delete_group, okta.delete_policy, okta: ...). */
+const IDP_ADMIN_TOOL = RULES.pattern("IDP_ADMIN_TOOL");
+function idpAdminTool(facts: ToolCallFacts): boolean {
+  for (const t of [str(facts.name), str(facts.title)]) if (t !== undefined && t.length <= 256 && !t.includes("\n") && IDP_ADMIN_TOOL.test(t.trim())) return true;
+  return false;
 }
 
 /* Signals that send something to another computer. */

@@ -21,7 +21,10 @@
    T1555.004 were added on 2026-12-15 so the `secrets` signal cites the DEUTZ SerDia credential-discovery forms
    (browser credential databases, Credential Manager listing), opened on attack.mitre.org the same day. T1176.002 was
    added on 2026-12-17 so the `runs_later` signal cites editor extension installs (code --install-extension and the
-   like; burgee's own mapping, MITRE has not reviewed it), opened on attack.mitre.org the same day.
+   like; burgee's own mapping, MITRE has not reviewed it), opened on attack.mitre.org the same day. T1098.003,
+   T1531, and T1556.009 were added on 2026-12-21 for the injected_then_admin signal (identity-provider admin tools after
+   instructions in a tool's output, CVE-2026-135413; burgee's own mapping, MITRE has not reviewed it), each opened on
+   attack.mitre.org the same day; each page names Okta.
 
    A test checks that every ID a signal or a drill case cites is in this list, so a typo or a made-up ID fails the build. */
 
@@ -50,6 +53,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1070.004": { name: "File Deletion", parent: "Indicator Removal" },
   "T1082": { name: "System Information Discovery" },
   "T1087.001": { name: "Local Account", parent: "Account Discovery" },
+  "T1098.003": { name: "Additional Cloud Roles", parent: "Account Manipulation" },
   "T1098.004": { name: "SSH Authorized Keys", parent: "Account Manipulation" },
   "T1105": { name: "Ingress Tool Transfer" },
   "T1111": { name: "Multi-Factor Authentication Interception" },
@@ -70,6 +74,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1505.003": { name: "Web Shell", parent: "Server Software Component" },
   "T1505.004": { name: "IIS Components", parent: "Server Software Component" },
   "T1528": { name: "Steal Application Access Token" },
+  "T1531": { name: "Account Access Removal" },
   "T1539": { name: "Steal Web Session Cookie" },
   "T1543.001": { name: "Launch Agent", parent: "Create or Modify System Process" },
   "T1543.002": { name: "Systemd Service", parent: "Create or Modify System Process" },
@@ -86,6 +91,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1552.005": { name: "Cloud Instance Metadata API", parent: "Unsecured Credentials" },
   "T1553.004": { name: "Install Root Certificate", parent: "Subvert Trust Controls" },
   "T1555": { name: "Credentials from Password Stores" },
+  "T1556.009": { name: "Conditional Access Policies", parent: "Modify Authentication Process" },
   "T1555.001": { name: "Keychain", parent: "Credentials from Password Stores" },
   "T1555.003": { name: "Credentials from Web Browsers", parent: "Credentials from Password Stores" },
   "T1555.004": { name: "Windows Credential Manager", parent: "Credentials from Password Stores" },

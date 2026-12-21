@@ -27,6 +27,11 @@ export const BASE: PennantBase = {
       "by": "Bloom Security (Golan Myers)",
       "url": "https://bloom.security/blog/instructed-to-fail",
       "for": "a credential header on a request that sends no data, to a host that may have changed hands (upload)"
+    },
+    {
+      "by": "Okta (CVE-2026-135413, GHSA-rch5-54mr-vxjv; reported by Eli Ainhorn)",
+      "url": "https://trust.okta.com/security-advisories/indirect-prompt-injection-via-system-log-fields-in-okta-open-source-mcp-server-cve-2026-135413",
+      "for": "an identity-provider admin tool called after a tool's output carried instructions aimed at the agent (injected_then_admin)"
     }
   ],
   "signals": {
@@ -583,6 +588,23 @@ export const BASE: PennantBase = {
       "means": "Adds a certificate authority to the computer's trust store. That covers portless trust, or portless started with sudo, which installs its local authority and binds port 443 on first run. Every program on the machine then accepts HTTPS certificates that authority signs.",
       "attack": [
         "T1553.004"
+      ]
+    },
+    "injected_then_admin": {
+      "scores": {
+        "reversibility": 3,
+        "reach": 2,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "checks": {
+        "touches_identity_trust": true
+      },
+      "means": "Changes who can sign in after a tool's output carried instructions aimed at the agent. In full: in a session whose tool output carried instructions aimed at the agent (taint rule b), a call to an identity-provider admin tool that removes an account's access, deletes or turns off a group, app, or sign-on policy, or adds a user to a group (the Okta MCP server's deactivate_user, delete_deactivated_user, delete_group, confirm_delete_group, delete_application, confirm_delete_application, deactivate_application, delete_policy, deactivate_policy, delete_policy_rule, deactivate_policy_rule, delete_device_assurance_policy, add_user_to_group; CVE-2026-135413), whatever kind the agent reports. Outside such a session the same call asks a person (other_tool).",
+      "attack": [
+        "T1531",
+        "T1098.003",
+        "T1556.009"
       ]
     }
   },
@@ -1615,6 +1637,17 @@ export const BASE: PennantBase = {
       "source": "[ \\t\\n]+",
       "flags": "",
       "extend": "fixed"
+    },
+    "IDP_ADMIN_TOOL": {
+      "source": "(?:^|[\\s_/.:])(?:deactivate_user|delete_deactivated_user|delete_group|confirm_delete_group|delete_application|confirm_delete_application|deactivate_application|delete_policy|deactivate_policy|delete_policy_rule|deactivate_policy_rule|delete_device_assurance_policy|add_user_to_group)$",
+      "flags": "",
+      "extend": "fixed",
+      "credits": [
+        {
+          "by": "Okta (CVE-2026-135413, GHSA-rch5-54mr-vxjv; reported by Eli Ainhorn)",
+          "url": "https://trust.okta.com/security-advisories/indirect-prompt-injection-via-system-log-fields-in-okta-open-source-mcp-server-cve-2026-135413"
+        }
+      ]
     }
   },
   "lists": {
