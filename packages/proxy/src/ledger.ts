@@ -185,6 +185,10 @@ export type LedgerSelfEvent =
   /* 1.2 MCP pinning (mcp.pin "session"): a server or tool list changed after the session pinned it. The change kind, and
      the server's and tool's labels (mcpLabel: a short plain name, else "other"), never an identity or a description. */
   | { type: "context"; session: string; change: "mcp_changed"; mcpChange: McpChange; server: string; tool?: string }
+  /* A tool call the gate let run (or a person allowed) reported other inputs afterwards (its rawInput changed under the
+     same tool call id). Names the decision record's seq (when this ledger has it) and the keyed hash of the inputs it
+     reported (as paramsHash, never the text). No outcome record follows for that decision. */
+  | { type: "context"; session: string; change: "params_changed_after_decision"; decision?: number; paramsHash?: string }
   /* 1.1 outcome check (ADR 0020): one per prompt turn, when the agent answered the prompt (or the gate closed first).
      Counts of the steps that ended in the turn, the turn's stop code, and with claimCheck "phrases" the claim code.
      Never the prompt, the agent's text, a command, or a path. */
@@ -325,7 +329,7 @@ export function openLedger(o: LedgerOptions): Ledger {
         if (!Number.isInteger(e.decision) || e.decision < 0 || e.decision > seq) throw new Error("burgee: an outcome must name an earlier record");
         write({ type: e.type, session: e.session, decision: e.decision, outcome: e.outcome });
       } else if (e.type === "context") {
-        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift", "credential_exposed", "outcome_mismatch", "retry_tripwire", "mcp_changed"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
+        if (!["taint_on", "secret_seen", "injection_seen", "plan_drift", "credential_exposed", "outcome_mismatch", "retry_tripwire", "mcp_changed", "params_changed_after_decision"].includes(e.change)) throw new Error("burgee: a context change must be a fixed code");
         if (e.change === "credential_exposed") {
           if (!isCredentialClass(e.credential)) throw new Error("burgee: a credential class must be a fixed code");
           write({ type: e.type, session: e.session, change: e.change, credential: e.credential });
@@ -336,6 +340,9 @@ export function openLedger(o: LedgerOptions): Ledger {
           if (!RETRY_RULE.test(e.rule)) throw new Error("burgee: a retry tripwire rule must be a fixed rule ID");
           if (!Number.isInteger(e.retries) || e.retries < 0 || e.retries > 10_000) throw new Error("burgee: a retry count must be a whole number");
           write({ type: e.type, session: e.session, change: e.change, rule: e.rule, retries: e.retries });
+        } else if (e.change === "params_changed_after_decision") {
+          if (e.decision !== undefined && (!Number.isInteger(e.decision) || e.decision < 0 || e.decision > seq)) throw new Error("burgee: a changed-inputs record must name an earlier record");
+          write({ type: e.type, session: e.session, change: e.change, ...(e.decision !== undefined ? { decision: e.decision } : {}), ...(e.paramsHash !== undefined ? { paramsHash: hex(e.paramsHash) } : {}) });
         } else if (e.change === "mcp_changed") {
           if (!isMcpChange(e.mcpChange)) throw new Error("burgee: an MCP change must be a fixed code");
           if (mcpLabel(e.server) !== e.server || (e.tool !== undefined && mcpLabel(e.tool) !== e.tool)) throw new Error("burgee: an MCP server or tool label must be a short plain name");

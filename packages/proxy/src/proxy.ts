@@ -13,6 +13,9 @@
      - full-access refusal: a session that starts in, or switches to, a mode that skips permission questions is stopped
      - unasked-action audit: a tool call that runs without a permission request is scored after the fact; risky ones are
        reported, and the riskiest stop the session
+     - changed-inputs check: a tool call the gate let run (or a person allowed) whose later tool call notification
+       carries different inputs (rawInput) is reported the same way (params_changed_after_decision), and its outcome is
+       never recorded as the outcome of that decision
      - a delete tripwire: too many deletes in a row and further deletes are refused
      - a retry tripwire (opt-in, tripwire.retriesAfterRefusal): too many tries at an action that hits a rule that refused
        it, and the session stops (retry_tripwire)
@@ -34,6 +37,7 @@
    An exception while scoring or learning a step also fails closed: that one step is refused (reason internal_error,
    tier 3), the session's taint only goes on, and the gate keeps answering later requests. Only the thrown value's class
    name is reported; its message and stack can carry the command, so they are never printed or recorded. */
+import { createHmac, randomBytes } from "node:crypto";
 import { context, trace } from "@opentelemetry/api";
 import { z } from "zod";
 import type { AnyMessage, RequestPermissionRequest, RequestPermissionResponse, PermissionOption, Stream } from "@agentclientprotocol/sdk";
@@ -48,7 +52,7 @@ import type { RemoteScorer } from "./remote.js";
 import { sanitizeSessionId, type EventSink, type ExportedEvent } from "./event-sink.js";
 import { approvalText, fullActionOf, type PersonAnswerCode } from "./status.js";
 import type { AgentIdentity } from "./wag.js";
-import { receiptIdentity, TURN_STOPS, type Ledger, type TurnStop } from "./ledger.js";
+import { canonicalJson, receiptIdentity, TURN_STOPS, type Ledger, type TurnStop } from "./ledger.js";
 import type { SelfChange } from "./integrity.js";
 import { BudgetStateError, type BudgetStateProblem, type BudgetStore } from "./budget-state.js";
 
@@ -90,12 +94,12 @@ export type GateEvent = {
 /* Something the gate noticed outside a permission request. Fixed codes only. */
 export type GateNotice = {
   sessionId: string;
-  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch" | "mcp_changed" | "budget_state";
+  code: "unasked_action" | "full_access_refused" | "session_halted" | "cost_pressure" | "credential_exposed" | "outcome_mismatch" | "mcp_changed" | "budget_state" | "params_changed_after_decision";
   tool?: string;
   kind?: string;
   tier?: 1 | 2 | 3;
   signals?: Signal[];
-  /* For unasked_action: "warn" (reported) or "halt" (the session was stopped). */
+  /* For unasked_action and params_changed_after_decision: "warn" (reported) or "halt" (the session was stopped). */
   action?: "warn" | "halt" | "refuse";
   /* For cost_pressure (1.0 item 15): which pressure point, and the budget's points after the step. Counts only. */
   pressure?: CostPressure;
@@ -245,6 +249,12 @@ type SessionState = {
   /* 1.0 item 10: the ledger seq of each decision that let a tool call run, until its outcome arrives; and what the
      session knew at the last context record (taint, secret, injection, drift count). */
   decidedSeq: Map<string, number>;
+  /* The inputs each tool call was let run with (a keyed hash of its rawInput, this gate's own key, compared only here),
+     the decision record's seq when the ledger has one, and the decided call's kind, name, title, and locations, kept
+     so a later notification that leaves them out is scored as the decided call. A call the decision saw no inputs for
+     has no entry. paramsChanged: the calls whose later notification carried different inputs (reported once each). */
+  decidedParams: Map<string, { hash: string; seq?: number; facts: ToolCallFacts }>;
+  paramsChanged: Set<string>;
   ctx: { tainted: boolean; secret: boolean; injected: boolean; drift: number };
   /* 1.1 rotate list: the credential classes already recorded (ledger, notice, event sink), and the list last reported. */
   exposedNoted: Set<CredentialClass>;
@@ -278,6 +288,8 @@ type DecisionMeta = {
   /* 1.0 item 10: the tool call's id and parameters (for the receipt's keyed hash, never recorded as text). */
   toolCallId?: string;
   params?: unknown;
+  /* The decided call's kind, name, title, and locations, for the changed-inputs check. Never recorded. */
+  facts?: ToolCallFacts;
 };
 /* 1.0 item 9: the action class and deciding rule, from the decision's own fields (labels only, never inputs). */
 const classOf = (m: { decision: "allow" | "forward" | "deny"; reason: Reason; signals?: readonly Signal[] }) =>
@@ -359,6 +371,11 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const claimCheck = cfg.outcomes.claimCheck === "phrases";
   const protectedPaths = opts.protectedPaths ?? [];
   const haltAt = cfg.unasked.haltAtTier;
+  /* The changed-inputs check compares a keyed hash of canonical JSON, under a key made for this gate run and kept in
+     memory only: the same comparison as the ledger's paramsHash (equal hashes, equal canonical inputs), and it works
+     with no ledger, or after the ledger stopped. */
+  const inputsKey = randomBytes(32);
+  const inputsHash = (v: unknown) => createHmac("sha256", inputsKey).update(canonicalJson(v ?? null), "utf8").digest("hex");
   const eff = effectiveOf(cfg);
   const realpath = opts.realpath ?? fsRealpath;
   const brand = opts.brandPrompts ?? true;
@@ -374,7 +391,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const sessionOf = (id: string): SessionState => {
     let s = sessions.get(id);
     if (!s) {
-      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, retries: noRetries(), fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), turns: 0, ...(localPlan ? { plan: localPlan } : {}) };
+      s = { memory: emptySession(), asked: new Set(), audited: new Set(), seen: new Map(), deletesInARow: 0, retries: noRetries(), fullAccessIds: new Set(), drift: emptyDrift(), decidedSeq: new Map(), decidedParams: new Map(), paramsChanged: new Set(), ctx: { tainted: false, secret: false, injected: false, drift: 0 }, exposedNoted: new Set(), turns: 0, ...(localPlan ? { plan: localPlan } : {}) };
       sessions.set(id, s);
       bindIntent(id, s);
     }
@@ -551,9 +568,10 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", approver?: "person" | "reviewer") => {
     const cls = classOf(meta);
     noteContext(meta.sessionId);
+    const ran = meta.decision === "allow" || (personAnswer !== undefined && personAnswer.startsWith("allow"));
+    let seq: number | undefined;
     if (ledger) {
       try {
-        const ran = meta.decision === "allow" || (personAnswer !== undefined && personAnswer.startsWith("allow"));
         ledger.append({
           session: sanitizeSessionId(meta.sessionId), tool: meta.tool, kind: meta.kind, ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
           ...(meta.signals ? { signals: meta.signals } : {}), attack: meta.attack ?? [], decision: meta.decision, reason: meta.reason, cost: meta.cost,
@@ -567,10 +585,27 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         });
         if (ran && meta.toolCallId && sessions.has(meta.sessionId)) {
           const m = sessionOf(meta.sessionId).decidedSeq;
-          m.set(meta.toolCallId, ledger.head().seq);
+          seq = ledger.head().seq;
+          m.set(meta.toolCallId, seq);
           while (m.size > MAX_SEEN) m.delete(m.keys().next().value!);
         }
       } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+    }
+    /* Changed-inputs check: remember the inputs this call was let run with. Kept after the call ends (bounded), so an
+       update that reports other inputs later is still compared. */
+    if (ran && meta.toolCallId && sessions.has(meta.sessionId)) {
+      const st = sessionOf(meta.sessionId);
+      const m = st.decidedParams;
+      m.delete(meta.toolCallId);
+      st.paramsChanged.delete(meta.toolCallId);
+      if (meta.params !== undefined && meta.params !== null) {
+        const f = meta.facts ?? {};
+        let hash = "";
+        /* Fail closed: inputs that cannot be hashed keep an empty hash, which no later inputs match. */
+        try { hash = inputsHash(meta.params); } catch (e) { internalError(meta.sessionId, "permission", e); }
+        m.set(meta.toolCallId, { hash, ...(seq !== undefined ? { seq } : {}), facts: { kind: f.kind, name: f.name, title: f.title, locations: f.locations } });
+        while (m.size > MAX_SEEN) m.delete(m.keys().next().value!);
+      }
     }
     emitSink({
       type: "decision",
@@ -776,7 +811,19 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
        file): the attempt is the signal. A failed attempt never read anything, so it does not set the secret taint below. */
     const auditNow = (status === "in_progress" || status === "completed" || status === "failed") && !st.asked.has(id) && !st.audited.has(id) && facts.kind !== undefined;
     if (auditNow) st.audited.add(id);
+    /* Changed-inputs check: a call the gate let run (or a person allowed) reports inputs (rawInput) other than the ones
+       it was decided on. An update that leaves rawInput out (or null) or repeats the same inputs is not a change. Only
+       rawInput is compared, the same field as the decision record's paramsHash; a title, kind, or locations update is
+       not (agents rewrite titles with progress text). Reported once per call, whatever its status. */
+    const decidedOn = st.decidedParams.get(id);
+    let changedInputs = false;
+    if (decidedOn && u.rawInput !== undefined && u.rawInput !== null && !st.paramsChanged.has(id)) {
+      try { changedInputs = inputsHash(u.rawInput) !== decidedOn.hash; }
+      catch (e) { internalError(sessionId, "tool_call_update", e); changedInputs = true; }
+      if (changedInputs) st.paramsChanged.add(id);
+    }
     let audit: { tool?: string; kind: string; tier: 1 | 2 | 3; signals: Signal[] } | undefined;
+    let changed: { tool?: string; kind: string; tier: 1 | 2 | 3; signals: Signal[] } | undefined;
     let driftStop = false;
     try {
       /* Learn when the call's input arrives, or when it carries a file diff (not on every chunk of command output). */
@@ -792,14 +839,40 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         if (handBack(planned.code, { drift: driftCount(st.drift), tier: planned.tier, config: handBackCfg }) === "exhausted") driftStop = true;
         audit = { tool: toolLabel(facts), kind: mapped.kind, tier: planned.tier, signals: mapped.signals };
       }
+      if (changedInputs) {
+        /* Scored as the call that now reports these inputs: the decided call's kind, name, title, and locations, with
+           this update's own fields winning. Scored like an unasked call: it ran on inputs nobody decided. */
+        const df = decidedOn!.facts;
+        const asRan: ToolCallFacts = { ...facts, kind: facts.kind ?? df.kind, name: facts.name ?? df.name, title: facts.title ?? df.title, locations: facts.locations ?? df.locations, rawInput: u.rawInput };
+        const mapped = mapToolCall(asRan, { cwd, routineCommands: eff.routineCommands, hosts: eff.scopes.hosts, session: st.memory, protectedPaths, allowFullAccess: cfg.allowFullAccess });
+        const { planned } = gateStep(score(mapped.answers).tier, asRan, mapped.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, realpath, plan: st.plan, now: now(), tainted: isTainted(st.memory), scopesWhileTainted: true });
+        if (planned.code) st.drift = noteDrift(st.drift, { code: planned.code, action: planned.action, kind: mapped.kind });
+        if (handBack(planned.code, { drift: driftCount(st.drift), tier: planned.tier, config: handBackCfg }) === "exhausted") driftStop = true;
+        changed = { tool: toolLabel(asRan), kind: mapped.kind, tier: planned.tier, signals: mapped.signals };
+      }
     } catch (e) {
-      /* Fail closed: an unasked step burgee could not score is reported as tier 3 (and stops the session at haltAtTier). */
+      /* Fail closed: an unasked step burgee could not score is reported as tier 3 (and stops the session at haltAtTier).
+         So is a call whose changed inputs burgee could not score. */
       internalError(sessionId, "tool_call_update", e);
       if (auditNow) audit = { kind: "unknown", tier: 3, signals: [] };
+      if (changedInputs && !changed) changed = { kind: "unknown", tier: 3, signals: [] };
     }
     if (audit && audit.tier >= 2) {
       const stop = haltAt !== null && audit.tier >= haltAt;
       notice({ sessionId, code: "unasked_action", ...(audit.tool ? { tool: audit.tool } : {}), kind: audit.kind, tier: audit.tier, signals: audit.signals, action: stop ? "halt" : "warn" });
+      if (stop) await halt(sessionId, "session_halted");
+    }
+    /* Changed inputs: always a notice (at any tier: no decision covers these inputs), a signed context record naming
+       the decision and a keyed hash of the new inputs, and the session stops at unasked.haltAtTier, as for an unasked
+       call. The call already ran or is running, so it cannot be refused; like the unasked audit, this reports. */
+    if (changed) {
+      const stop = haltAt !== null && changed.tier >= haltAt;
+      if (ledger?.event) {
+        try {
+          ledger.event({ type: "context", session: sanitizeSessionId(sessionId), change: "params_changed_after_decision", ...(decidedOn!.seq !== undefined ? { decision: decidedOn!.seq } : {}), ...(ledger.hashParams ? { paramsHash: ledger.hashParams(u.rawInput) } : {}) });
+        } catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
+      }
+      notice({ sessionId, code: "params_changed_after_decision", ...(changed.tool ? { tool: changed.tool } : {}), kind: changed.kind, tier: changed.tier, signals: changed.signals, action: stop ? "halt" : "warn" });
       if (stop) await halt(sessionId, "session_halted");
     }
     /* Budget v2: the step's result arrived, so its reservation settles (failed counts too: it ran, or tried to). */
@@ -809,12 +882,15 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     }
     /* 1.1 outcome check: a step that ended in the open turn, asked or not. A refused step that later reports failed is
        already counted as refused. */
-    if (status === "completed" || status === "failed") noteStep(sessionId, id, { kind: typeof facts.kind === "string" ? facts.kind : "other", result: status, ...(!st.asked.has(id) ? { unasked: true } : {}) });
-    /* 1.0 item 10: the outcome of a step the gate let run, and any change in what the session knows. */
+    /* A call whose inputs changed after its decision counts as unasked: it ran on inputs nobody was asked about. */
+    if (status === "completed" || status === "failed") noteStep(sessionId, id, { kind: typeof facts.kind === "string" ? facts.kind : "other", result: status, ...(!st.asked.has(id) || st.paramsChanged.has(id) ? { unasked: true } : {}) });
+    /* 1.0 item 10: the outcome of a step the gate let run, and any change in what the session knows. A call whose
+       inputs changed after its decision gets no outcome record: that decision did not cover what ran (the
+       params_changed_after_decision context record names it instead). */
     if ((status === "completed" || status === "failed") && st.decidedSeq.has(id)) {
       const seq = st.decidedSeq.get(id)!;
       st.decidedSeq.delete(id);
-      if (ledger?.event) {
+      if (ledger?.event && !st.paramsChanged.has(id)) {
         try { ledger.event({ type: "outcome", session: sanitizeSessionId(sessionId), decision: seq, outcome: status }); }
         catch (e) { ledger = undefined; opts.onLedgerError?.(e as Error); }
       }
@@ -983,7 +1059,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     const hbCode = hb !== "none" && (hb !== "exhausted" || reason === "drift_exhausted") ? hb : undefined;
     /* What the person reads with the approval: the plan's hand-back summary, the budget's, or both. */
     const handBackText = [hbCode && summary ? summary : undefined, budgetBack ? budgetSummary : undefined].filter(Boolean).join(" ") || undefined;
-    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), toolCallId: tc.toolCallId, ...(facts.rawInput !== undefined ? { params: facts.rawInput } : {}) };
+    const meta: DecisionMeta = { sessionId: p.sessionId, tool, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, scorer, attack: mapped.attack, ...(dialed.scoped ? { scoped: true } : {}), ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), toolCallId: tc.toolCallId, ...(facts.rawInput !== undefined ? { params: facts.rawInput } : {}), facts: { kind: facts.kind, name: facts.name, title: facts.title, locations: facts.locations } };
     const cls = classOf({ decision, reason, signals: mapped.signals });
     extra = { ...extra, ...cls };
     recordDecision(span, { ...cls, kind: mapped.kind, tier, signals: mapped.signals, decision, reason, cost, spent, cap: budget.cap, scorer, ...(planCode ? { plan: planCode } : {}), ...(who ? { agentHash: who.hash } : {}), ...(hbCode ? { handBack: hbCode } : {}), ...(st.intent ? { intent: st.intent } : {}), ...(retryTripped ? { retry: retryTripped } : {}), ...(st.memory.mcp?.changed ? { mcpChange: st.memory.mcp.changed } : {}), ...(mcpToolAdded(st.memory.mcp, facts.name) ? { mcpTool: true } : {}) });
