@@ -197,6 +197,10 @@ export const ConfigSchema = z.strictObject({
   approvals: z.strictObject({
     url: httpsOrLoopback,
     timeoutMs: z.number().int().min(1000).max(86_400_000).default(14_400_000),
+    /* Opt-in, off by default (ADR 0021): send the reviewer a display line for the operation burgee will answer (the
+       editor prompt's Runs, Target and Rule parts), bound to the decision. Off keeps the closed-set body (ADR 0004).
+       The approval server must accept it (the viewer: BURGEE_APPROVAL_DISPLAY=1), or every approval is rejected. */
+    display: z.boolean().optional(),
   }).optional(),
   /* Optional Workload Authorization Grant (draft-carleton-workload-authz-grant-02). When set, burgee exchanges the
      grant at tokenEndpoint for a short-lived access token and sends that, instead of BURGEE_AGENT_TOKEN, to the

@@ -537,6 +537,9 @@
           "type": "integer",
           "minimum": 1000,
           "maximum": 86400000
+        },
+        "display": {
+          "type": "boolean"
         }
       },
       "required": [

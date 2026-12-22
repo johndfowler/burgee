@@ -1,5 +1,6 @@
 import { ZodError } from "zod";
 import { requireAgent, requireRole } from "@/lib/access";
+import { approvalDisplayOn } from "@/lib/approval-display";
 import { createTier2Approval, listPendingApprovals } from "@/lib/approval-store";
 import { withViewerSpan } from "@/lib/metrics";
 import { startApprovalRun } from "@/lib/workflow-runtime";
@@ -14,7 +15,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 /* Agent only (the burgee gate): start a tier 2 approval. Answers 202 with a status URL to poll.
-   With a verified WAG access token, the request records which agent asked (from the token, never from the body). */
+   With a verified WAG access token, the request records which agent asked (from the token, never from the body).
+   ADR 0021: a display line in the body is checked for its shape and kept only with BURGEE_APPROVAL_DISPLAY=1. */
 export async function POST(request: Request): Promise<Response> {
   const access = await requireAgent(request);
   if (access.refused) return access.refused;
@@ -26,7 +28,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ error: "Invalid JSON body." }, { status: 400, headers: NO_STORE });
     }
     try {
-      const { id, runId } = await createTier2Approval(body, startApprovalRun, access.agent);
+      const { id, runId } = await createTier2Approval(body, startApprovalRun, access.agent, { display: approvalDisplayOn() });
       span.setAttribute("burgee.approval.run_id", runId);
       return Response.json(
         { status: "pending", id, statusUrl: `/api/approvals/${encodeURIComponent(runId)}` },
