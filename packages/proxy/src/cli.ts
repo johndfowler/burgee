@@ -303,6 +303,7 @@ const token = wag ? () => wag.accessToken() : undefined;
 /* The approval id goes above the status line, so a redrawn line never swallows it. */
 const approvalHandler = config.approvals
   ? remoteApprovalHandler(config.approvals.url, config.approvals.timeoutMs, fetch, {
+      withReviewer: true,
       ...(token ? { token } : {}),
       ...(status ? { onPending: (id: string) => status.note(`burgee: tier 2 approval waiting for a reviewer (id ${id})`) } : {}),
     })

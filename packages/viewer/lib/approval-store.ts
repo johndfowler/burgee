@@ -19,6 +19,9 @@ export const ApprovalCreateSchema = z.strictObject({
   cap: z.number().int().min(0),
 });
 
+/* #242: a reviewer label is 16 hex characters (lib/access.ts reviewerLabel). No name or other text fits. */
+export const REVIEWER_LABEL = /^[0-9a-f]{16}$/;
+
 export const ApprovalIdSchema = z.string().uuid();
 export const RunIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
@@ -105,13 +108,16 @@ export const APPROVAL_NOT_FOUND = "No open approval with that id.";
 
 export class ApprovalNotFoundError extends Error {}
 
+/* reviewer: the label of the reviewer credential the route checked (never from the body, which is a strict object). */
 export async function resolveTier2Approval(
   raw: unknown,
   resumeRun: ResumeRun,
+  reviewer?: string,
 ): Promise<{ id: string; outcome: Tier2ApprovalOutcome["outcome"]; downgraded: boolean }> {
   const input = ApprovalResolveSchema.parse(raw);
+  const label = reviewer !== undefined && REVIEWER_LABEL.test(reviewer) ? reviewer : undefined;
   try {
-    await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder });
+    await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder, ...(label ? { reviewer: label } : {}) });
   } catch {
     /* Unknown id, already answered, or timed out. Never invent a record. */
     throw new ApprovalNotFoundError(APPROVAL_NOT_FOUND);
@@ -129,15 +135,18 @@ export function listPendingApprovals(): PendingApproval[] {
     .reverse();
 }
 
-/* Maps a Workflow run's state to what the gate needs: still waiting, or a final outcome. */
+/* Maps a Workflow run's state to what the gate needs: still waiting, or a final outcome. A reviewer's answer also names
+   the reviewer label (#242), only in its 16-hex shape; a timeout or a failed run has none. */
 export function approvalStatusFromRun(
   runStatus: string,
   returnValue: unknown,
-): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"] } {
+): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"]; reviewer?: string } {
   if (runStatus === "completed") {
-    const outcome = (returnValue as { outcome?: unknown } | undefined)?.outcome;
+    const ret = returnValue as { outcome?: unknown; reviewer?: unknown } | undefined;
+    const outcome = ret?.outcome;
     if (outcome === "allow_once" || outcome === "reject" || outcome === "cancelled") {
-      return { status: "resolved", outcome };
+      const reviewer = typeof ret?.reviewer === "string" && REVIEWER_LABEL.test(ret.reviewer) ? ret.reviewer : undefined;
+      return { status: "resolved", outcome, ...(reviewer ? { reviewer } : {}) };
     }
     /* Anything unexpected, including a stray allow_always, is a rejection. */
     return { status: "resolved", outcome: "reject" };
