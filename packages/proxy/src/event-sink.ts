@@ -36,7 +36,7 @@ export const ExportedDecisionSchema = z.strictObject({
 export const ExportedNoticeSchema = z.strictObject({
   type: z.literal("notice"),
   sessionId: SafeLabel,
-  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch", "mcp_changed", "budget_state"]),
+  code: z.enum(["unasked_action", "full_access_refused", "session_halted", "cost_pressure", "credential_exposed", "outcome_mismatch", "mcp_changed", "budget_state", "params_changed_after_decision"]),
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
