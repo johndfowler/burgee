@@ -92,9 +92,11 @@ type GateInternalError
 type GateNotice
 type GateOptions
 type GateStepOptions
+value HOOK_POINTS
 value HYBRID_ALG
 type HandBack
 type HandBackConfig
+type HookPoint
 value ID
 value INTENT_ALGORITHMS
 value INTENT_REASONS
@@ -322,6 +324,7 @@ value handBackOf
 value handBackOfCase
 value hashAgent
 value hiddenPayloadWrite
+value hookLedgerPathsOf
 value hostInScope
 value httpEventSink
 value intentIdOf

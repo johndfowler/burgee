@@ -13,7 +13,8 @@
    Fail closed: input burgee cannot read, a tool call it cannot map, or an internal error is refused (exit 2 with one
    line on stderr), never passed. Offline and deterministic apart from the clock a declared plan's expiry reads: no
    model, no network. Each call is its own process, so there is no session memory between calls (no taint after a
-   secret read, no budget, no drift count, no ledger); those stay with the ACP gate (docs/harness-hooks.md).
+   secret read, no budget, no drift count); those stay with the ACP gate (docs/harness-hooks.md). With "ledger" set in
+   burgee.json, each call leaves one signed record in the hooks' own ledger file (hook-ledger.ts, #241).
    The framework manifest ("frameworks" in burgee.json) holds here as it does for the gate: a hook has no start, so
    hookMain checks it before the call is scored (manifestForHost: the full check on the first call after burgee.json or
    burgee changes, a pass stamp after that), and while it fails every pre-action call is refused, as the gate refuses to
@@ -21,10 +22,13 @@
    The reason text carries the tier, signal names, and ATT&CK IDs only, never the command or file text. */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
-import { FACTS, scoreToolCall, type Signal, type ToolCallFacts } from "./core/index.js";
-import { effectiveOf, loadConfig, pennantPaths, planOf, type GateConfig } from "./config.js";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { actionClass, decidingRule, FACTS, scoreToolCall, toolLabel, type PlanCode, type Reason, type Signal, type ToolCallFacts } from "./core/index.js";
+import { effectiveOf, hookLedgerPathsOf, loadConfig, pennantPaths, planOf, type GateConfig } from "./config.js";
+import { sanitizeSessionId } from "./event-sink.js";
 import { gateStep } from "./gate-step.js";
+import { hookLedgerLockOf, type HookRecord } from "./hook-ledger.js";
+import { closedLedgerFiles, type HookPoint } from "./ledger.js";
 import type { ManifestVerdict } from "./framework-manifest.js";
 
 export type Harness = "claude" | "codex";
@@ -33,7 +37,9 @@ export type HookIo = { out: (s: string) => void; err: (s: string) => void };
 /* manifest: the framework manifest's verdict for this burgee.json, from hookMain (manifestForHost). Needed only when
    burgee.json lists frameworks; without it such a call is refused. */
 export type HookEnv = { home?: string; env?: Record<string, string | undefined>; now?: number; configPath?: string; noPerson?: boolean; manifest?: ManifestVerdict };
-export type HookAnswer = { code: number; stdout: string; stderr: string; tier?: 1 | 2 | 3; action: "pass" | "ask" | "refuse" | "ignore"; signals?: readonly Signal[] };
+export type HookAnswer = { code: number; stdout: string; stderr: string; tier?: 1 | 2 | 3; action: "pass" | "ask" | "refuse" | "ignore"; signals?: readonly Signal[];
+  /* #241: what the hooks' ledger keeps for this call, when burgee.json sets a ledger. decideHook writes nothing. */
+  record?: { entry: HookRecord; config: GateConfig } };
 
 /* The most a hook reads from stdin. A larger payload is refused (fail closed), not cut. */
 export const MAX_HOOK_INPUT = 8 * 1024 * 1024;
@@ -233,40 +239,71 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   let cfg: GateConfig;
   try { cfg = loadConfig(configPath); }
   catch { return refuseLine("burgee.json could not be read"); }
+  const ledger = hookLedgerPathsOf(cfg, configPath);
+  const point: HookPoint = harness === "claude" ? "claude_pre_tool_use" : event === "PreToolUse" ? "codex_pre_tool_use" : "codex_permission_request";
+  /* The answer, with what the ledger keeps for it. A manifest failure is the one reason the gate has no code for: the
+     gate does not start then. */
+  const recorded = (a: HookAnswer, d: { reason: Reason | "manifest_failed"; facts?: ToolCallFacts; kind?: string; signals?: readonly Signal[]; attack?: readonly string[]; plan?: PlanCode; scoped?: boolean }): HookAnswer => {
+    if (!ledger) return a;
+    const decision = a.action === "refuse" ? "deny" : a.action === "ask" ? "forward" : "allow";
+    const signals = d.signals ?? [];
+    return { ...a, record: { config: cfg, entry: { paths: ledger, params: input.tool_input, decision: {
+      session: sanitizeSessionId(str(input.session_id) ?? "session"), tool: d.facts ? toolLabel(d.facts) : toolLabel({ name: toolName }), kind: d.kind ?? "unknown",
+      ...(a.tier ? { tier: a.tier } : {}), signals, attack: d.attack ?? [], decision, reason: d.reason, scorer: "local", hook: point,
+      ...(d.plan ? { plan: d.plan } : {}), ...(d.scoped ? { scoped: true } : {}),
+      ...(d.reason === "manifest_failed" ? { actionClass: "forbidden", rule: "policy.manifest_failed" } : { actionClass: actionClass(decision, d.reason, signals), rule: decidingRule(d.reason, signals) }),
+      ...(decision === "forward" ? {} : { approver: "gate" as const }),
+    } } } };
+  };
   /* The framework manifest: while it fails, nothing runs, as the gate refuses to start. */
   if (cfg.frameworks && Object.keys(cfg.frameworks).length > 0) {
-    if (!o.manifest) return refuseLine("burgee.json lists frameworks and the framework manifest was not checked");
-    if (!o.manifest.ok) return manifestRefusal(harness, event, o.manifest.failed);
+    if (!o.manifest) return recorded(refuseLine("burgee.json lists frameworks and the framework manifest was not checked"), { reason: "manifest_failed" });
+    if (!o.manifest.ok) return recorded(manifestRefusal(harness, event, o.manifest.failed), { reason: "manifest_failed" });
   }
   const all = harness === "codex" ? codexFacts(toolName, input.tool_input) : (() => { const f = claudeFacts(toolName, input.tool_input); return f ? [f] : undefined; })();
-  if (!all) return refuseLine(`the ${toolName} call has no input burgee can read`);
+  if (!all) return recorded(refuseLine(`the ${toolName} call has no input burgee can read`), { reason: "malformed_request" });
   const mode = str(input.permission_mode);
   /* Nobody answers a question in these modes: bypassPermissions skips the prompt, dontAsk denies it. */
   const noPerson = Boolean(o.noPerson) || mode === "bypassPermissions" || mode === "dontAsk";
   const eff = effectiveOf(cfg);
   const roots = Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((r): r is string => typeof r === "string" && isAbsolute(r)) : [];
-  const protectedPaths = [...(configPath ? [configPath, ...pennantPaths(configPath)] : []), ...hookFiles(harness, cwd, home, env, roots)];
+  const protectedPaths = [...(configPath ? [configPath, ...pennantPaths(configPath)] : []), ...hookFiles(harness, cwd, home, env, roots), ...ledgerFiles(cfg, configPath)];
   /* One tool call can touch several files (a Codex patch): each is scored, and the worst tier wins. */
   let tier: 1 | 2 | 3 = 1;
+  let worst: { facts: ToolCallFacts; kind: string; plan?: PlanCode; scoped: boolean } | undefined;
   const signalSet = new Set<Signal>(), attackSet = new Set<string>();
   for (const facts of all) {
     const s = scoreToolCall(facts, { cwd, routineCommands: eff.routineCommands, protectedPaths });
     const g = gateStep(s.tier, facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, plan: planOf(cfg), now: o.now ?? Date.now(), tainted: false });
+    if (!worst || g.tier > tier) worst = { facts, kind: s.kind, scoped: g.scoped, ...(g.planned.code ? { plan: g.planned.code } : {}) };
     if (g.tier > tier) tier = g.tier;
     for (const x of s.signals) signalSet.add(x);
     for (const x of s.attack) attackSet.add(x);
   }
   const signals = [...signalSet], attack = [...attackSet].sort();
-  if (tier === 1) return { code: 0, stdout: "", stderr: "", tier, action: "pass", signals };
-  if (harness === "codex") return codexAnswer(event, tier, signals, attack, noPerson);
+  const scored = (a: HookAnswer): HookAnswer => {
+    const planned = worst?.plan;
+    const reason: Reason = tier === 2 ? (a.action === "refuse" ? "no_person" : planned && planned !== "in_plan" ? planned : "tier_2") : `tier_${tier}`;
+    return recorded(a, { reason, signals, attack, ...worst });
+  };
+  if (tier === 1) return scored({ code: 0, stdout: "", stderr: "", tier, action: "pass", signals });
+  if (harness === "codex") return scored(codexAnswer(event, tier, signals, attack, noPerson));
   const refuse = tier === 3 || noPerson;
   const reason = reasonOf(tier, signals, attack, noPerson);
   const out = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: refuse ? "deny" : "ask", permissionDecisionReason: reason } };
   /* A refusal also exits 2: Claude Code keeps a PreToolUse call blocked on exit 2 whatever the JSON says, so a refusal
      holds even if the JSON were not read. */
-  return refuse
+  return scored(refuse
     ? { code: 2, stdout: JSON.stringify(out) + "\n", stderr: reason + "\n", tier, action: "refuse", signals }
-    : { code: 0, stdout: JSON.stringify(out) + "\n", stderr: "", tier, action: "ask", signals };
+    : { code: 0, stdout: JSON.stringify(out) + "\n", stderr: "", tier, action: "ask", signals });
+}
+
+/* The gate's ledger and the hooks', with their keys, closed files, and lock: burgee's own files, like burgee.json. */
+function ledgerFiles(cfg: GateConfig, configPath: string | undefined): string[] {
+  const own = hookLedgerPathsOf(cfg, configPath);
+  if (!own) return [];
+  const main = resolve(dirname(resolve(configPath!)), (cfg.ledger as { path: string }).path);
+  return [main, own.path, hookLedgerLockOf(own.path), ...[main, own.path].flatMap((p) => closedLedgerFiles(p).map((c) => c.file)), ...["", ".pub", ".mldsa", ".mldsa.pub"].map((x) => own.keyFile + x)];
 }
 
 /* Codex's answers. PreToolUse: a refusal is exit 2 with the reason on stderr (the hooks reference's documented block);
@@ -317,5 +354,10 @@ export async function hookMain(argv: readonly string[], io: HookIo, stdin: Async
   catch (e) { io.err(`burgee: internal error (${(e as Error)?.constructor?.name ?? "Error"}) while scoring a hook call; refused (fail closed)\n`); return 2; }
   if (a.stdout) io.out(a.stdout);
   if (a.stderr) io.err(a.stderr);
+  /* After the answer is made, and never a reason to change it. */
+  if (a.record) {
+    try { const { appendHookRecord } = await import("./hook-ledger.js"); appendHookRecord(a.record.entry, a.record.config); }
+    catch (e) { io.err(`burgee: this call is not in the decision ledger: ${((e as Error)?.message ?? "error").replace(/^burgee: /, "")}\n`); }
+  }
   return a.code;
 }

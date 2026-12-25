@@ -51,14 +51,20 @@ function headOf(text: string): string | undefined {
 
 /* A decision record as an OCSF event. metadata.uid is the record's hash, so each event leads back to its signed record. */
 function ocsfOf(r: Record<string, unknown>): OcsfEvent | undefined {
+  /* The hooks keep no budget: the event schema needs the numbers, and the OCSF event then leaves them out. */
+  const hook = typeof r.hook === "string" ? r.hook : undefined;
   const pick = (...keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
   const parsed = ExportedDecisionSchema.safeParse({
+    ...(hook ? { cost: 0, spent: 0, cap: 0 } : {}),
     type: "decision", sessionId: r.session, timestamp: r.ts, ...(Array.isArray(r.signals) ? { signals: r.signals.slice(0, 32) } : {}),
     ...pick("tool", "kind", "tier", "decision", "reason", "cost", "spent", "cap", "scorer", "plan", "personAnswer", "agentHash", "actionClass", "rule"),
   });
   if (!parsed.success) return undefined;
   const e = toOcsf(parsed.data, VERSION);
-  return { ...e, metadata: { ...(e.metadata as object), uid: r.hash } };
+  const event = { ...e, metadata: { ...(e.metadata as object), uid: r.hash } };
+  if (!hook) return event;
+  const { cost: _c, spent: _s, cap: _p, ...unmapped } = e.unmapped as Record<string, unknown>;
+  return { ...event, api: { ...(e.api as object), service: { name: hook.startsWith("claude") ? "Claude Code hook" : "Codex hook" } }, unmapped: { ...unmapped, hook } };
 }
 
 const report = (r: LedgerSetResult) => formatLedgerSet(r) + "\n";
@@ -66,9 +72,11 @@ const report = (r: LedgerSetResult) => formatLedgerSet(r) + "\n";
 function exportLedger(path: string, v: Flags, io: LedgerIo): number {
   if (!v.out) { io.err(USAGE); return 2; }
   const files = readLedgerFiles(path);
-  const pem = createPublicKey(readFileSync(v["ledger-key"] ?? path + ".key.pub", "utf8")).export({ type: "spki", format: "pem" }).toString();
+  /* The hooks' ledger is signed with the keys of the gate's ledger beside it. */
+  const keys = path.replace(/\.hooks\.jsonl$/, ".jsonl") + ".key";
+  const pem = createPublicKey(readFileSync(v["ledger-key"] ?? keys + ".pub", "utf8")).export({ type: "spki", format: "pem" }).toString();
   const hybrid = files.some((f) => f.text.includes(`"alg":"${HYBRID_ALG}"`));
-  const jwk = hybrid ? mlDsaPublicJwk(parseMlDsaJwk(readFileSync(v["ledger-pq-key"] ?? path + ".key.mldsa.pub", "utf8")).publicKey) : undefined;
+  const jwk = hybrid ? mlDsaPublicJwk(parseMlDsaJwk(readFileSync(v["ledger-pq-key"] ?? keys + ".mldsa.pub", "utf8")).publicKey) : undefined;
   const anchors = v.anchor ? readFileSync(v.anchor, "utf8") : undefined;
   if (anchors !== undefined) parseAnchor(anchors);
 
