@@ -17,12 +17,12 @@
   },
   "devDependencies": {
     "@sveltejs/adapter-vercel": "^7.0.5",
-    "@sveltejs/kit": "^3.5.2",
-    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^22.20.8",
-    "svelte": "^5.60.2",
-    "typescript": "~7.0.2",
-    "vite": "^8.0.12",
+    "svelte": "^5.61.1",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "engines": {
