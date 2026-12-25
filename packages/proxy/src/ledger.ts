@@ -68,9 +68,14 @@ export type LedgerDecision = {
   rule?: string;
   /* 1.0 item 10 (receipts). paramsHash: keyed SHA-256 (HMAC) of the tool call's parameters (never the text; see
      Ledger.hashParams). approver: who decided ("gate", "person" in the editor, or "reviewer" through an approval handler).
-     principal, service, roleScope: 16-hex identity labels (see receiptIdentity). */
+     principal, service, roleScope: 16-hex identity labels (see receiptIdentity).
+     reviewer (#242): with approver "reviewer", the 16-hex label of the credential that answered on the remote approval
+     path, as the approval server sent it back (the viewer: a SHA-256 prefix of its reviewer token, never a name or the
+     token). Written only on a reviewer's decision, and only in that shape. Version 3 records already allow an optional
+     field, so this needs no record-version bump: old ledgers and old verifiers are unaffected. */
   paramsHash?: string;
   approver?: "gate" | "person" | "reviewer";
+  reviewer?: string;
   principal?: string;
   service?: string;
   roleScope?: string;
@@ -311,6 +316,7 @@ export function openLedger(o: LedgerOptions): Ledger {
         ...(d.handBack ? { handBack: d.handBack } : {}), ...(d.intent ? { intent: d.intent } : {}),
         ...(d.actionClass ? { actionClass: d.actionClass } : {}), ...(d.rule ? { rule: d.rule } : {}),
         ...(d.paramsHash && /^[0-9a-f]{64}$/.test(d.paramsHash) ? { paramsHash: d.paramsHash } : {}), ...(d.approver ? { approver: d.approver } : {}),
+        ...(d.approver === "reviewer" && d.reviewer && /^[0-9a-f]{16}$/.test(d.reviewer) ? { reviewer: d.reviewer } : {}),
         ...(d.principal && /^[0-9a-f]{16}$/.test(d.principal) ? { principal: d.principal } : {}), ...(d.service && /^[0-9a-f]{16}$/.test(d.service) ? { service: d.service } : {}),
         ...(d.roleScope && /^[0-9a-f]{16}$/.test(d.roleScope) ? { roleScope: d.roleScope } : {}),
         ...(pennants.length > 0 ? { pennants: [...pennants] } : {}),

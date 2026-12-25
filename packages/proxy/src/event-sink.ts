@@ -158,18 +158,17 @@ export type RemoteApprovalOptions = {
   pollMs?: number;
   /* Called once when the server says the request is waiting, with the id a reviewer answers. */
   onPending?: (id: string) => void;
+  /* #242: answer { outcome, reviewer? } instead of the bare outcome, where reviewer is the 16-hex label the server sent
+     back with the answer (the viewer's reviewer label). Anything else in that field is dropped. */
+  withReviewer?: boolean;
 };
 
-/* Sends a tier 2 question to a remote approval server and waits for the answer.
-   The server may answer at once ({ outcome }) or with 202 { status: "pending", id, statusUrl }; then
-   burgee polls statusUrl (same origin as url only) until { status: "resolved", outcome } arrives.
-   Anything else, including a timeout, a network error, or a non-2xx answer, is "reject". */
-export function remoteApprovalHandler(
-  url: string,
-  timeoutMs = 14_400_000,
-  fetchImpl: typeof fetch = fetch,
-  options: RemoteApprovalOptions = {},
-): (prompt: {
+/* A 16-hex reviewer label (#242), or undefined. Fixed shape, so no name or other text fits. */
+function asReviewer(value: unknown): string | undefined {
+  return typeof value === "string" && /^[0-9a-f]{16}$/.test(value) ? value : undefined;
+}
+
+type ApprovalPromptOut = {
   sessionId: string;
   tool: string;
   kind: string;
@@ -178,7 +177,47 @@ export function remoteApprovalHandler(
   cost: number;
   spent: number;
   cap: number;
-}) => Promise<ApprovalAnswer> {
+};
+
+/* Sends a tier 2 question to a remote approval server and waits for the answer.
+   The server may answer at once ({ outcome }) or with 202 { status: "pending", id, statusUrl }; then
+   burgee polls statusUrl (same origin as url only) until { status: "resolved", outcome } arrives.
+   Anything else, including a timeout, a network error, or a non-2xx answer, is "reject".
+   With withReviewer, the answer is { outcome, reviewer? } and carries the reviewer label sent with it (#242); a
+   "reject" burgee made itself (timeout, error) never has one. */
+export function remoteApprovalHandler(
+  url: string,
+  timeoutMs: number | undefined,
+  fetchImpl: typeof fetch | undefined,
+  options: RemoteApprovalOptions & { withReviewer: true },
+): (prompt: ApprovalPromptOut) => Promise<{ outcome: ApprovalAnswer; reviewer?: string }>;
+export function remoteApprovalHandler(
+  url: string,
+  timeoutMs?: number,
+  fetchImpl?: typeof fetch,
+  options?: RemoteApprovalOptions,
+): (prompt: ApprovalPromptOut) => Promise<ApprovalAnswer>;
+export function remoteApprovalHandler(
+  url: string,
+  timeoutMs = 14_400_000,
+  fetchImpl: typeof fetch = fetch,
+  options: RemoteApprovalOptions = {},
+): (prompt: ApprovalPromptOut) => Promise<ApprovalAnswer | { outcome: ApprovalAnswer; reviewer?: string }> {
+  const ask = remoteApprovalAsk(url, timeoutMs, fetchImpl, options);
+  return options.withReviewer ? ask : async (prompt) => (await ask(prompt)).outcome;
+}
+
+function remoteApprovalAsk(
+  url: string,
+  timeoutMs: number,
+  fetchImpl: typeof fetch,
+  options: RemoteApprovalOptions,
+): (prompt: ApprovalPromptOut) => Promise<{ outcome: ApprovalAnswer; reviewer?: string }> {
+  const answered = (outcome: ApprovalAnswer | undefined, reviewer: unknown): { outcome: ApprovalAnswer; reviewer?: string } => {
+    const label = outcome ? asReviewer(reviewer) : undefined;
+    return { outcome: outcome ?? "reject", ...(label ? { reviewer: label } : {}) };
+  };
+  const reject = { outcome: "reject" as const };
   const token = options.token ?? process.env[AGENT_TOKEN_ENV];
   const pollMs = options.pollMs ?? 5000;
   const onPending = options.onPending ?? ((id: string) => process.stderr.write(`burgee: tier 2 approval waiting for a reviewer (id ${id})\n`));
@@ -189,7 +228,7 @@ export function remoteApprovalHandler(
     try {
       /* No usable token in WAG mode: refuse without asking (never fall back to the static token or to no auth). */
       const auth = await authHeaders(token);
-      if (!auth) return "reject";
+      if (!auth) return reject;
       const headers = { "content-type": "application/json", ...auth };
       const res = await fetchImpl(url, {
         method: "POST",
@@ -206,16 +245,16 @@ export function remoteApprovalHandler(
         }),
         signal: controller.signal,
       });
-      if (!res.ok) return "reject";
-      const data = (await res.json()) as { outcome?: unknown; status?: unknown; id?: unknown; statusUrl?: unknown };
+      if (!res.ok) return reject;
+      const data = (await res.json()) as { outcome?: unknown; status?: unknown; id?: unknown; statusUrl?: unknown; reviewer?: unknown };
       const immediate = asAnswer(data.outcome);
-      if (immediate) return immediate;
-      if (res.status !== 202 || data.status !== "pending" || typeof data.statusUrl !== "string") return "reject";
+      if (immediate) return answered(immediate, data.reviewer);
+      if (res.status !== 202 || data.status !== "pending" || typeof data.statusUrl !== "string") return reject;
 
       const base = new URL(url);
       const statusUrl = new URL(data.statusUrl, base);
       /* Never send the token to another host. */
-      if (statusUrl.origin !== base.origin) return "reject";
+      if (statusUrl.origin !== base.origin) return reject;
       if (typeof data.id === "string") onPending(data.id.slice(0, 64));
 
       while (Date.now() < deadline) {
@@ -223,16 +262,16 @@ export function remoteApprovalHandler(
         if (Date.now() >= deadline) break;
         /* Ask for a current token on each poll: a WAG access token is short-lived and may be renewed while a person decides. */
         const pollAuth = await authHeaders(token);
-        if (!pollAuth) return "reject";
+        if (!pollAuth) return reject;
         const poll = await fetchImpl(statusUrl, { headers: pollAuth, signal: controller.signal });
-        if (!poll.ok) return "reject";
-        const state = (await poll.json()) as { status?: unknown; outcome?: unknown };
+        if (!poll.ok) return reject;
+        const state = (await poll.json()) as { status?: unknown; outcome?: unknown; reviewer?: unknown };
         if (state.status === "pending") continue;
-        return asAnswer(state.outcome) ?? "reject";
+        return answered(asAnswer(state.outcome), state.reviewer);
       }
-      return "reject";
+      return reject;
     } catch {
-      return "reject";
+      return reject;
     } finally {
       clearTimeout(timer);
     }

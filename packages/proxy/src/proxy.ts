@@ -168,8 +168,10 @@ export type GateOptions = {
   /* Is there a person on the client side who can answer? false in CI. */
   personAvailable?: boolean;
   remote?: RemoteScorer;
-  /* Optional remote/durable Tier-2 approval handler (e.g. the viewer's token-protected Workflow approvals). */
-  approvalHandler?: (prompt: ApprovalPrompt) => Promise<ApprovalOutcome>;
+  /* Optional remote/durable Tier-2 approval handler (e.g. the viewer's token-protected Workflow approvals).
+     It may answer the bare outcome, or { outcome, reviewer } where reviewer is the 16-hex label of the credential that
+     answered (#242); the ledger records that label on the decision, and drops any other value. */
+  approvalHandler?: (prompt: ApprovalPrompt) => Promise<ApprovalOutcome | { outcome: ApprovalOutcome; reviewer?: string }>;
   /* Optional non-blocking sink for closed-set decision and notice events (e.g. the viewer's POST /api/decisions). */
   eventSink?: EventSink;
   /* Default working directory when the session did not name one. */
@@ -565,7 +567,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     if (t.text.length + c.text.length > MAX_CLAIM) { t.over = true; t.text = ""; return; }
     t.text += c.text;
   };
-  const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", approver?: "person" | "reviewer") => {
+  const emitDecision = (meta: DecisionMeta, spent: number, personAnswer?: "allow_once" | "allow_always" | "allow_always_downgraded" | "reject" | "cancelled" | "error", approver?: "person" | "reviewer", reviewer?: string) => {
     const cls = classOf(meta);
     noteContext(meta.sessionId);
     const ran = meta.decision === "allow" || (personAnswer !== undefined && personAnswer.startsWith("allow"));
@@ -581,6 +583,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
           actionClass: cls.actionClass, rule: cls.rule,
           ...(meta.params !== undefined && ledger.hashParams ? { paramsHash: ledger.hashParams(meta.params) } : {}),
           approver: personAnswer ? (approver ?? "person") : "gate",
+          ...(personAnswer && approver === "reviewer" && reviewer ? { reviewer } : {}),
           ...(opts.receiptIdentity ? opts.receiptIdentity : {}), roleScope,
         });
         if (ran && meta.toolCallId && sessions.has(meta.sessionId)) {
@@ -1080,8 +1083,9 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
       notePressure(p.sessionId, tool, cost, spent);
       if (opts.approvalHandler) {
         let outcome: ApprovalOutcome;
+        let reviewer: string | undefined;
         try {
-          outcome = await opts.approvalHandler({
+          const answered = await opts.approvalHandler({
             sessionId: p.sessionId,
             tool,
             kind: mapped.kind,
@@ -1092,6 +1096,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
             cap: budget.cap,
             message: approvalText({ tool, kind: mapped.kind, tier, signals: mapped.signals, preset: cfg.preset, scoped: dialed.scoped, scopesDeclared, rule: cls.rule, ...(planCode ? { plan: planCode } : {}), ...(who ? { agent: who.label } : {}), ...(handBackText ? { handBack: handBackText } : {}) }),
           });
+          /* #242: a reviewer label rides with the answer only in its fixed 16-hex shape. */
+          if (typeof answered === "string") outcome = answered;
+          else {
+            outcome = answered.outcome;
+            if (typeof answered.reviewer === "string" && /^[0-9a-f]{16}$/.test(answered.reviewer)) reviewer = answered.reviewer;
+          }
         } catch {
           outcome = "reject";
         }
@@ -1141,7 +1151,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         const finalSpent = stateOf(p.sessionId).spent;
         recordPersonAnswer(span, code, finalSpent);
         span.end();
-        emitDecision(meta, finalSpent, code, "reviewer");
+        emitDecision(meta, finalSpent, code, "reviewer", reviewer);
         await answer(msg.id, response, extra);
         if (refusalTrip) await retryTrip(p.sessionId, refusalTrip);
       } else {

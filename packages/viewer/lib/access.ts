@@ -74,6 +74,18 @@ export function requireRole(request: Request, role: AccessRole, env: Env = proce
   return undefined;
 }
 
+/* #242: the reviewer label the gate records with an answer: the first 16 hex characters of a SHA-256 over the reviewer
+   credential that was checked, never a name and never the token. The viewer has one reviewer credential today (the
+   shared BURGEE_REVIEWER_TOKEN), so the label names that credential, not a person: everyone who holds the token gets the
+   same label, and rotating the token changes it. The domain prefix keeps it apart from any other hash of the token. The
+   label reaches the agent side (the status route), so the token's 32-character minimum is what keeps it from being
+   guessed back. Undefined when the reviewer routes are off. */
+export function reviewerLabel(env: Env = process.env): string | undefined {
+  const secret = configuredSecret("reviewer", env);
+  if (!secret) return undefined;
+  return createHash("sha256").update(`burgee reviewer v1\0${secret}`, "utf8").digest("hex").slice(0, 16);
+}
+
 export type AgentAccess = { refused: Response; agent?: undefined } | { refused?: undefined; agent?: VerifiedAgent };
 
 /* The agent routes. Accepts the static BURGEE_AGENT_TOKEN (unless BURGEE_WAG_ONLY=1), or, when WAG is configured,

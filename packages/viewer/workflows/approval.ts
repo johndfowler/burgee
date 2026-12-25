@@ -17,6 +17,8 @@ export type Tier2ApprovalInput = {
 export type Tier2ResumePayload = {
   outcome: Tier2OutcomeValue;
   responder?: string;
+  /* #242: the 16-hex label of the reviewer credential that answered, set by the resolve route. */
+  reviewer?: string;
 };
 
 export type Tier2ApprovalOutcome = {
@@ -24,6 +26,7 @@ export type Tier2ApprovalOutcome = {
   rawOutcome: Tier2OutcomeValue | "timeout";
   downgraded: boolean;
   responder?: string;
+  reviewer?: string;
   resolvedAt: string;
 };
 
@@ -54,6 +57,7 @@ export async function tier2ApprovalWorkflow(input: Tier2ApprovalInput): Promise<
     rawOutcome: winner.payload.outcome,
     downgraded: normalized.downgraded,
     responder: winner.payload.responder,
+    ...(winner.payload.reviewer ? { reviewer: winner.payload.reviewer } : {}),
     resolvedAt: new Date().toISOString(),
   };
 }
