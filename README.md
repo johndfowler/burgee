@@ -368,6 +368,30 @@ curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: applica
 
 Since 2026-12-22 the viewer sends a reviewer label back with each answer, and burgee writes it on the [ledger](#decision-ledger-a-signed-track-record) record as `reviewer` (allows and refusals alike): the first 16 hex characters of a SHA-256 over the reviewer token the resolve route just checked, never a name and never the token. The viewer has one reviewer credential, so the label names `BURGEE_REVIEWER_TOKEN`, not a person: everyone who holds it gets the same label, and rotating the token gives a new one. It is set on the server, never taken from the request body. The `responder` field a reviewer may send is their own text and is not recorded.
 
+#### Optional: show the reviewer what will run
+
+By default the reviewer sees labels only (tool, kind, signals, spend), never the command ([ADR 0004](docs/adr/0004-telemetry-records-labels-not-content.md)), so two different commands with the same labels look the same. To show the reviewer the operation burgee will answer, turn on both sides:
+
+```json
+{ "approvals": { "url": "https://<your viewer>/api/approvals", "display": true } }
+```
+
+and set `BURGEE_APPROVAL_DISPLAY=1` on the viewer (update the viewer first: an older viewer refuses the new field, and every approval is then a reject). Each approval then carries one display line, the same words as the editor prompt's `Runs:`, `Target:` and `Rule:` parts, built from the exact tool call burgee decided on (never the agent's title), and `GET /api/approvals` shows it in each record's `display` and in a plain-text `prompt`:
+
+```text
+Approval 023fff19-f5c9-4d90-a43d-924becccb5da
+Tool: mock-action (execute), tier 2
+Signals: delete_in_workspace
+Spend: this step 10, session 10 of 100
+Operation: Runs: `rm -rf mock-out/blue`. Rule: signal.delete_in_workspace.
+Bound to: paramsTag dd363ee0206e154ff2ad8f8cbf85566f, display bebe2d4e26416498
+```
+
+- **Secret-shaped text is never sent.** burgee's own secret scan runs over the command, each path and the line; any hit replaces the whole line with `[withheld: secret-shaped text]`. The viewer scans it again. The line is at most 1024 characters.
+- **Bound to the decision.** `paramsTag` is derived from the keyed `paramsHash` on the ledger's decision record, and the answer must carry it back or burgee treats it as a reject. The decision record gains `displayHash` (the line's keyed hash, never the text) and `approval` (the approval id), so each reviewer answer maps to exactly one ledger record.
+- **It never changes a decision or a tier.** If burgee cannot build the line, the approval goes ahead without it and the reviewer reads "not shown (burgee could not build the display line for this request)".
+- **What it costs.** The viewer's memory and the reviewer now hold the command (up to 400 characters) and up to three full paths, which name the agent's working directory. The durable Workflow run keeps only the two labels. See the [threat model](docs/threat-model.md) and [ADR 0021](docs/adr/0021-opt-in-display-line-for-remote-reviewers.md).
+
 #### Optional: per-agent access tokens (Workload Authorization Grant)
 
 Instead of the shared `BURGEE_AGENT_TOKEN`, the gate can prove itself to the viewer with a short-lived OAuth access token for one named agent. This follows the [Workload Authorization Grant](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02) (WAG), an IETF individual draft (`draft-carleton-workload-authz-grant-02`, 2026-11-02, intended status Informational; not a standard, and the draft says every aspect of it may change). In WAG, the platform's Workload Identity Provider signs a JWT (`typ` `oauth-wag+jwt`) naming one agent in `sub`, an opaque identifier that is never reassigned; the agent presents it at an OAuth token endpoint as an RFC 7523 `jwt-bearer` grant with an RFC 8707 `resource`, and the authorization server answers with an access token under its own policy and no refresh token.

@@ -185,7 +185,7 @@ let config;
 try {
   config = loadConfig(configPath);
   if (values.remote) config.scoring.mode = "remote";
-  if (values["approval-url"]) config = parseConfig({ ...config, approvals: { url: values["approval-url"], timeoutMs: config.approvals?.timeoutMs ?? 14_400_000 } });
+  if (values["approval-url"]) config = parseConfig({ ...config, approvals: { url: values["approval-url"], timeoutMs: config.approvals?.timeoutMs ?? 14_400_000, ...(config.approvals?.display !== undefined ? { display: config.approvals.display } : {}) } });
   if (values["events-url"]) config = parseConfig({ ...config, events: { url: values["events-url"], timeoutMs: config.events?.timeoutMs ?? 2000 } });
 } catch (e) { process.stderr.write(`burgee: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
 
@@ -334,6 +334,7 @@ const gateDone = runGate(client, agent, {
   personAvailable: !values["no-person"],
   remote,
   approvalHandler,
+  ...(config.approvals?.display === true ? { approvalDisplay: true } : {}),
   eventSink,
   cwd: process.cwd(),
   protectedPaths,

@@ -311,6 +311,20 @@ BURGEE_AGENT_TOKEN=... burgee --approval-url https://<viewer>/api/approvals -- f
 curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" https://<viewer>/api/approvals
 curl -H "authorization: Bearer $BURGEE_REVIEWER_TOKEN" -H "content-type: application/json" \\
   -d '{"id":"<approval id>","outcome":"allow_once"}' https://<viewer>/api/approvals/resolve`}</pre>
+            <p>
+              By default a reviewer sees labels only (tool, kind, signals, spend), never the command. With{" "}
+              <code className="burgee-mono">approvals.display: true</code> in the gate and{" "}
+              <code className="burgee-mono">BURGEE_APPROVAL_DISPLAY=1</code> here (both off by default), each approval also
+              carries the editor prompt&apos;s Runs, Target and Rule line for the tool call the gate decided on, with
+              secret-shaped text withheld, and the list shows it as each record&apos;s{" "}
+              <code className="burgee-mono">prompt</code>:
+            </p>
+            <pre className="burgee-card burgee-mono">{`Approval 023fff19-f5c9-4d90-a43d-924becccb5da
+Tool: mock-action (execute), tier 2
+Signals: delete_in_workspace
+Spend: this step 10, session 10 of 100
+Operation: Runs: \`rm -rf mock-out/blue\`. Rule: signal.delete_in_workspace.
+Bound to: paramsTag dd363ee0206e154ff2ad8f8cbf85566f, display bebe2d4e26416498`}</pre>
           </section>
         </TabsPanel>
 

@@ -203,6 +203,29 @@ export function fullActionOf(facts: { rawInput?: unknown; locations?: ReadonlyAr
   return { ...(command !== undefined && command.trim().length > 0 ? { command } : {}), targets };
 }
 
+/* The three parts of the approval text that name the operation itself, shared by the editor prompt (approvalText) and
+   the opt-in display line for a remote reviewer (approvalDisplayText), so both read the same words. */
+const runsPart = (command: string) => `Runs: \`${shown(command, MAX_COMMAND)}\`.`;
+const targetsPart = (targets: readonly string[]) => {
+  const more = targets.length > MAX_TARGETS ? ` and ${targets.length - MAX_TARGETS} more` : "";
+  return `Target${targets.length === 1 ? "" : "s"}: ${targets.slice(0, MAX_TARGETS).map((x) => shown(x, 160)).join(", ")}${more}.`;
+};
+const rulePart = (rule: string | undefined) => (rule && /^[a-z_]+\.[a-z0-9_]+$/.test(rule) ? `Rule: ${rule}.` : undefined);
+
+/* The display line a remote reviewer reads when approvals.display is on (opt-in; see docs/adr/0021): the Runs, Target
+   and Rule parts of the editor prompt, word for word, built from the tool call's own command and paths (fullActionOf over
+   the exact rawInput the gate decided on) and the rule ID. Never the agent's title or any other agent-chosen text.
+   Undefined when the call names no command and no path: there is nothing about the operation to show. */
+export function approvalDisplayText(p: { command?: string; targets?: readonly string[]; rule?: string }): string | undefined {
+  if (p.command === undefined && !(p.targets && p.targets.length > 0)) return undefined;
+  const parts: string[] = [];
+  if (p.command !== undefined) parts.push(runsPart(p.command));
+  if (p.targets && p.targets.length > 0) parts.push(targetsPart(p.targets));
+  const rule = rulePart(p.rule);
+  if (rule) parts.push(rule);
+  return parts.join(" ");
+}
+
 /* The words on a tier 2 approval request. Built from fixed codes, plus the agent's title only when one is passed in.
    🚩 burgee asks you: run a shell command ("rm -rf build"). This is tier 2 of 3 (a person decides). Why: Deletes inside the workspace. Recoverable with effort. */
 export function approvalText(p: ApprovalTextInput): string {
@@ -217,17 +240,15 @@ export function approvalText(p: ApprovalTextInput): string {
   const agent = p.agent ? ` Agent: ${clipLabel(p.agent.replace(/[^A-Za-z0-9_.:/-]/g, "_"), 64)}.` : "";
   const parts = [`${BRAND} asks you: ${what}${tool}${title}.${agent}`];
   if (p.command !== undefined) {
-    parts.push(`Runs: \`${shown(p.command, MAX_COMMAND)}\`.`);
+    parts.push(runsPart(p.command));
     const norm = (s: string) => s.replace(/\s+/g, " ").trim();
     if (t && norm(t) !== norm(p.command) && !norm(t).includes(norm(p.command))) parts.push("Note: the agent's title is not the command that will run; answer about the command.");
   }
-  if (p.targets && p.targets.length > 0) {
-    const more = p.targets.length > MAX_TARGETS ? ` and ${p.targets.length - MAX_TARGETS} more` : "";
-    parts.push(`Target${p.targets.length === 1 ? "" : "s"}: ${p.targets.slice(0, MAX_TARGETS).map((x) => shown(x, 160)).join(", ")}${more}.`);
-  }
+  if (p.targets && p.targets.length > 0) parts.push(targetsPart(p.targets));
   parts.push(`This is ${TIER_TEXT[p.tier]}.`);
   if (why.length > 0) parts.push(`Why: ${why.join(" ")}`);
-  if (p.rule && /^[a-z_]+\.[a-z0-9_]+$/.test(p.rule)) parts.push(`Rule: ${p.rule}.`);
+  const rule = rulePart(p.rule);
+  if (rule) parts.push(rule);
   if (p.scoped) parts.push("In scope: a declared scope covers every target, so it counts as tier 1.");
   else if (p.scopesDeclared && p.preset === "strict") parts.push("The strict preset ignores declared scopes.");
   else if (p.scopesDeclared) parts.push("Not in scope: declared scopes do not cover every target.");

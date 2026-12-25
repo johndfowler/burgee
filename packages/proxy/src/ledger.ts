@@ -72,10 +72,16 @@ export type LedgerDecision = {
      reviewer (#242): with approver "reviewer", the 16-hex label of the credential that answered on the remote approval
      path, as the approval server sent it back (the viewer: a SHA-256 prefix of its reviewer token, never a name or the
      token). Written only on a reviewer's decision, and only in that shape. Version 3 records already allow an optional
-     field, so this needs no record-version bump: old ledgers and old verifiers are unaffected. */
+     field, so this needs no record-version bump: old ledgers and old verifiers are unaffected.
+     displayHash, approval (ADR 0021, opt-in approvals.display): with approver "reviewer", the keyed hash of the display
+     line the remote reviewer was shown (never the text; same key as paramsHash, see approval-display.ts) and the approval
+     id the server gave. Together with paramsHash (whose paramsTag the approval record carries) they tie one reviewer
+     answer to this one record. Optional fields of the same version 3 record, like reviewer. */
   paramsHash?: string;
   approver?: "gate" | "person" | "reviewer";
   reviewer?: string;
+  displayHash?: string;
+  approval?: string;
   principal?: string;
   service?: string;
   roleScope?: string;
@@ -317,6 +323,8 @@ export function openLedger(o: LedgerOptions): Ledger {
         ...(d.actionClass ? { actionClass: d.actionClass } : {}), ...(d.rule ? { rule: d.rule } : {}),
         ...(d.paramsHash && /^[0-9a-f]{64}$/.test(d.paramsHash) ? { paramsHash: d.paramsHash } : {}), ...(d.approver ? { approver: d.approver } : {}),
         ...(d.approver === "reviewer" && d.reviewer && /^[0-9a-f]{16}$/.test(d.reviewer) ? { reviewer: d.reviewer } : {}),
+        ...(d.approver === "reviewer" && d.displayHash && /^[0-9a-f]{64}$/.test(d.displayHash) ? { displayHash: d.displayHash } : {}),
+        ...(d.approver === "reviewer" && d.approval && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(d.approval) ? { approval: d.approval } : {}),
         ...(d.principal && /^[0-9a-f]{16}$/.test(d.principal) ? { principal: d.principal } : {}), ...(d.service && /^[0-9a-f]{16}$/.test(d.service) ? { service: d.service } : {}),
         ...(d.roleScope && /^[0-9a-f]{16}$/.test(d.roleScope) ? { roleScope: d.roleScope } : {}),
         ...(pennants.length > 0 ? { pennants: [...pennants] } : {}),

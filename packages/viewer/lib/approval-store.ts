@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { approvalHookToken, resolveTier2Policy } from "./approval-policy";
+import { ApprovalDisplaySchema, reviewerPromptOf, storedDisplay, type ReviewerDisplay } from "./approval-display";
 import { recordMetric } from "./metrics";
 import type { VerifiedAgent } from "./wag";
 import type { Tier2ApprovalInput, Tier2ApprovalOutcome, Tier2ResumePayload } from "@/workflows/approval";
@@ -17,6 +18,8 @@ export const ApprovalCreateSchema = z.strictObject({
   cost: z.number().int().min(0),
   spent: z.number().int().min(0),
   cap: z.number().int().min(0),
+  /* ADR 0021, opt-in: the display line the gate built for the operation it will answer, with its binding labels. */
+  display: ApprovalDisplaySchema.optional(),
 });
 
 /* #242: a reviewer label is 16 hex characters (lib/access.ts reviewerLabel). No name or other text fits. */
@@ -46,6 +49,10 @@ export type PendingApproval = {
   outcome?: Tier2ApprovalOutcome["outcome"];
   /* Which agent asked, from a verified WAG access token. Absent with the static agent token. */
   agent?: VerifiedAgent;
+  /* ADR 0021: present only when the gate sent a display line. Its text is kept only with BURGEE_APPROVAL_DISPLAY=1. */
+  display?: ReviewerDisplay;
+  /* The approval in plain text as the reviewer reads it; only on records with a display. */
+  prompt?: string;
 };
 
 export type StartRun = (input: Tier2ApprovalInput) => Promise<{ runId: string }>;
@@ -64,9 +71,11 @@ export async function createTier2Approval(
   raw: unknown,
   startRun: StartRun,
   agent?: VerifiedAgent,
+  options: { display?: boolean } = {},
 ): Promise<{ id: string; runId: string; record: PendingApproval }> {
   const input = ApprovalCreateSchema.parse(raw);
   const id = randomUUID();
+  const display = input.display ? storedDisplay(input.display, options.display === true) : undefined;
   /* No in-memory fallback: if the Workflow cannot start, the request fails and the gate rejects. */
   const { runId } = await startRun({
     approvalId: id,
@@ -78,6 +87,9 @@ export async function createTier2Approval(
     spent: input.spent,
     cap: input.cap,
     ...(agent ? { agent: agent.id } : {}),
+    /* Labels only: the durable run never holds the display text. */
+    ...(display?.paramsTag ? { paramsTag: display.paramsTag } : {}),
+    ...(display?.hash ? { displayHash: display.hash } : {}),
   });
 
   const record: PendingApproval = {
@@ -92,7 +104,9 @@ export async function createTier2Approval(
     createdAt: new Date().toISOString(),
     status: "pending",
     ...(agent ? { agent } : {}),
+    ...(display ? { display } : {}),
   };
+  if (display) record.prompt = reviewerPromptOf(record);
   approvals.set(id, record);
   while (approvals.size > MAX_APPROVALS) {
     const oldest = approvals.keys().next().value;
@@ -140,16 +154,19 @@ export function listPendingApprovals(): PendingApproval[] {
 export function approvalStatusFromRun(
   runStatus: string,
   returnValue: unknown,
-): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"]; reviewer?: string } {
+): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"]; reviewer?: string; paramsTag?: string } {
   if (runStatus === "completed") {
-    const ret = returnValue as { outcome?: unknown; reviewer?: unknown } | undefined;
+    const ret = returnValue as { outcome?: unknown; reviewer?: unknown; paramsTag?: unknown } | undefined;
+    /* ADR 0021: the run's paramsTag goes back to the gate, which requires it to match the one it sent. */
+    const paramsTag = typeof ret?.paramsTag === "string" && /^[0-9a-f]{32}$/.test(ret.paramsTag) ? ret.paramsTag : undefined;
+    const tag = paramsTag ? { paramsTag } : {};
     const outcome = ret?.outcome;
     if (outcome === "allow_once" || outcome === "reject" || outcome === "cancelled") {
       const reviewer = typeof ret?.reviewer === "string" && REVIEWER_LABEL.test(ret.reviewer) ? ret.reviewer : undefined;
-      return { status: "resolved", outcome, ...(reviewer ? { reviewer } : {}) };
+      return { status: "resolved", outcome, ...(reviewer ? { reviewer } : {}), ...tag };
     }
     /* Anything unexpected, including a stray allow_always, is a rejection. */
-    return { status: "resolved", outcome: "reject" };
+    return { status: "resolved", outcome: "reject", ...tag };
   }
   if (runStatus === "pending" || runStatus === "running") {
     return { status: "pending" };

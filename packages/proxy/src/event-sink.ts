@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { CREDENTIAL_CLASSES, type CredentialClass, type Signal } from "./core/index.js";
 import { toOcsf } from "./ocsf.js";
+import { wireDisplay, type ApprovalDisplay } from "./approval-display.js";
 
 const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
 /* An MCP server or tool label (mcpLabel in the core): the same set as the ledger's, which also allows "@" and "/". */
@@ -177,20 +178,27 @@ type ApprovalPromptOut = {
   cost: number;
   spent: number;
   cap: number;
+  /* Opt-in (approvals.display, ADR 0021): the display line for the operation the gate will answer, bound to the decision
+     by paramsTag. Sent only when present; without it the body is the closed set above (ADR 0004). */
+  display?: ApprovalDisplay;
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /* Sends a tier 2 question to a remote approval server and waits for the answer.
    The server may answer at once ({ outcome }) or with 202 { status: "pending", id, statusUrl }; then
    burgee polls statusUrl (same origin as url only) until { status: "resolved", outcome } arrives.
    Anything else, including a timeout, a network error, or a non-2xx answer, is "reject".
    With withReviewer, the answer is { outcome, reviewer? } and carries the reviewer label sent with it (#242); a
-   "reject" burgee made itself (timeout, error) never has one. */
+   "reject" burgee made itself (timeout, error) never has one. With a display line (ADR 0021) it also carries the
+   approval id the server gave, and the server must send back the paramsTag it was given: a missing or different one
+   is "reject", so an answer never counts for a request other than the one the reviewer read. */
 export function remoteApprovalHandler(
   url: string,
   timeoutMs: number | undefined,
   fetchImpl: typeof fetch | undefined,
   options: RemoteApprovalOptions & { withReviewer: true },
-): (prompt: ApprovalPromptOut) => Promise<{ outcome: ApprovalAnswer; reviewer?: string }>;
+): (prompt: ApprovalPromptOut) => Promise<{ outcome: ApprovalAnswer; reviewer?: string; approval?: string }>;
 export function remoteApprovalHandler(
   url: string,
   timeoutMs?: number,
@@ -202,7 +210,7 @@ export function remoteApprovalHandler(
   timeoutMs = 14_400_000,
   fetchImpl: typeof fetch = fetch,
   options: RemoteApprovalOptions = {},
-): (prompt: ApprovalPromptOut) => Promise<ApprovalAnswer | { outcome: ApprovalAnswer; reviewer?: string }> {
+): (prompt: ApprovalPromptOut) => Promise<ApprovalAnswer | { outcome: ApprovalAnswer; reviewer?: string; approval?: string }> {
   const ask = remoteApprovalAsk(url, timeoutMs, fetchImpl, options);
   return options.withReviewer ? ask : async (prompt) => (await ask(prompt)).outcome;
 }
@@ -212,16 +220,21 @@ function remoteApprovalAsk(
   timeoutMs: number,
   fetchImpl: typeof fetch,
   options: RemoteApprovalOptions,
-): (prompt: ApprovalPromptOut) => Promise<{ outcome: ApprovalAnswer; reviewer?: string }> {
-  const answered = (outcome: ApprovalAnswer | undefined, reviewer: unknown): { outcome: ApprovalAnswer; reviewer?: string } => {
-    const label = outcome ? asReviewer(reviewer) : undefined;
-    return { outcome: outcome ?? "reject", ...(label ? { reviewer: label } : {}) };
-  };
+): (prompt: ApprovalPromptOut) => Promise<{ outcome: ApprovalAnswer; reviewer?: string; approval?: string }> {
   const reject = { outcome: "reject" as const };
   const token = options.token ?? process.env[AGENT_TOKEN_ENV];
   const pollMs = options.pollMs ?? 5000;
   const onPending = options.onPending ?? ((id: string) => process.stderr.write(`burgee: tier 2 approval waiting for a reviewer (id ${id})\n`));
   return async (prompt) => {
+    /* ADR 0021: the paramsTag this request was sent with, which the answer must carry back; and the approval id. */
+    const sentDisplay = prompt.display ? wireDisplay(prompt.display) : undefined;
+    const sentTag = sentDisplay?.paramsTag;
+    let approval: string | undefined;
+    const answered = (outcome: ApprovalAnswer | undefined, reviewer: unknown, tag: unknown): { outcome: ApprovalAnswer; reviewer?: string; approval?: string } => {
+      if (sentTag !== undefined && tag !== sentTag) return { outcome: "reject", ...(approval ? { approval } : {}) };
+      const label = outcome ? asReviewer(reviewer) : undefined;
+      return { outcome: outcome ?? "reject", ...(label ? { reviewer: label } : {}), ...(sentDisplay && approval ? { approval } : {}) };
+    };
     const controller = new AbortController();
     const deadline = Date.now() + timeoutMs;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -242,13 +255,15 @@ function remoteApprovalAsk(
           cost: prompt.cost,
           spent: prompt.spent,
           cap: prompt.cap,
+          ...(sentDisplay ? { display: sentDisplay } : {}),
         }),
         signal: controller.signal,
       });
       if (!res.ok) return reject;
-      const data = (await res.json()) as { outcome?: unknown; status?: unknown; id?: unknown; statusUrl?: unknown; reviewer?: unknown };
+      const data = (await res.json()) as { outcome?: unknown; status?: unknown; id?: unknown; statusUrl?: unknown; reviewer?: unknown; paramsTag?: unknown };
+      if (typeof data.id === "string" && UUID.test(data.id)) approval = data.id;
       const immediate = asAnswer(data.outcome);
-      if (immediate) return answered(immediate, data.reviewer);
+      if (immediate) return answered(immediate, data.reviewer, data.paramsTag);
       if (res.status !== 202 || data.status !== "pending" || typeof data.statusUrl !== "string") return reject;
 
       const base = new URL(url);
@@ -265,11 +280,12 @@ function remoteApprovalAsk(
         if (!pollAuth) return reject;
         const poll = await fetchImpl(statusUrl, { headers: pollAuth, signal: controller.signal });
         if (!poll.ok) return reject;
-        const state = (await poll.json()) as { status?: unknown; outcome?: unknown; reviewer?: unknown };
+        const state = (await poll.json()) as { status?: unknown; outcome?: unknown; reviewer?: unknown; paramsTag?: unknown };
         if (state.status === "pending") continue;
-        return answered(asAnswer(state.outcome), state.reviewer);
+        return answered(asAnswer(state.outcome), state.reviewer, state.paramsTag);
       }
-      return reject;
+      /* Timed out: still a reject burgee made itself (no reviewer label), but name the approval it waited on (ADR 0021). */
+      return { outcome: "reject", ...(sentDisplay && approval ? { approval } : {}) };
     } catch {
       return reject;
     } finally {
