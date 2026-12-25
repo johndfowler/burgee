@@ -39,6 +39,20 @@ Every key below is documented in Anthropic's Claude Code docs, linked beside it.
 
 The project preset (`--project`) is the same without `allowManagedHooksOnly`. A project file is weaker in two ways Anthropic's docs spell out: some sandbox keys are limited there, and an agent can edit the file. burgee's hook refuses an agent's edit to `.claude/settings.json` (`tamper`, tier 3), but a person can still change it, so prefer managed settings for a team.
 
+## Keep a record
+
+The preset sets the harness up; it does not write `burgee.json`. For a signed record of every decision, commit this one to the project (or add the `ledger` block to the one you have):
+
+```json
+{
+  "version": 1,
+  "preset": "standard",
+  "ledger": { "path": "decisions.jsonl", "checkpointEvery": 100, "rotateEvery": 10000 }
+}
+```
+
+Each person's hooks then write `decisions.hooks.jsonl` beside it, and the gate, where someone runs it, `decisions.jsonl`. Add `decisions*.jsonl*` to `.gitignore`: it covers the ledgers and the private signing key each machine makes for itself. Copy the public keys and the head hash that `burgee --verify-ledger` prints somewhere the agent cannot write ([what the hooks record](harness-hooks.md#the-decision-ledger-in-hook-mode), [rotate and export](../README.md#rotate-export-and-check-the-clock)).
+
 ## How it treats a file that already exists
 
 - **Only tightens.** A list (`permissions.deny`, `sandbox.network.allowedDomains`, your other hooks) gains the preset's entries and never loses one of yours. The five switches above (`disableBypassPermissionsMode`, `disableAutoMode`, `allowManagedHooksOnly`, `sandbox.enabled`, `sandbox.allowUnsandboxedCommands`) move only toward their strict value. Every other key, including `allow` and `ask` rules and your own hooks, stays exactly as it is.
@@ -147,7 +161,7 @@ Pi has no permission system and no pre-action hook, so there is no setting to pu
 - **It does not fill in your network allowlist** or pick your hosts. Until you add them, sandboxed commands ask (or are refused, by your permission mode) on each new host.
 - **It does not stop an administrator.** Anyone with administrator rights on a machine can edit or remove managed settings ([what a developer can change](https://code.claude.com/docs/en/managed-settings)).
 - **It does not make the deny rules complete.** A Bash deny rule matches the command as written, so `/usr/bin/curl` or `sh -c 'curl …'` is not matched by `Bash(curl *)` ([permissions.deny](https://code.claude.com/docs/en/settings-reference#permissions-deny)); the sandbox and burgee's hook are the other layers. Read deny rules do not cover a script that opens files itself.
-- **It does not add session memory to hook mode.** Taint after a secret read, budgets, drift counts, and the decision ledger stay with the ACP gate ([what hook mode does not do](harness-hooks.md#what-hook-mode-does-not-do-claude-code)).
+- **It does not add session memory to hook mode.** Taint after a secret read, budgets, and drift counts stay with the ACP gate ([what hook mode does not do](harness-hooks.md#what-hook-mode-does-not-do-claude-code)).
 - **It is not a run with a real model.** The hook is tested offline; see [harness hooks](harness-hooks.md) for how each host is tested.
 - **It does not loosen anything,** and it does not remove settings you already have, even ones that weaken the result: it names them and leaves the call to you.
 

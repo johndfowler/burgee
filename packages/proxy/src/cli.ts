@@ -186,7 +186,7 @@ if (agentCmd.length === 0) { process.stderr.write(HELP); process.exit(2); }
 const { spawn } = await import("node:child_process");
 const { Readable, Writable } = await import("node:stream");
 const { ndJsonStream } = await import("@agentclientprotocol/sdk");
-const { budgetStatePathOf, intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, pennantPaths, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
+const { budgetStatePathOf, hookLedgerNextTo, intentSettingsOf, intentTokenPaths, ledgerPathsOf, replayStorePathOf, loadConfig, parseConfig, pennantPaths, planEnvelopePath, skipsPermissions, wagResourceOf } = await import("./config.js");
 const { jktOf, loadIntentKeys, verifyIntentToken } = await import("./intent-token.js");
 const { claimIntentToken, replayLockOf } = await import("./intent-replay.js");
 const { formatSelfChange, ownProgramFiles, pinSelf } = await import("./integrity.js");
@@ -241,6 +241,9 @@ let ledger;
 try {
   ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(pennantsApplied.length ? { pennants: pennantsApplied } : {}), ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}), ...(config.ledger && config.ledger.rotateEvery ? { rotateEvery: config.ledger.rotateEvery } : {}) }) : undefined;
 } catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
+/* #240: no ledger and nobody said so: this run leaves no signed record. "ledger": false is the way to say it is meant. */
+const ledgerUnset = !ledgerPaths && config.ledger === undefined;
+if (ledgerUnset && !quiet) process.stderr.write(`burgee: note: no decision ledger, so this run leaves no signed record. Set "ledger" in burgee.json or use --ledger <file>; "ledger": false hides this note.\n`);
 /* An existing ledger that no longer verifies: say so loudly, even with --quiet, and keep going. The ledger is
    tamper-evident, not a lock: new records chain onto the file as found, and --verify-ledger still reports the break. */
 if (ledger?.prior && !ledger.prior.ok)
@@ -299,7 +302,7 @@ if (intentCfg) {
     ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...pennantPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [...closedLedgerFiles(ledgerPaths.path).map((c) => c.file), ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...pennantPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [...[ledgerPaths.path, hookLedgerNextTo(ledgerPaths.path)].flatMap((p) => closedLedgerFiles(p).map((c) => c.file)), hookLedgerNextTo(ledgerPaths.path), hookLedgerNextTo(ledgerPaths.path) + ".lock", ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = traceMod && values["trace-file"] ? traceMod.traceToFile(values["trace-file"]) : undefined;
 const remote = remoteMod
   ? remoteMod.remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? remoteMod.PINNED_SCORE_ACTION : config.scoring.pin,
@@ -334,6 +337,7 @@ const eventSink = config.events
       return p;
     }
   : undefined;
+if (ledgerUnset) void eventSink?.({ type: "notice", sessionId: "startup", code: "ledger_off", action: "warn", timestamp: new Date().toISOString() })?.catch(() => { /* telemetry never stops the gate */ });
 
 const child = spawn(agentCmd[0]!, agentCmd.slice(1), { stdio: ["pipe", "pipe", "inherit"], env: agentEnv(process.env, config.wag ? [config.wag.assertionEnv] : []) });
 child.on("error", (e) => { process.stderr.write(`burgee: could not start agent: ${e.message}\n`); process.exit(127); });

@@ -28,6 +28,16 @@ The `frameworks` block in `burgee.json` is the project's standing orders: framew
 
 Tests: [`packages/proxy/test/framework-manifest.test.ts`](../packages/proxy/test/framework-manifest.test.ts) ("every host honours the framework manifest"), offline.
 
+### The decision ledger in hook mode
+
+With `"ledger": {"path": "decisions.jsonl"}` in `burgee.json`, each pre-action call leaves one signed record in `decisions.hooks.jsonl`, in the [gate's ledger format](../README.md#decision-ledger-a-signed-track-record) and signed with the same keys (`decisions.jsonl.key`). `burgee --verify-ledger decisions.hooks.jsonl` checks it, and `checkpointEvery`, `rotateEvery`, `principal`, `--anchor`, and `burgee ledger export` work on it. Relative paths are from `burgee.json`'s folder. The ledger's files are burgee's own: a change the agent asks for is refused.
+
+- **What a record says.** `hook` names the host and event. `allow` means burgee had no objection and the host's own rules went on to decide. `forward` means a person was asked; their answer never comes back to a hook, so the record has none. Codex can send two events for one call, so that call can have two records.
+- **It never changes the answer.** If the record cannot be written, the call gets the same answer and burgee says why on stderr. Calls that run at the same time take turns through `decisions.hooks.jsonl.lock`, up to 2 seconds. A hook killed while it holds the lock leaves the file behind, and later calls then go unrecorded until you remove it.
+- **What leaves no record.** Input burgee cannot place (not JSON, no event name, no tool name), a `burgee.json` it cannot read, and a hook that never started or was killed.
+
+Design: [ADR 0023](adr/0023-a-ledger-for-the-hooks.md). Tests: [`packages/proxy/test/hook-ledger.test.ts`](../packages/proxy/test/hook-ledger.test.ts).
+
 ### Fail closed: what was tested (2026-12-16)
 
 A hook that fails open lets a call run when the hook breaks. [arXiv:2612.22175](https://arxiv.org/abs/2612.22175) ("Who Guards the Guard?", 2026-12-14) found static fail-open patterns in 16% of 2,639 public hook scripts. These cases were run against `burgee hook claude` and `burgee hook codex` (the installed command, offline):
@@ -92,7 +102,7 @@ Each tool call is its own process, so hook mode has no memory between calls. The
 
 - **Session taint.** After a secret read, the gate refuses every later network step; hook mode scores each call on its own.
 - **The budget, plan drift counts, the retry tripwire, and MCP pinning**, which all count across a session.
-- **The decision ledger, the trace file, the event sink, remote approvals, and the self-check.**
+- **The trace file, the event sink, remote approvals, and the self-check.** The decision ledger works in hook mode, in [a file of its own](#the-decision-ledger-in-hook-mode).
 - **Calls Claude Code makes without a `PreToolUse` hook:** files you add with `@` in a prompt (set `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` to make them go through `Read`), shell commands a skill runs while it loads (`PreSkillShellCommand`, not wired to burgee), and anything Claude Code's own rules deny first.
 - **Anything above the settings level:** a person who starts `claude --bare`, `--settings '{"disableAllHooks": true}'`, or edits settings by hand turns the hook off for that run. Only managed settings hold against that.
 - **A person's "no" at Claude Code's prompt sends nothing back.** After burgee answers `"ask"`, Claude Code shows its own prompt; the hook is not told what the person chose, so a "no" there does not reach burgee (no retry tripwire, no record of the answer).
@@ -146,7 +156,7 @@ timeout = 30
 
 ### What hook mode does not do (Codex)
 
-Everything under the Claude Code list that is about hook mode itself (no session memory, no ledger or self-check), and:
+Everything under the Claude Code list that is about hook mode itself (no session memory, no self-check), and:
 
 - **Tier 2 cannot ask** from `PreToolUse` (above).
 - **A hook that cannot start may let the call run** (above).

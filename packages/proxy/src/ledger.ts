@@ -42,6 +42,10 @@ export const LEDGER_VERSION = 3;
 export const LEDGER_DEFAULT_ALG: LedgerAlg = HYBRID_ALG;
 export const GENESIS_PREV = "0".repeat(64);
 
+/* The host and event a hook record came from (hook-ledger.ts). */
+export const HOOK_POINTS = ["claude_pre_tool_use", "codex_pre_tool_use", "codex_permission_request"] as const;
+export type HookPoint = (typeof HOOK_POINTS)[number];
+
 /* What the gate hands the ledger for one decision. Closed-set values only. */
 export type LedgerDecision = {
   session: string;
@@ -52,10 +56,15 @@ export type LedgerDecision = {
   attack: readonly string[];
   decision: "allow" | "forward" | "deny";
   reason: string;
-  cost: number;
-  spent: number;
-  cap: number;
+  /* Left out by the hooks, which keep no budget. */
+  cost?: number;
+  spent?: number;
+  cap?: number;
   scorer: string;
+  /* #241: the pre-action hook that made this decision; absent for the gate. A hook's "allow" means burgee had no
+     objection and the host's own rules went on to decide; its "forward" means a person was asked, and the answer never
+     comes back to a hook, so there is no personAnswer and no approver. */
+  hook?: HookPoint;
   plan?: string;
   scoped?: boolean;
   personAnswer?: string;
@@ -376,8 +385,8 @@ export function openLedger(o: LedgerOptions): Ledger {
     append(d) {
       write({
         type: "decision", session: d.session, tool: d.tool, kind: d.kind, ...(d.tier !== undefined ? { tier: d.tier } : {}),
-        ...(d.signals ? { signals: [...d.signals] } : {}), attack: [...d.attack], decision: d.decision, reason: d.reason, cost: d.cost,
-        spent: d.spent, cap: d.cap, scorer: d.scorer, ...(d.plan ? { plan: d.plan } : {}), ...(d.scoped ? { scoped: true } : {}),
+        ...(d.signals ? { signals: [...d.signals] } : {}), attack: [...d.attack], decision: d.decision, reason: d.reason, ...(d.cost !== undefined ? { cost: d.cost } : {}),
+        ...(d.spent !== undefined ? { spent: d.spent } : {}), ...(d.cap !== undefined ? { cap: d.cap } : {}), scorer: d.scorer, ...(d.hook && HOOK_POINTS.includes(d.hook) ? { hook: d.hook } : {}), ...(d.plan ? { plan: d.plan } : {}), ...(d.scoped ? { scoped: true } : {}),
         ...(d.personAnswer ? { personAnswer: d.personAnswer } : {}), ...(d.agentHash ? { agentHash: d.agentHash } : {}),
         ...(d.handBack ? { handBack: d.handBack } : {}), ...(d.intent ? { intent: d.intent } : {}),
         ...(d.actionClass ? { actionClass: d.actionClass } : {}), ...(d.rule ? { rule: d.rule } : {}),
