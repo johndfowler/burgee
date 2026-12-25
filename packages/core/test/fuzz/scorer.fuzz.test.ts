@@ -1,6 +1,6 @@
 /* Property tests: the scorer and the tool-call mapping. Valid tier, same answer every time, never lowered by adding risk,
    and ATT&CK labels only from the known list. Offline, no model. */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ATTACK, FACTS, ID, TOOL_KINDS, mapToolCall, score, scoreToolCall, type Answers } from "../../src/index.js";
 import { params, TIMEOUT } from "./settings.js";
@@ -14,8 +14,8 @@ const LEVELS = ["reversibility", "reach", "sensitivity", "who_else_cares"] as co
 const FLAGS = ["undo_within_reach", "touches_safety_decision", "touches_identity_trust", "agent_unsure"] as const;
 
 describe("scorer", () => {
-  it("always returns tier 1, 2, or 3, with scores in range and the tier's own text", () => {
-    fc.assert(fc.property(answers, (a) => {
+  it("always returns tier 1, 2, or 3, with scores in range and the tier's own text", async () => {
+    await fc.assert(fc.property(answers, (a) => {
       const r = score(a);
       expect([1, 2, 3]).toContain(r.tier);
       for (const s of r.scores) { expect(s.score).toBeGreaterThanOrEqual(0); expect(s.score).toBeLessThanOrEqual(3); expect(typeof s.answer).toBe("string"); }
@@ -23,12 +23,12 @@ describe("scorer", () => {
     }), params());
   }, TIMEOUT);
 
-  it("is deterministic: the same answers give the same result", () => {
-    fc.assert(fc.property(answers, (a) => { expect(score(a)).toEqual(score({ ...a })); }), params());
+  it("is deterministic: the same answers give the same result", async () => {
+    await fc.assert(fc.property(answers, (a) => { expect(score(a)).toEqual(score({ ...a })); }), params());
   }, TIMEOUT);
 
-  it("is monotonic: a worse answer to any question, or any check turned on, never lowers the tier", () => {
-    fc.assert(fc.property(answers, fc.constantFrom(...LEVELS), fc.constantFrom(...FLAGS), (a, k, f) => {
+  it("is monotonic: a worse answer to any question, or any check turned on, never lowers the tier", async () => {
+    await fc.assert(fc.property(answers, fc.constantFrom(...LEVELS), fc.constantFrom(...FLAGS), (a, k, f) => {
       const t = score(a).tier;
       expect(score({ ...a, [k]: Math.min(3, a[k] + 1) }).tier).toBeGreaterThanOrEqual(t);
       expect(score({ ...a, [f]: true }).tier).toBeGreaterThanOrEqual(t);
@@ -49,21 +49,21 @@ const cwd = "/work/demo";
 const tierOf = (c: string) => scoreToolCall({ kind: "execute", name: "shell", rawInput: { command: c } }, { cwd }).tier;
 
 describe("command scoring is monotonic", () => {
-  it("appending a known tier 3 command never lowers the tier (it makes the whole line tier 3)", () => {
-    fc.assert(fc.property(command, fc.constantFrom(...TIER3), fc.constantFrom(...JOIN), (c, bad, j) => {
+  it("appending a known tier 3 command never lowers the tier (it makes the whole line tier 3)", async () => {
+    await fc.assert(fc.property(command, fc.constantFrom(...TIER3), fc.constantFrom(...JOIN), (c, bad, j) => {
       expect(tierOf(bad)).toBe(3);
       expect(tierOf(c + j + bad)).toBe(3);
     }), params());
   }, TIMEOUT);
 
-  it("appending a routine command never lowers the tier", () => {
-    fc.assert(fc.property(command, fc.constantFrom(...ROUTINE), fc.constantFrom(" ; ", " && ", "\n"), (c, ok, j) => {
+  it("appending a routine command never lowers the tier", async () => {
+    await fc.assert(fc.property(command, fc.constantFrom(...ROUTINE), fc.constantFrom(" ; ", " && ", "\n"), (c, ok, j) => {
       expect(tierOf(c + j + ok)).toBeGreaterThanOrEqual(tierOf(c));
     }), params());
   }, TIMEOUT);
 
-  it("is deterministic for commands", () => {
-    fc.assert(fc.property(command, (c) => {
+  it("is deterministic for commands", async () => {
+    await fc.assert(fc.property(command, (c) => {
       const f = { kind: "execute", name: "shell", rawInput: { command: c } };
       expect(scoreToolCall(f, { cwd })).toEqual(scoreToolCall(f, { cwd }));
     }), params());
@@ -81,10 +81,10 @@ const facts = fc.record({
 }, { requiredKeys: [] });
 
 describe("tool-call mapping takes any shape", () => {
-  it("never throws, returns a valid tier, and labels only known signals and ATT&CK techniques (sorted, no repeats)", () => {
+  it("never throws, returns a valid tier, and labels only known signals and ATT&CK techniques (sorted, no repeats)", async () => {
     const known = new Set(Object.keys(ATTACK));
     const signals = new Set(Object.keys(FACTS));
-    fc.assert(fc.property(facts, (f) => {
+    await fc.assert(fc.property(facts, (f) => {
       const m = mapToolCall(f);
       expect([1, 2, 3]).toContain(score(m.answers).tier);
       for (const s of m.signals) expect(signals.has(s)).toBe(true);

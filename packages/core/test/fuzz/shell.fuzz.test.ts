@@ -1,6 +1,6 @@
 /* Property tests: the shell reader and the command mapping must take any text an agent sends.
    Never throw, finish in bounded time, and give the same answer for the same input. Offline, no model. */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { commandSignals, decodeAnsiC, decodeBase64, expandVars, parseShell, scoreToolCall, tokenize } from "../../src/index.js";
 import { params, TIMEOUT } from "./settings.js";
@@ -22,8 +22,8 @@ const timed = <T>(f: () => T): T => {
 };
 
 describe("shell reader takes any text", () => {
-  it("tokenize and parse never throw, finish in bounded time, and return well-formed segments", () => {
-    fc.assert(fc.property(anyText, (s) => {
+  it("tokenize and parse never throw, finish in bounded time, and return well-formed segments", async () => {
+    await fc.assert(fc.property(anyText, (s) => {
       timed(() => tokenize(s));
       const p = timed(() => parseShell(s));
       for (const seg of p.segments) {
@@ -35,12 +35,12 @@ describe("shell reader takes any text", () => {
     }), params());
   }, TIMEOUT);
 
-  it("parse is deterministic: the same line gives the same result", () => {
-    fc.assert(fc.property(anyText, (s) => { expect(parseShell(s)).toEqual(parseShell(s)); }), params());
+  it("parse is deterministic: the same line gives the same result", async () => {
+    await fc.assert(fc.property(anyText, (s) => { expect(parseShell(s)).toEqual(parseShell(s)); }), params());
   }, TIMEOUT);
 
-  it("the decoders never throw on any text", () => {
-    fc.assert(fc.property(anyText, (s) => {
+  it("the decoders never throw on any text", async () => {
+    await fc.assert(fc.property(anyText, (s) => {
       expect(typeof decodeAnsiC(s)).toBe("string");
       const b = decodeBase64(s);
       expect(b === undefined || typeof b === "string").toBe(true);
@@ -50,16 +50,16 @@ describe("shell reader takes any text", () => {
 });
 
 describe("command mapping takes any text", () => {
-  it("scoring any command never throws, finishes in bounded time, and returns tier 1, 2, or 3", () => {
-    fc.assert(fc.property(anyText, (s) => {
+  it("scoring any command never throws, finishes in bounded time, and returns tier 1, 2, or 3", async () => {
+    await fc.assert(fc.property(anyText, (s) => {
       const r = timed(() => exec(s));
       expect([1, 2, 3]).toContain(r.tier);
       timed(() => commandSignals(s, "/work/demo"));
     }), params());
   }, TIMEOUT);
 
-  it("deep nesting of substitutions and groups stays bounded", () => {
-    fc.assert(fc.property(fc.integer({ min: 1, max: 400 }), fc.constantFrom("$(", "`", "(", "{ ", "<(", "$'", '"$('), (n, open) => {
+  it("deep nesting of substitutions and groups stays bounded", async () => {
+    await fc.assert(fc.property(fc.integer({ min: 1, max: 400 }), fc.constantFrom("$(", "`", "(", "{ ", "<(", "$'", '"$('), (n, open) => {
       const r = timed(() => exec(open.repeat(n) + "rm -rf /"));
       expect([1, 2, 3]).toContain(r.tier);
     }), params(0.25));
