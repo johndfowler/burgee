@@ -487,3 +487,14 @@ export function ledgerPathsOf(c: GateConfig, flags: { ledger?: string; traceFile
   if (!path) return undefined;
   return { path, keyFile: c.ledger?.keyFile ?? path + ".key" };
 }
+
+/* #241: where the hooks keep their ledger: beside the gate's, as <name>.hooks.jsonl, with the gate's keys. Only when
+   burgee.json sets "ledger" (a hook has no --ledger flag). Relative paths are from burgee.json's folder, because a hook
+   runs in whatever folder the session is in. */
+export function hookLedgerPathsOf(c: GateConfig, configPath: string | undefined): { path: string; keyFile: string } | undefined {
+  if (!c.ledger || !configPath) return undefined;
+  const from = dirname(resolve(configPath));
+  const main = resolve(from, c.ledger.path);
+  return { path: hookLedgerNextTo(main), keyFile: c.ledger.keyFile ? resolve(from, c.ledger.keyFile) : main + ".key" };
+}
+export const hookLedgerNextTo = (ledger: string): string => ledger.replace(/(\.jsonl)?$/, ".hooks.jsonl");
