@@ -224,6 +224,9 @@ export const ConfigSchema = z.strictObject({
     keyFile: z.string().min(1).max(4096).optional(),
     /* 1.0 item 11: a signed checkpoint record after every N decisions (verify checks its count). */
     checkpointEvery: z.number().int().min(1).max(1_000_000).optional(),
+    /* #243: at start, when the file already holds this many records, close it (decisions.000001.jsonl) and go on in a
+       new file linked to it. Off by default: one file grows. */
+    rotateEvery: z.number().int().min(2).max(10_000_000).optional(),
     /* 1.0 item 10: the person or team the receipts name (recorded only as a 16-hex hash). Default: the OS user name. */
     principal: z.string().min(1).max(200).optional(),
   })]).optional(),

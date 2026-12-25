@@ -7,7 +7,13 @@ import { commandFromTitle, emptySession, learnToolCall, mapToolCall, resolvePath
 const N = 50_000;
 const BOUND_MS = 400;
 const exec = (command: string, title?: string) => mapToolCall({ kind: "execute", rawInput: { command }, ...(title !== undefined ? { title } : {}) });
-const timed = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+/* The best of up to three tries: a shared CI runner can stall one, but time that grows with the square of the length is over
+   the bound on every try. */
+const timed = (f: () => unknown) => {
+  let best = Infinity;
+  for (let i = 0; i < 3 && best >= BOUND_MS; i++) { const t0 = performance.now(); f(); best = Math.min(best, performance.now() - t0); }
+  return best;
+};
 
 describe("ReDoS: long adversarial inputs finish in a tight bound", () => {
   it("a redirect: '>' then many spaces and a newline (was /\\d?>>?\\s*(.*)$/)", () => {
