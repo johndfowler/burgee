@@ -44,6 +44,7 @@ Counts on 2026-12-25: drill 220 cases, 1,278 steps (983 at tier 2 or 3), 9,538 m
 ### Fixed
 
 - **1.3.0 of the gate cannot be installed from npm; 1.4.0 replaces it.** `@johndfowler/burgee` 1.3.0 needs `@johndfowler/burgee-core` 1.3.0, which is not on the npm registry, so `npm i @johndfowler/burgee@1.3.0` fails. The GitHub release files are not affected.
+- **A long command with many unclosed `${IFS` no longer stalls the scorer.** Time grew with the square of the length: 160,000 characters took about 2 seconds, and a hook call can be up to 8 MB. It now grows with the length (about 40 ms for the same command). Found by CodeQL (`js/polynomial-redos`). No tier changed. New test in `redos.test.ts`.
 
 ### Tests
 

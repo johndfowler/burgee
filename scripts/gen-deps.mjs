@@ -126,7 +126,7 @@ const dirs = [".", ...["packages", "examples"].flatMap((d) => readdirSync(join(R
 
 const missing = [];
 const why = (n) => { if (!WHY[n]) missing.push(n); return WHY[n] ?? "(missing: add a line in scripts/gen-deps.mjs)"; };
-const cell = (s) => String(s).replace(/\|/g, "\\|");
+const cell = (s) => String(s).replace(/[\\|]/g, "\\$&");
 
 function installed(dir, name, range) {
   const f = join(ROOT, dir, "node_modules", name, "package.json");
