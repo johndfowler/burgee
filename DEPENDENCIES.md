@@ -40,7 +40,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 
 ### Development
 
@@ -59,7 +59,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | --- | --- | --- | --- |
 | `@agentclientprotocol/sdk` | 2.15.0 | Apache-2.0 | Agent Client Protocol (ACP) message types and stream framing for the gate. |
 | `@ai-sdk/mcp` | 2.0.119 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
-| `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@noble/post-quantum` | 0.7.1 | MIT | ML-DSA-65 (NIST FIPS 204) for the decision ledger's hybrid signature on Node.js 22, whose node:crypto has no ML-DSA; Node.js 24 and 26 use node:crypto instead. Pinned exact (0.7.1, released 2026-08-27, not the newest 0.8.0 of 2026-12-08, to let a release settle). Pure JavaScript, no install scripts; its own dependencies are the same author's @noble/hashes, @noble/curves, and @noble/ciphers. Not independently audited (self-audited at 0.6.1) and no constant-time claim, per its README; see docs/post-quantum.md. burgee never hand-rolls crypto. |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
 | `@opentelemetry/core` | 3.2.0 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
@@ -83,7 +83,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee` | 1.3.0 (workspace) | MIT | The burgee gate itself (workspace package). |
+| `@johndfowler/burgee` | 1.4.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
 | `ai` | 7.1.9 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `eve` | 1.20.0 | Apache-2.0 | MCP server runtime for the scorer package. |
@@ -105,8 +105,8 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@ai-sdk/react` | 4.0.205 | Apache-2.0 | React hooks for the trace viewer's chat-style explanation panel. |
-| `@johndfowler/burgee` | 1.3.0 (workspace) | MIT | The burgee gate itself (workspace package). |
-| `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee` | 1.4.0 (workspace) | MIT | The burgee gate itself (workspace package). |
+| `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
 | `@ui-sdk/core` | 0.1.0-beta.26 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
 | `@ui-sdk/react` | 0.1.0-beta.26 | Apache-2.0 | React bindings for the trace viewer's interface components. |
@@ -154,7 +154,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `h3` | 1.15.11 | MIT | HTTP framework for the Nitro example. |
 | `nitropack` | 2.14.0 | MIT | Nitro build tooling for the Nitro example. |
 
@@ -172,7 +172,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
+| `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 
 ### Development
 
