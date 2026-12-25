@@ -17,10 +17,10 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `@vercel/sdk` | 1.28.75 | Apache-2.0 | Scripted project setup (scripts/vercel-setup.ts, dry run by default). |
+| `@vercel/sdk` | 1.28.78 | Apache-2.0 | Scripted project setup (scripts/vercel-setup.ts, dry run by default). |
 | `emulate` | 0.15.0 | Apache-2.0 | Fake GitHub and Stripe APIs on this computer for pnpm fakes (development only, pinned). |
-| `turbo` | 2.11.14 | MIT | Turborepo: runs build, typecheck, and test across the workspace. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `turbo` | 2.11.17 | MIT | Turborepo: runs build, typecheck, and test across the workspace. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee-core (`packages/core`)
@@ -30,8 +30,8 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `fast-check` | 4.11.0 | MIT | Property-based tests for the scoring core (packages/core/test/fuzz): random inputs with a fixed seed, so CI runs are repeatable. Development only, pinned exact; never in a runtime build. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `fast-check` | 5.0.1 | MIT | Property-based tests for the scoring core (packages/core/test/fuzz): random inputs with a fixed seed, so CI runs are repeatable. Development only, pinned exact; never in a runtime build. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee-drop (`packages/drop`)
@@ -48,7 +48,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
 | `esbuild` | 0.28.2 | MIT | Bundles the offline scorer for the static drop site. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee (`packages/proxy`)
@@ -58,13 +58,13 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@agentclientprotocol/sdk` | 2.15.0 | Apache-2.0 | Agent Client Protocol (ACP) message types and stream framing for the gate. |
-| `@ai-sdk/mcp` | 2.0.114 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
+| `@ai-sdk/mcp` | 2.0.119 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
 | `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@noble/post-quantum` | 0.7.1 | MIT | ML-DSA-65 (NIST FIPS 204) for the decision ledger's hybrid signature on Node.js 22, whose node:crypto has no ML-DSA; Node.js 24 and 26 use node:crypto instead. Pinned exact (0.7.1, released 2026-08-27, not the newest 0.8.0 of 2026-12-08, to let a release settle). Pure JavaScript, no install scripts; its own dependencies are the same author's @noble/hashes, @noble/curves, and @noble/ciphers. Not independently audited (self-audited at 0.6.1) and no constant-time claim, per its README; see docs/post-quantum.md. burgee never hand-rolls crypto. |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
-| `@opentelemetry/core` | 3.1.2 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
-| `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the burgee score span carries the tier and score and nothing else. |
-| `ai` | 7.1.4 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
+| `@opentelemetry/core` | 3.2.0 | Apache-2.0 | OpenTelemetry helpers used by the trace file exporter. |
+| `@opentelemetry/sdk-trace-base` | 2.12.2 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the burgee score span carries the tier and score and nothing else. |
+| `ai` | 7.1.9 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
 | `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives. The gate verifies an optional signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) with it, offline against a local JWK Set: signature, typ, issuer, audience, exp/nbf/iat, and an explicit asymmetric algorithm allowlist (none and HS256 are refused), plus the RFC 7638 thumbprint for cnf binding. In optional Workload Authorization Grant (WAG) mode the viewer verifies access tokens with it, and the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls JWT parsing or crypto. |
 | `smol-toml` | 1.9.1 | BSD-3-Clause | TOML parser and writer for burgee hook codex --install --preset team, which reads and tightens Codex's admin requirements.toml. TOML 1.1, tested against the official toml-test suite, BSD-3-Clause, no dependencies of its own. Pinned exact. Loaded only by the installer, never by the hook or the gate; burgee never hand-rolls a TOML parser. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
@@ -74,7 +74,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee-scorer (`packages/scorer`)
@@ -85,17 +85,17 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | --- | --- | --- | --- |
 | `@johndfowler/burgee` | 1.3.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
-| `ai` | 7.1.4 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
-| `eve` | 1.12.0 | Apache-2.0 | MCP server runtime for the scorer package. |
+| `ai` | 7.1.9 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
+| `eve` | 1.20.0 | Apache-2.0 | MCP server runtime for the scorer package. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
 ### Development
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@opentelemetry/sdk-trace-base` | 2.12.1 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the burgee score span carries the tier and score and nothing else. |
+| `@opentelemetry/sdk-trace-base` | 2.12.2 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the burgee score span carries the tier and score and nothing else. |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee-viewer (`packages/viewer`)
@@ -104,25 +104,25 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@ai-sdk/react` | 4.0.200 | Apache-2.0 | React hooks for the trace viewer's chat-style explanation panel. |
+| `@ai-sdk/react` | 4.0.205 | Apache-2.0 | React hooks for the trace viewer's chat-style explanation panel. |
 | `@johndfowler/burgee` | 1.3.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@johndfowler/burgee-core` | 1.3.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
-| `@ui-sdk/core` | 0.1.0-beta.25 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
-| `@ui-sdk/react` | 0.1.0-beta.25 | Apache-2.0 | React bindings for the trace viewer's interface components. |
+| `@ui-sdk/core` | 0.1.0-beta.26 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
+| `@ui-sdk/react` | 0.1.0-beta.26 | Apache-2.0 | React bindings for the trace viewer's interface components. |
 | `@vercel/analytics` | 2.0.1 | MIT | Page view analytics for the viewer (URLs redacted). |
 | `@vercel/config` | 0.15.2 | MIT | Typed project settings for Vercel deployments. |
 | `@vercel/functions` | 3.12.2 | Apache-2.0 | Serverless function helpers and custom metrics in the viewer. |
 | `@vercel/otel` | 2.3.0 | MIT | OpenTelemetry setup for the viewer on Vercel. |
-| `@vercel/sandbox` | 5.2.0 | Apache-2.0 | Isolated sandbox for the viewer's live demo runs (off unless switched on). |
+| `@vercel/sandbox` | 5.3.0 | Apache-2.0 | Isolated sandbox for the viewer's live demo runs (off unless switched on). |
 | `@vercel/speed-insights` | 2.1.1 | Apache-2.0 | Page speed measurements for the viewer (URLs redacted). |
-| `ai` | 7.1.4 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
-| `botid` | 1.5.15 | SEE LICENSE IN LICENSE.md | Bot protection on the viewer's routes that cost money. |
+| `ai` | 7.1.9 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
+| `botid` | 1.5.16 | SEE LICENSE IN LICENSE.md | Bot protection on the viewer's routes that cost money. |
 | `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives. The gate verifies an optional signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) with it, offline against a local JWK Set: signature, typ, issuer, audience, exp/nbf/iat, and an explicit asymmetric algorithm allowlist (none and HS256 are refused), plus the RFC 7638 thumbprint for cnf binding. In optional Workload Authorization Grant (WAG) mode the viewer verifies access tokens with it, and the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls JWT parsing or crypto. |
-| `next` | 16.5.1 | MIT | Next.js framework for the trace viewer. |
+| `next` | 16.5.3 | MIT | Next.js framework for the trace viewer. |
 | `react` | 19.3.1 | MIT | React, for the trace viewer. |
 | `react-dom` | 19.3.1 | MIT | React DOM rendering for the trace viewer. |
-| `streamdown` | 2.8.2 | Apache-2.0 | Renders streamed Markdown in the viewer. |
+| `streamdown` | 2.8.3 | Apache-2.0 | Renders streamed Markdown in the viewer. |
 | `workflow` | 5.10.1 | Apache-2.0 | Workflow SDK: durable tier 2 approval waits in the viewer (token-protected). |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
@@ -131,10 +131,10 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `@types/react` | 19.3.3 | MIT | Type definitions for React, for type checking. |
+| `@types/react` | 19.3.4 | MIT | Type definitions for React, for type checking. |
 | `@types/react-dom` | 19.3.0 | MIT | Type definitions for React DOM, for type checking. |
 | `esbuild` | 0.28.2 | MIT | Bundles the offline scorer for the static drop site. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee-example-fastapi (`examples/fastapi`)
@@ -143,7 +143,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `fastapi` | 0.167.0 | MIT | FastAPI web framework for the Python example. |
+| `fastapi` | 0.168.3 | MIT | FastAPI web framework for the Python example. |
 | `httpx` | 0.29.0 | BSD-3-Clause | HTTP client used by the Python example's tests. |
 | `pydantic` | 2.14.4 | MIT | Validates request bodies in the Python example. |
 | `pytest` | 9.2.0 | MIT | Test runner for the Python example. |
@@ -163,7 +163,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## @johndfowler/burgee-example-sveltekit (`examples/sveltekit`)
@@ -179,12 +179,12 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@sveltejs/adapter-vercel` | 7.0.5 | MIT | Deploys the SvelteKit example. |
-| `@sveltejs/kit` | 3.5.2 | MIT | SvelteKit framework for the SvelteKit example. |
+| `@sveltejs/kit` | 3.5.3 | MIT | SvelteKit framework for the SvelteKit example. |
 | `@sveltejs/vite-plugin-svelte` | 7.3.3 | MIT | Builds Svelte components in the SvelteKit example. |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `svelte` | 5.60.2 | MIT | Svelte, for the SvelteKit example. |
-| `typescript` | 7.0.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
-| `vite` | 8.4.2 | MIT | Build tool for the SvelteKit example. |
+| `svelte` | 5.61.1 | MIT | Svelte, for the SvelteKit example. |
+| `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
+| `vite` | 8.4.4 | MIT | Build tool for the SvelteKit example. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## GitHub Actions (`.github/workflows`)
@@ -199,10 +199,10 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 | `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | v7.2.0 | MIT | `ci.yml`, `kev-daily.yml`, `release.yml` | Installs Node.js for the CI matrix, the image check, the KEV lockfile check (in CI and daily), the registry signature and provenance check (Node.js 24, for npm 11), the release build and its pull request dry run, and (for its bundled npm CLI only) the npm publish job. |
 | `actions/setup-python` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | v7.1.0 | MIT | `ci.yml`, `zizmor.yml` | Installs Python for the FastAPI example's tests and for zizmor. |
 | `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | v7.0.2 | MIT | `release.yml`, `scorecard.yml` | Keeps the Scorecard SARIF file for five days, and hands the release build's files and image to the jobs that publish them (kept one day). |
-| `github/codeql-action/analyze` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: runs the queries and uploads results to code scanning. |
-| `github/codeql-action/init` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `codeql.yml` | CodeQL static analysis: sets up the languages and query suite. |
-| `github/codeql-action/upload-sarif` | `819595899d1cfe1cc8699600736abce75d59edb3` | v4.39.6 | MIT | `scorecard.yml` | Uploads Scorecard findings to code scanning. |
-| `google/osv-scanner-action/osv-scanner-action` | `32d3cd482bdadfb38b186c0ad1b031902d55d932` | v2.7.1 | Apache-2.0 | `osv.yml` | OSV advisory scan (osv.yml): checks pnpm-lock.yaml and the two pip lock files against the OSV database; any advisory fails the run. |
+| `github/codeql-action/analyze` | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | v4.39.7 | MIT | `codeql.yml` | CodeQL static analysis: runs the queries and uploads results to code scanning. |
+| `github/codeql-action/init` | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | v4.39.7 | MIT | `codeql.yml` | CodeQL static analysis: sets up the languages and query suite. |
+| `github/codeql-action/upload-sarif` | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | v4.39.7 | MIT | `scorecard.yml` | Uploads Scorecard findings to code scanning. |
+| `google/osv-scanner-action/osv-scanner-action` | `a2b667c3c1f146327c5e3ec33cc24173895ae77e` | v2.8.0 | Apache-2.0 | `osv.yml` | OSV advisory scan (osv.yml): checks pnpm-lock.yaml and the two pip lock files against the OSV database; any advisory fails the run. |
 | `ossf/scorecard-action` | `23f22cd43608bae7a1f1fa2603d7314dee9538a5` | v2.6.0 | Apache-2.0 | `scorecard.yml` | OpenSSF Scorecard: checks supply-chain practices and publishes the README badge result. |
 | `pnpm/action-setup` | `73e46992e05b19abd31f2f3c20e0e7370d762115` | v6.1.1 | MIT | `ci.yml`, `release.yml` | Installs pnpm (version from package.json packageManager). |
 

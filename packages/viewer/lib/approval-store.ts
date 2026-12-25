@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { approvalHookToken, resolveTier2Policy } from "./approval-policy";
+import { ApprovalDisplaySchema, reviewerPromptOf, storedDisplay, type ReviewerDisplay } from "./approval-display";
 import { recordMetric } from "./metrics";
 import type { VerifiedAgent } from "./wag";
 import type { Tier2ApprovalInput, Tier2ApprovalOutcome, Tier2ResumePayload } from "@/workflows/approval";
@@ -17,7 +18,12 @@ export const ApprovalCreateSchema = z.strictObject({
   cost: z.number().int().min(0),
   spent: z.number().int().min(0),
   cap: z.number().int().min(0),
+  /* ADR 0021, opt-in: the display line the gate built for the operation it will answer, with its binding labels. */
+  display: ApprovalDisplaySchema.optional(),
 });
+
+/* #242: a reviewer label is 16 hex characters (lib/access.ts reviewerLabel). No name or other text fits. */
+export const REVIEWER_LABEL = /^[0-9a-f]{16}$/;
 
 export const ApprovalIdSchema = z.string().uuid();
 export const RunIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -43,6 +49,10 @@ export type PendingApproval = {
   outcome?: Tier2ApprovalOutcome["outcome"];
   /* Which agent asked, from a verified WAG access token. Absent with the static agent token. */
   agent?: VerifiedAgent;
+  /* ADR 0021: present only when the gate sent a display line. Its text is kept only with BURGEE_APPROVAL_DISPLAY=1. */
+  display?: ReviewerDisplay;
+  /* The approval in plain text as the reviewer reads it; only on records with a display. */
+  prompt?: string;
 };
 
 export type StartRun = (input: Tier2ApprovalInput) => Promise<{ runId: string }>;
@@ -61,9 +71,11 @@ export async function createTier2Approval(
   raw: unknown,
   startRun: StartRun,
   agent?: VerifiedAgent,
+  options: { display?: boolean } = {},
 ): Promise<{ id: string; runId: string; record: PendingApproval }> {
   const input = ApprovalCreateSchema.parse(raw);
   const id = randomUUID();
+  const display = input.display ? storedDisplay(input.display, options.display === true) : undefined;
   /* No in-memory fallback: if the Workflow cannot start, the request fails and the gate rejects. */
   const { runId } = await startRun({
     approvalId: id,
@@ -75,6 +87,9 @@ export async function createTier2Approval(
     spent: input.spent,
     cap: input.cap,
     ...(agent ? { agent: agent.id } : {}),
+    /* Labels only: the durable run never holds the display text. */
+    ...(display?.paramsTag ? { paramsTag: display.paramsTag } : {}),
+    ...(display?.hash ? { displayHash: display.hash } : {}),
   });
 
   const record: PendingApproval = {
@@ -89,7 +104,9 @@ export async function createTier2Approval(
     createdAt: new Date().toISOString(),
     status: "pending",
     ...(agent ? { agent } : {}),
+    ...(display ? { display } : {}),
   };
+  if (display) record.prompt = reviewerPromptOf(record);
   approvals.set(id, record);
   while (approvals.size > MAX_APPROVALS) {
     const oldest = approvals.keys().next().value;
@@ -105,13 +122,16 @@ export const APPROVAL_NOT_FOUND = "No open approval with that id.";
 
 export class ApprovalNotFoundError extends Error {}
 
+/* reviewer: the label of the reviewer credential the route checked (never from the body, which is a strict object). */
 export async function resolveTier2Approval(
   raw: unknown,
   resumeRun: ResumeRun,
+  reviewer?: string,
 ): Promise<{ id: string; outcome: Tier2ApprovalOutcome["outcome"]; downgraded: boolean }> {
   const input = ApprovalResolveSchema.parse(raw);
+  const label = reviewer !== undefined && REVIEWER_LABEL.test(reviewer) ? reviewer : undefined;
   try {
-    await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder });
+    await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder, ...(label ? { reviewer: label } : {}) });
   } catch {
     /* Unknown id, already answered, or timed out. Never invent a record. */
     throw new ApprovalNotFoundError(APPROVAL_NOT_FOUND);
@@ -129,18 +149,24 @@ export function listPendingApprovals(): PendingApproval[] {
     .reverse();
 }
 
-/* Maps a Workflow run's state to what the gate needs: still waiting, or a final outcome. */
+/* Maps a Workflow run's state to what the gate needs: still waiting, or a final outcome. A reviewer's answer also names
+   the reviewer label (#242), only in its 16-hex shape; a timeout or a failed run has none. */
 export function approvalStatusFromRun(
   runStatus: string,
   returnValue: unknown,
-): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"] } {
+): { status: "pending" } | { status: "resolved"; outcome: Tier2ApprovalOutcome["outcome"]; reviewer?: string; paramsTag?: string } {
   if (runStatus === "completed") {
-    const outcome = (returnValue as { outcome?: unknown } | undefined)?.outcome;
+    const ret = returnValue as { outcome?: unknown; reviewer?: unknown; paramsTag?: unknown } | undefined;
+    /* ADR 0021: the run's paramsTag goes back to the gate, which requires it to match the one it sent. */
+    const paramsTag = typeof ret?.paramsTag === "string" && /^[0-9a-f]{32}$/.test(ret.paramsTag) ? ret.paramsTag : undefined;
+    const tag = paramsTag ? { paramsTag } : {};
+    const outcome = ret?.outcome;
     if (outcome === "allow_once" || outcome === "reject" || outcome === "cancelled") {
-      return { status: "resolved", outcome };
+      const reviewer = typeof ret?.reviewer === "string" && REVIEWER_LABEL.test(ret.reviewer) ? ret.reviewer : undefined;
+      return { status: "resolved", outcome, ...(reviewer ? { reviewer } : {}), ...tag };
     }
     /* Anything unexpected, including a stray allow_always, is a rejection. */
-    return { status: "resolved", outcome: "reject" };
+    return { status: "resolved", outcome: "reject", ...tag };
   }
   if (runStatus === "pending" || runStatus === "running") {
     return { status: "pending" };

@@ -12,11 +12,16 @@ export type Tier2ApprovalInput = {
   cap: number;
   /* The verified agent id from a WAG access token, when the gate used one. */
   agent?: string;
+  /* ADR 0021: the binding labels of the display line the reviewer reads (never the text). */
+  paramsTag?: string;
+  displayHash?: string;
 };
 
 export type Tier2ResumePayload = {
   outcome: Tier2OutcomeValue;
   responder?: string;
+  /* #242: the 16-hex label of the reviewer credential that answered, set by the resolve route. */
+  reviewer?: string;
 };
 
 export type Tier2ApprovalOutcome = {
@@ -24,6 +29,9 @@ export type Tier2ApprovalOutcome = {
   rawOutcome: Tier2OutcomeValue | "timeout";
   downgraded: boolean;
   responder?: string;
+  reviewer?: string;
+  /* ADR 0021: echoed from the input, so the gate can check the answer is for the request it sent. */
+  paramsTag?: string;
   resolvedAt: string;
 };
 
@@ -44,6 +52,7 @@ export async function tier2ApprovalWorkflow(input: Tier2ApprovalInput): Promise<
       outcome: "reject",
       rawOutcome: "timeout",
       downgraded: false,
+      ...(input.paramsTag ? { paramsTag: input.paramsTag } : {}),
       resolvedAt: new Date().toISOString(),
     };
   }
@@ -54,6 +63,8 @@ export async function tier2ApprovalWorkflow(input: Tier2ApprovalInput): Promise<
     rawOutcome: winner.payload.outcome,
     downgraded: normalized.downgraded,
     responder: winner.payload.responder,
+    ...(winner.payload.reviewer ? { reviewer: winner.payload.reviewer } : {}),
+    ...(input.paramsTag ? { paramsTag: input.paramsTag } : {}),
     resolvedAt: new Date().toISOString(),
   };
 }

@@ -197,6 +197,10 @@ export const ConfigSchema = z.strictObject({
   approvals: z.strictObject({
     url: httpsOrLoopback,
     timeoutMs: z.number().int().min(1000).max(86_400_000).default(14_400_000),
+    /* Opt-in, off by default (ADR 0021): send the reviewer a display line for the operation burgee will answer (the
+       editor prompt's Runs, Target and Rule parts), bound to the decision. Off keeps the closed-set body (ADR 0004).
+       The approval server must accept it (the viewer: BURGEE_APPROVAL_DISPLAY=1), or every approval is rejected. */
+    display: z.boolean().optional(),
   }).optional(),
   /* Optional Workload Authorization Grant (draft-carleton-workload-authz-grant-02). When set, burgee exchanges the
      grant at tokenEndpoint for a short-lived access token and sends that, instead of BURGEE_AGENT_TOKEN, to the
@@ -220,6 +224,9 @@ export const ConfigSchema = z.strictObject({
     keyFile: z.string().min(1).max(4096).optional(),
     /* 1.0 item 11: a signed checkpoint record after every N decisions (verify checks its count). */
     checkpointEvery: z.number().int().min(1).max(1_000_000).optional(),
+    /* #243: at start, when the file already holds this many records, close it (decisions.000001.jsonl) and go on in a
+       new file linked to it. Off by default: one file grows. */
+    rotateEvery: z.number().int().min(2).max(10_000_000).optional(),
     /* 1.0 item 10: the person or team the receipts name (recorded only as a 16-hex hash). Default: the OS user name. */
     principal: z.string().min(1).max(200).optional(),
   })]).optional(),

@@ -54,6 +54,7 @@ Options:
                          (also turns the decision ledger on beside it: spans.jsonl -> spans.ledger.jsonl)
   --ledger <file>        Keep a signed, hash-chained decision ledger (JSON Lines). Key: <file>.key (mode 0600)
   --verify-ledger <file> Check a ledger by replaying its chain, then exit: 0 when intact, 1 at the first broken record
+                         A rotated ledger's closed files beside it are checked too
   --ledger-key <file>    With --verify-ledger: the Ed25519 public key to pin (<ledger>.key.pub)
   --ledger-pq-key <file> With --verify-ledger: the ML-DSA-65 public key to pin (<ledger>.key.mldsa.pub); also
                          requires the ledger to be hybrid (Ed25519+ML-DSA-65), so a downgraded rewrite fails
@@ -99,7 +100,9 @@ Decision notes and status line (stderr only; stdout carries the protocol):
 | `burgee drill --check` | the manifest, the tier 3 check, and every listed [Pennant](pennants.md) passed | a check failed, or a Pennant was refused or missed one of its drill steps | the settings file could not be read |
 | `burgee hook` | tier 1, or tier 2 asked | | refused (tier 3, or fail closed) |
 | `burgee replay` | replayed | | a usage error or an unreadable file |
-| `burgee --verify-ledger` | intact | broken at a record | the file could not be read |
+| `burgee --verify-ledger` | intact (a clock that went back is only a note) | broken at a record, or between two files | the file could not be read |
+| `burgee ledger export` | written, and the ledger verifies | written as found, but the ledger does not verify | a usage error, an unreadable file, or a folder that already exists |
+| `burgee ledger verify` | intact | a file, link, signature, or anchor does not match | a usage error or an unreadable file |
 
 A mistyped option or a missing file prints one plain line on stderr and exits 2. It never prints a stack trace.
 

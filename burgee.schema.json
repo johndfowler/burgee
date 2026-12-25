@@ -537,6 +537,9 @@
           "type": "integer",
           "minimum": 1000,
           "maximum": 86400000
+        },
+        "display": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -605,6 +608,11 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 1000000
+            },
+            "rotateEvery": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 10000000
             },
             "principal": {
               "type": "string",
