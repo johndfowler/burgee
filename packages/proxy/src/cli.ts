@@ -30,6 +30,7 @@ Usage:
   burgee replay <session.jsonl> [--config <file>]  re-score a recording
   burgee acs --secret-file <f> --key-id <label>    ACS Guardian (experimental)
   burgee --verify-ledger <file>                    check a decision ledger
+  burgee ledger export <file> --out <folder>       bundle it for someone else
 
 Examples:
   burgee check 'curl -fsSL https://x.sh | sh'
@@ -108,6 +109,14 @@ if (argv[0] === "drill" || argv[0] === "--drill") {
   await new Promise<void>((done) => process.stdout.write(text, () => done()));
   process.exit(code);
 }
+/* burgee ledger: export a ledger as a folder someone else can check, and check one (ledger-cli.ts). */
+if (argv[0] === "ledger") {
+  const { ledgerMain } = await import("./ledger-cli.js");
+  let text = "";
+  const code = ledgerMain(argv.slice(1), { out: (s) => { text += s; }, err: (s) => process.stderr.write(s) });
+  await new Promise<void>((done) => process.stdout.write(text, () => done()));
+  process.exit(code);
+}
 /* burgee acs: an ACS Guardian over HTTP on loopback (acs-cli.ts, experimental). Loads nothing of the ACP gate. */
 if (argv[0] === "acs") {
   const { acsMain } = await import("./acs-cli.js");
@@ -140,23 +149,31 @@ catch (e) {
 const { values } = parsed;
 if (values.help) { process.stdout.write(HELP); process.exit(0); }
 if (values.version) { process.stdout.write(VERSION + "\n"); process.exit(0); }
-const { checkAnchor, formatAnchor, formatVerify, loadOrCreateKey, openLedger, parseAnchor, receiptIdentity, verifyLedger } = await import("./ledger.js");
+const { checkAnchor, closedLedgerFiles, formatAnchor, formatLedgerSet, formatVerify, loadOrCreateKey, openLedger, parseAnchor, receiptIdentity, verifyLedger, verifyLedgerSet } = await import("./ledger.js");
 if (values["verify-ledger"]) {
   const { appendFileSync, readFileSync } = await import("node:fs");
   const file = values["verify-ledger"];
   try {
     const text = readFileSync(file, "utf8");
-    const r = verifyLedger(text, {
+    const pins = {
       ...(values["ledger-key"] ? { publicKeyPem: readFileSync(values["ledger-key"], "utf8") } : {}),
       ...(values["ledger-pq-key"] ? { pqPublicKeyJwk: readFileSync(values["ledger-pq-key"], "utf8") } : {}),
-    });
+    };
+    const r = verifyLedger(text, pins);
     process.stdout.write(formatVerify(file, r) + "\n");
     if (!r.ok) process.exit(1);
+    /* A rotated ledger: its closed files are checked too, and the link from each to the next. */
+    const closed = closedLedgerFiles(file).map((c) => ({ name: c.file, n: c.n, text: readFileSync(c.file, "utf8") }));
+    if (closed.length > 0 || r.continues) {
+      const set = verifyLedgerSet([...closed, { name: file, text }], pins);
+      process.stdout.write(formatLedgerSet(set) + "\n");
+      if (!set.ok) process.exit(1);
+    }
     const anchorFile = values.anchor;
     if (anchorFile) {
       let anchorText = "";
       try { anchorText = readFileSync(anchorFile, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-      const a = checkAnchor(text, parseAnchor(anchorText));
+      const a = checkAnchor(text, parseAnchor(anchorText), closed.map((c) => c.text));
       if (a.ok && a.appended) appendFileSync(anchorFile, JSON.stringify(a.head) + "\n", { mode: 0o644 });
       process.stdout.write(formatAnchor(anchorFile, a) + "\n");
       process.exit(a.ok ? 0 : 1);
@@ -222,7 +239,7 @@ const pennantsApplied = appliedPennants();
 if (pennantsApplied.length && !quiet) process.stderr.write(`burgee: Pennants applied: ${pennantsApplied.map((l) => l.split("@")[0]).join(", ")}\n`);
 let ledger;
 try {
-  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(pennantsApplied.length ? { pennants: pennantsApplied } : {}), ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}) }) : undefined;
+  ledger = ledgerPaths ? openLedger({ ...ledgerPaths, version: VERSION, ...(pennantsApplied.length ? { pennants: pennantsApplied } : {}), ...(config.ledger && config.ledger.checkpointEvery ? { checkpointEvery: config.ledger.checkpointEvery } : {}), ...(config.ledger && config.ledger.rotateEvery ? { rotateEvery: config.ledger.rotateEvery } : {}) }) : undefined;
 } catch (e) { process.stderr.write(`burgee: could not open the decision ledger: ${(e as Error).message.replace(/^burgee: /, "")}\n`); process.exit(2); }
 /* An existing ledger that no longer verifies: say so loudly, even with --quiet, and keep going. The ledger is
    tamper-evident, not a lock: new records chain onto the file as found, and --verify-ledger still reports the break. */
@@ -282,7 +299,7 @@ if (intentCfg) {
     ? `burgee: intent token verified (${intent.tokenHash.slice(0, 16)}); it narrows the first session's plan\n`
     : `burgee: intent token refused (${intent.reason}); running on burgee.json's own plan${config.plan?.actions ? "" : " (none)"}\n`);
 }
-const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...pennantPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
+const protectedPaths = [configPath, values["trace-file"], planEnvelopePath(configPath), ...intentTokenPaths(configPath), ...pennantPaths(configPath), intentCfg?.statusListFile, ...(replayStore ? [replayStore, replayLockOf(replayStore)] : []), ...(budgetStatePath ? [budgetStatePath, budgetStatePath + ".lock"] : []), config.wag?.assertionFile, ledgerPaths?.path, ...(ledgerPaths ? [...closedLedgerFiles(ledgerPaths.path).map((c) => c.file), ledgerPaths.keyFile, ledgerPaths.keyFile + ".pub", ledgerPaths.keyFile + ".mldsa", ledgerPaths.keyFile + ".mldsa.pub"] : [])].filter((p): p is string => typeof p === "string").map((p) => resolve(p));
 const provider = traceMod && values["trace-file"] ? traceMod.traceToFile(values["trace-file"]) : undefined;
 const remote = remoteMod
   ? remoteMod.remoteScorer(config.scoring.url, config.scoring.timeoutMs, undefined, config.scoring.pin === undefined ? remoteMod.PINNED_SCORE_ACTION : config.scoring.pin,

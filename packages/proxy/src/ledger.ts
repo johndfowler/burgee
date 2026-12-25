@@ -21,7 +21,8 @@
 
    The scoring core stays pure; this file does the I/O and the cryptography. */
 import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { isCredentialClass, isMcpChange, mcpLabel, type Claim, type CredentialClass, type McpChange, type TurnSummary } from "./core/index.js";
 import { ML_DSA_ALG, ML_DSA_PUBLIC_KEY_BYTES, mlDsa, mlDsaPrivateJwk, mlDsaPublicJwk, parseMlDsaJwk, type MlDsaBackend } from "./mldsa.js";
 
@@ -122,6 +123,36 @@ function readIfExists(path: string): string | undefined {
     throw e;
   }
 }
+
+/* Rotation (#243, ADR 0022). A closed ledger file is renamed from decisions.jsonl to decisions.000001.jsonl, then 000002
+   and so on; the live file keeps its own name. Returns the closed files beside a live path, oldest first. */
+export function closedLedgerFiles(path: string): { file: string; n: number }[] {
+  const { stem, ext } = nameParts(path);
+  let names: string[];
+  try { names = readdirSync(dirname(path)); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
+  return names.flatMap((name) => {
+    if (!name.startsWith(stem + ".") || !name.endsWith(ext)) return [];
+    const num = name.slice(stem.length + 1, name.length - ext.length);
+    return /^\d{6}$/.test(num) && Number(num) > 0 ? [{ file: join(dirname(path), name), n: Number(num) }] : [];
+  }).sort((a, b) => a.n - b.n);
+}
+function nameParts(path: string): { stem: string; ext: string } {
+  const name = basename(path);
+  return name.endsWith(".jsonl") ? { stem: name.slice(0, -6), ext: ".jsonl" } : { stem: name, ext: "" };
+}
+const closedName = (path: string, n: number) => { const { stem, ext } = nameParts(path); return join(dirname(path), `${stem}.${String(n).padStart(6, "0")}${ext}`); };
+const linesOf = (text: string) => text.split("\n").filter((l) => l.trim().length > 0);
+
+/* What a ledger file that follows a closed one says about it, in its genesis record: the closed file's number and its
+   last record. The genesis record is signed, so the link is too. */
+export type LedgerLink = { file: number; seq: number; hash: string };
+const isLink = (v: unknown): v is LedgerLink => {
+  const l = v as Partial<LedgerLink> | null;
+  return typeof l === "object" && l !== null && Number.isInteger(l.file) && l.file! >= 1 && Number.isInteger(l.seq) && l.seq! >= 0 && typeof l.hash === "string" && /^[0-9a-f]{64}$/.test(l.hash);
+};
 
 /* Reads the private key, or writes a new one (mode 0600) and its public key beside it (<key>.pub) on first use.
    The new key is created with the exclusive flag, so an existing file is never overwritten: if another process created
@@ -241,6 +272,14 @@ export type LedgerOptions = {
   /* 1.0 item 11: after every N decision records in the file, write a signed "checkpoint" record naming how many decision
      records the ledger holds so far. Verify checks each checkpoint's count against its own. Off when absent. */
   checkpointEvery?: number;
+  /* #243: when the file already holds at least this many records as this run opens it, close it with a signed checkpoint
+     and go on in a new file whose genesis record names the closed one's head. Only at open, never partway through a run,
+     because an outcome record names its decision by its place in the same file. A file that does not verify is not
+     closed. Off when absent. */
+  rotateEvery?: number;
+  /* Check the whole file before the first new record (the "prior" result). Default true. The hooks turn it off: they
+     open the ledger once per tool call. */
+  checkPrior?: boolean;
   /* The record version for a NEW hybrid ledger: 3 (receipts, the default) or 2 (as written before 1.0). An existing
      ledger keeps its genesis record's version whatever this says. */
   recordVersion?: 2 | 3;
@@ -265,9 +304,10 @@ export function openLedger(o: LedgerOptions): Ledger {
   let genesisPqKey: string | undefined;
   let decisionCount = 0;
   let version: number | undefined;
+  let closed = false;
   const current = readIfExists(o.path);
   if (current !== undefined) {
-    const lines = current.split("\n").filter((l) => l.trim().length > 0);
+    const lines = linesOf(current);
     const first = lines[0], last = lines.at(-1);
     if (first && last) {
       const g = JSON.parse(first) as { alg?: unknown; pqKey?: unknown };
@@ -276,23 +316,26 @@ export function openLedger(o: LedgerOptions): Ledger {
       alg = g.alg as LedgerAlg;
       version = (g as { v?: unknown }).v as number;
       if (typeof g.pqKey === "string") genesisPqKey = g.pqKey;
-      const r = JSON.parse(last) as { seq?: unknown; hash?: unknown };
+      const r = JSON.parse(last) as { seq?: unknown; hash?: unknown; type?: unknown; closed?: unknown };
       if (typeof r.seq !== "number" || typeof r.hash !== "string") throw new Error(`burgee: the ledger's last line is not a ledger record: ${o.path}`);
       seq = r.seq; prev = r.hash;
+      closed = r.type === "checkpoint" && r.closed === true;
       for (const l of lines) if (l.includes('"type":"decision"')) decisionCount++;
     }
   }
   const backend = o.mlDsa ?? mlDsa();
-  const pq = alg === HYBRID_ALG ? loadOrCreatePqKey(o.pqKeyFile ?? o.keyFile + ".mldsa", backend) : undefined;
+  const pqFor = (a: LedgerAlg) => (a === HYBRID_ALG ? loadOrCreatePqKey(o.pqKeyFile ?? o.keyFile + ".mldsa", backend) : undefined);
+  let pq = pqFor(alg);
   if (pq && genesisPqKey !== undefined && genesisPqKey !== Buffer.from(pq.publicKey).toString("base64")) {
     throw new Error(`burgee: the ML-DSA-65 key is not the one this ledger's genesis record names: ${o.path}`);
   }
   /* The file as found, checked once before anything is appended (smoke test B2: a ledger edited between runs was appended
      to with no word). Pinned to this run's own keys, so a file signed by another key reads as broken too. */
-  const prior = current !== undefined && seq >= 0
+  const prior = current !== undefined && seq >= 0 && o.checkPrior !== false
     ? verifyLedger(current, { publicKeyPem: publicKey.export({ type: "spki", format: "pem" }).toString(), mlDsa: backend })
     : undefined;
-  const ver = version ?? (alg === HYBRID_ALG ? (o.recordVersion ?? LEDGER_VERSION) : LEDGER_VERSION_OF[alg]);
+  const versionFor = (a: LedgerAlg) => (a === HYBRID_ALG ? (o.recordVersion ?? LEDGER_VERSION) : LEDGER_VERSION_OF[a]);
+  let ver = version ?? versionFor(alg);
   const pennants = (o.pennants ?? []).filter((l) => PENNANT_LABEL.test(l));
   const paramsKey = createHash("sha256").update("burgee params v1\0").update(privateKey.export({ type: "pkcs8", format: "der" })).digest();
   const write = (body: Record<string, unknown>) => {
@@ -304,11 +347,28 @@ export function openLedger(o: LedgerOptions): Ledger {
     appendFileSync(o.path, JSON.stringify(rec) + "\n", { mode: 0o600 });
     seq += 1; prev = rec.hash as string;
   };
+  /* Rotate, or finish a rotation that stopped after the closing record. */
+  if (seq >= 0 && prior?.ok !== false && (closed || (o.rotateEvery !== undefined && seq + 1 >= o.rotateEvery))) {
+    if (!closed) write({ type: "checkpoint", decisions: decisionCount, closed: true });
+    renameSync(o.path, closedName(o.path, (closedLedgerFiles(o.path).at(-1)?.n ?? 0) + 1));
+    seq = -1; prev = GENESIS_PREV; decisionCount = 0;
+    alg = o.alg ?? LEDGER_DEFAULT_ALG; ver = versionFor(alg); pq = pqFor(alg);
+  }
   if (seq === -1) {
+    /* Read from the closed file itself, so a rotation that stopped after the rename still links up. */
+    const before = closedLedgerFiles(o.path).at(-1);
+    let continues: LedgerLink | undefined;
+    if (before) {
+      const r = JSON.parse(linesOf(readFileSync(before.file, "utf8")).at(-1) ?? "null") as { seq?: unknown; hash?: unknown } | null;
+      const link = { file: before.n, seq: r?.seq, hash: r?.hash };
+      if (!isLink(link)) throw new Error(`burgee: the last line of the closed ledger is not a ledger record: ${before.file}`);
+      continues = link;
+    }
     write({
       type: "genesis", key: publicKey.export({ type: "spki", format: "der" }).toString("base64"), keyId: keyIdOf(publicKey),
       ...(pq ? { pqKey: Buffer.from(pq.publicKey).toString("base64"), pqKeyId: pqKeyIdOf(pq.publicKey) } : {}),
       ...(o.version ? { burgee: o.version } : {}),
+      ...(continues ? { continues } : {}),
     });
   }
   return {
@@ -386,7 +446,12 @@ export function openLedger(o: LedgerOptions): Ledger {
 }
 
 export type VerifyResult =
-  | { ok: true; count: number; decisions: number; head: string; keyId: string; alg: LedgerAlg; pqKeyId?: string }
+  | { ok: true; count: number; decisions: number; head: string; keyId: string; alg: LedgerAlg; pqKeyId?: string;
+      /* #244: records whose timestamp is earlier than the one before them, when there are any. ts is the machine's own
+         clock, so this is a warning about the clock, not a broken chain. */
+      clock?: { backward: number; firstSeq: number; maxMs: number };
+      /* #243: the closed file this one follows, and whether this file is itself closed. */
+      continues?: LedgerLink; closed?: true }
   | { ok: false; count: number; brokenSeq: number; line: number; problem: string };
 
 export type VerifyOptions = {
@@ -416,6 +481,10 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
   let prev = GENESIS_PREV;
   let decisions = 0;
   let version: unknown;
+  let lastTs = NaN;
+  let clock: { backward: number; firstSeq: number; maxMs: number } | undefined;
+  let continues: LedgerLink | undefined;
+  let closed = false;
   for (let i = 0; i < lines.length; i++) {
     const fail = (problem: string): VerifyResult => ({ ok: false, count: i, brokenSeq: i, line: i + 1, problem });
     let r: Record<string, unknown>;
@@ -428,7 +497,12 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
     if (r.seq !== i) return fail(`expected seq ${i}, found ${JSON.stringify(r.seq)} (a record was deleted, inserted, or moved)`);
     if (r.prev !== prev) return fail("previous-hash link does not match the record before it (a record was deleted, inserted, or moved)");
     if (typeof r.hash !== "string" || r.hash !== recordHash(r)) return fail("hash does not match the record's contents (the record was edited)");
+    if (closed) return fail("a record follows the checkpoint that closed this file");
     if (i === 0) {
+      if (r.continues !== undefined) {
+        if (!isLink(r.continues)) return fail("the genesis record's link to the file before it is not readable");
+        continues = r.continues;
+      }
       if (r.type !== "genesis" || typeof r.key !== "string") return fail("the first record is not a genesis record with a public key");
       try { key = createPublicKey({ key: Buffer.from(r.key, "base64"), format: "der", type: "spki" }); } catch { return fail("the genesis public key cannot be read"); }
       if (key.asymmetricKeyType !== "ed25519") return fail("the genesis public key is not an Ed25519 key");
@@ -467,16 +541,56 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
     if (lines[i] !== JSON.stringify(r)) return fail("the line is not in the exact form burgee writes (the record's bytes were changed)");
     if (r.type === "decision") decisions++;
     if (r.type === "checkpoint" && r.decisions !== decisions) return fail(`checkpoint names ${JSON.stringify(r.decisions)} decisions, but ${decisions} came before it (a decision record was removed or added)`);
+    if (r.type === "checkpoint" && r.closed === true) closed = true;
+    const ts = typeof r.ts === "string" ? Date.parse(r.ts) : NaN;
+    if (ts < lastTs) clock = { backward: (clock?.backward ?? 0) + 1, firstSeq: clock?.firstSeq ?? i, maxMs: Math.max(clock?.maxMs ?? 0, lastTs - ts) };
+    if (!Number.isNaN(ts)) lastTs = ts;
     prev = r.hash;
   }
-  return { ok: true, count: lines.length, decisions, head: prev, keyId, alg, ...(pqKey ? { pqKeyId: pqKeyIdOf(pqKey) } : {}) };
+  return { ok: true, count: lines.length, decisions, head: prev, keyId, alg, ...(pqKey ? { pqKeyId: pqKeyIdOf(pqKey) } : {}),
+    ...(clock ? { clock } : {}), ...(continues ? { continues } : {}), ...(closed ? { closed: true as const } : {}) };
 }
+
+/* #243: checks a rotated ledger. Files are oldest first, each with its number (the live file has none). Every file must
+   verify, and each must name the head of the one before it. The oldest file here may follow one that was deleted under a
+   retention rule: that is not a break, and "missing" names it. A file missing from the middle is a break. */
+export type LedgerSetResult =
+  | { ok: true; files: Extract<VerifyResult, { ok: true }>[]; missing?: LedgerLink }
+  | { ok: false; file: string; problem: string; result?: Extract<VerifyResult, { ok: false }> };
+export function verifyLedgerSet(files: readonly { name: string; n?: number; text: string }[], opts: VerifyOptions = {}): LedgerSetResult {
+  const done: Extract<VerifyResult, { ok: true }>[] = [];
+  for (const [i, f] of files.entries()) {
+    const r = verifyLedger(f.text, opts);
+    if (!r.ok) return { ok: false, file: f.name, problem: r.problem, result: r };
+    const before = files[i - 1], b = done[i - 1];
+    if (before && b) {
+      if (!r.continues) return { ok: false, file: f.name, problem: `it does not name ${before.name} as the file before it (a file was replaced or started over)` };
+      if (r.continues.file !== before.n) return { ok: false, file: f.name, problem: `it follows closed file ${r.continues.file}, which is not here (a file was removed or renamed)` };
+      if (r.continues.hash !== b.head || r.continues.seq !== b.count - 1) return { ok: false, file: f.name, problem: `the head it names is not the last record of ${before.name} (one of the two was rewritten or cut short)` };
+    }
+    done.push(r);
+  }
+  const first = done[0]?.continues;
+  return { ok: true, files: done, ...(first ? { missing: first } : {}) };
+}
+
+/* The rows --verify-ledger adds when a ledger has closed files, or follows one that is not here. */
+export function formatLedgerSet(r: LedgerSetResult): string {
+  if (!r.ok) return `burgee: ✗ ledger files BROKEN\n        file  ${r.file}\n        why   ${r.problem}`;
+  const earlier = r.files.length - 1;
+  const rows = [`burgee: ✓ ledger files OK  ${earlier} closed file${earlier === 1 ? "" : "s"} before this one, ${r.files.reduce((n, f) => n + f.count, 0)} records in all`];
+  if (r.missing) rows.push(`        note  closed file ${r.missing.file} (head ${r.missing.hash.slice(0, 16)}) is not here, so nothing before it was checked`);
+  return rows.join("\n");
+}
+
+const clockText = (c: { backward: number; firstSeq: number; maxMs: number }) =>
+  `went back ${c.backward} time${c.backward === 1 ? "" : "s"}, first at seq ${c.firstSeq}, by up to ${c.maxMs < 1000 ? `${c.maxMs} ms` : `${Math.round(c.maxMs / 1000)} s`}`;
 
 /* What --verify-ledger prints: two lines. OK names the head hash to ship off the machine; BROKEN names the first bad record. */
 export function formatVerify(file: string, r: VerifyResult): string {
   /* Short rows that fit 80 columns: the verdict first, then the file, key, and head (or the problem) under it. */
   return r.ok
-    ? `burgee: ✓ ledger OK  ${r.count} records (${r.decisions} decisions), ${r.alg}\n        file  ${file}\n        key   ${r.keyId}\n        head  ${r.head}`
+    ? `burgee: ✓ ledger OK  ${r.count} records (${r.decisions} decisions), ${r.alg}\n        file  ${file}\n        key   ${r.keyId}\n        head  ${r.head}${r.clock ? `\n        clock ${clockText(r.clock)}` : ""}`
     : `burgee: ✗ ledger BROKEN at seq ${r.brokenSeq} (line ${r.line}), ${r.count} records before it verified\n        file  ${file}\n        why   ${r.problem}`;
 }
 
@@ -506,12 +620,16 @@ export function parseAnchor(text: string): AnchorHead[] {
 }
 
 /* Checks a verified ledger's text against the anchored heads. Returns the ledger's current head and whether it is newer
-   than the last anchored one (the caller appends it). */
-export function checkAnchor(ledgerText: string, anchors: readonly AnchorHead[]): AnchorResult {
-  const lines = ledgerText.split("\n").filter((l) => l.trim().length > 0);
-  const hashAt = (seq: number) => { const l = lines[seq]; return l === undefined ? undefined : (JSON.parse(l) as { hash?: unknown }).hash; };
+   than the last anchored one (the caller appends it). closed: the texts of a rotated ledger's closed files, where an
+   older anchored head may be; seq starts again at 0 in each file. */
+export function checkAnchor(ledgerText: string, anchors: readonly AnchorHead[], closed: readonly string[] = []): AnchorResult {
+  const lines = linesOf(ledgerText);
+  const at = (from: readonly string[], seq: number) => { const l = from[seq]; return l === undefined ? undefined : (JSON.parse(l) as { hash?: unknown }).hash; };
+  const hashAt = (seq: number) => at(lines, seq);
+  const earlier = closed.map(linesOf);
   let checked = 0;
   for (const a of anchors) {
+    if (earlier.some((from) => at(from, a.seq) === a.hash)) { checked++; continue; }
     const found = hashAt(a.seq);
     if (found === undefined) return { ok: false, checked, problem: `anchored head at seq ${a.seq} is past the ledger's end (${lines.length} records): the ledger was cut short or rewritten` };
     if (found !== a.hash) return { ok: false, checked, problem: `anchored head at seq ${a.seq} does not match the ledger's record there: the ledger was rewritten` };
@@ -519,7 +637,7 @@ export function checkAnchor(ledgerText: string, anchors: readonly AnchorHead[]):
   }
   const head = { seq: lines.length - 1, hash: String(hashAt(lines.length - 1)) };
   const last = anchors.at(-1);
-  return { ok: true, checked, head, appended: last === undefined || head.seq > last.seq };
+  return { ok: true, checked, head, appended: last === undefined || (closed.length > 0 ? head.hash !== last.hash : head.seq > last.seq) };
 }
 
 export function formatAnchor(file: string, r: AnchorResult): string {

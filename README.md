@@ -534,6 +534,7 @@ Options:
 | `--trace-file <file>` | Write one span per decision to a local JSON Lines file. Also turns the [decision ledger](#decision-ledger-a-signed-track-record) on beside it (`spans.jsonl` → `spans.ledger.jsonl`) unless `"ledger": false`. |
 | `--ledger <file>` | Keep a signed, hash-chained [decision ledger](#decision-ledger-a-signed-track-record). The signing key is `<file>.key` unless `burgee.json` names one. |
 | `--verify-ledger <file>` | Check a ledger by replaying its chain, print the result, and exit: 0 when intact, 1 at the first broken record. Starts no agent. |
+| `burgee ledger export <file> --out <folder>` | Copy a ledger, its closed files, and its public keys into a new folder someone else can check with `burgee ledger verify <folder>`. `--anchor <file>` and `--ocsf` add those. See [Rotate, export, and check the clock](#rotate-export-and-check-the-clock). |
 | `--ledger-key <file>` | With `--verify-ledger`: the Ed25519 public key to pin (`<ledger>.key.pub`). |
 | `--ledger-pq-key <file>` | With `--verify-ledger`: the ML-DSA-65 public key to pin (`<ledger>.key.mldsa.pub`). Also requires a hybrid ledger, so an Ed25519-only rewrite fails. |
 | `--anchor <file>` | With `--verify-ledger`: check that every head saved in `<file>` is still in the ledger at the same place, then add the current head. Exit 1 when one is missing or changed. Keep the file where the agent cannot write it. See [Anchoring](#anchoring-heads-off-the-machine). |
@@ -681,7 +682,7 @@ Every key is optional. Unknown keys are an error, and so is a missing file you n
 | `allowFullAccess` | `false` | Let the agent run in a mode that skips permission questions. Leave this off unless you have another gate. |
 | `quiet` | `false` | No status line and no one-line notes on stderr. Same as `--quiet`. The one `burgee: STOPPED:` line of the self-check still prints. |
 | `selfCheck` | `true` | Pin the SHA-256 of burgee's settings and program files at start, check them before each decision, and refuse every action once one changed. See [Self-check](#self-check-burgee-watches-its-own-files). |
-| `ledger` | off | `{"path": "decisions.jsonl", "keyFile": …, "checkpointEvery": 100}` keeps the [decision ledger](#decision-ledger-a-signed-track-record); `false` keeps it off even beside `--trace-file`. `checkpointEvery` (off by default) adds a signed `checkpoint` record after every N decisions. `principal` names who the receipts are for (recorded only as a hash; default the OS user name). |
+| `ledger` | off | `{"path": "decisions.jsonl", "keyFile": …, "checkpointEvery": 100}` keeps the [decision ledger](#decision-ledger-a-signed-track-record); `false` keeps it off even beside `--trace-file`. `checkpointEvery` (off by default) adds a signed `checkpoint` record after every N decisions. `rotateEvery` (off by default) [closes a file](#rotate-export-and-check-the-clock) that holds N records at the next start and links a new one to it. `principal` names who the receipts are for (recorded only as a hash; default the OS user name). |
 | `tripwire.deletesInARow` | `5` | After this many deletes in a row, refuse further deletes in the session. `null` turns it off. |
 | `tripwire.retriesAfterRefusal` | `null` | Since 1.2.0, opt-in. The [retry tripwire](#retry-tripwire-a-refused-action-tried-again-opt-in): after an action is refused, this many more tries at an action that hits the same deciding rule stop the session (`retry_tripwire`). A whole number from 0 to 10000; `0` stops the session at the first refusal. `null` (the default) turns it off. |
 | `mcp.pin` | `"session"` | Since 1.2.0, on by default (a tightening). [MCP pinning](#mcp-pinning-a-server-or-tool-that-changes-mid-session): pins each session's first MCP server list and each server's first tool list; a server added or changed, or a tool added, later in the session makes it run as if the preset were `strict`, and a call to a tool that appeared mid-session is scored at least like an unknown tool. Names only, never descriptions. `"off"` ignores the lists, as before. |
@@ -1170,6 +1171,31 @@ burgee: ✓ anchor OK  1 anchored head matched; head seq 5 added
 ```
 
 A ledger rewritten from the start with the same key, or cut short, verifies against itself but fails the anchor (`anchor BROKEN`, exit 1). The anchor only helps where the agent cannot reach it: another machine, a mounted share the agent has no write access to, or a file you commit to a repository the agent cannot push to. An anchor file in the agent's working tree proves nothing.
+
+#### Rotate, export, and check the clock
+
+**Rotate.** `"ledger": {"path": "decisions.jsonl", "rotateEvery": 10000}` (off by default) closes a file that already holds that many records the next time burgee starts: a signed closing checkpoint, a rename to `decisions.000001.jsonl`, and a new `decisions.jsonl` whose first record names the closed file's last one. A long run is never split, so a file can hold more than the number. `--verify-ledger decisions.jsonl` checks the closed files beside it and the link from each to the next; a file missing from the middle, swapped, or cut short is `BROKEN`, and a missing oldest one is a note.
+
+**How long to keep them** is your decision; burgee never deletes a ledger file. Delete closed files oldest first, export them before you do if anyone may ask later, and keep the ones an anchor file still names (or start a new anchor file).
+
+**Export.** For a reviewer or an incident team, one command makes a new folder they can check offline:
+
+```text
+$ burgee ledger export decisions.jsonl --out for-review --anchor /mnt/audit/decisions.anchor.jsonl --ocsf
+$ burgee ledger verify for-review --ledger-key trusted.key.pub --ledger-pq-key trusted.key.mldsa.pub
+```
+
+The folder holds the ledger and its closed files, both public keys (never a private one), the anchors, `decisions.ocsf.jsonl` with `--ocsf` (one [OCSF](docs/ocsf.md) event per decision, `metadata.uid` naming its record's hash), and a manifest of SHA-256 hashes. The manifest is not signed, so send the public keys and the head hash another way; without `--ledger-key`, verify only shows that the folder agrees with itself. The records hold labels and hashes, never a command or a path, but they do show when an agent worked and what kind of steps it took.
+
+**The clock.** `ts` is the machine's own clock. When a record is earlier than the one before it, verify adds a row (`clock went back 2 times, first at seq 14, by up to 3600 s`) and still exits 0, since clocks are corrected in normal use. A clock that was wrong all along does not show. For a time someone else vouches for, have an [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161) timestamp authority stamp the head hash that verify prints; only the hash leaves the machine, and the answer can be checked offline later:
+
+```sh
+openssl ts -query -digest <head> -sha256 -cert -out head.tsq
+curl -sS -H 'Content-Type: application/timestamp-query' --data-binary @head.tsq <authority URL> -o head.tsr
+openssl ts -verify -digest <head> -in head.tsr -CAfile <authority root certificate>
+```
+
+That shows the ledger up to that head existed by then, not when each record was written. burgee makes no network call for this and does not read the token. Design: [ADR 0022](docs/adr/0022-ledger-rotation-export-and-clock.md).
 
 **Checkpoints.** With `"ledger": {"checkpointEvery": N}`, burgee writes a signed `checkpoint` record after every N decision records, naming how many decision records the ledger holds. Verify checks each checkpoint's count against its own, so a decision record removed and the chain re-signed after it shows at the next checkpoint unless the checkpoints were rewritten too (which needs the key; the anchor catches that). Ledgers without checkpoints verify as before.
 
