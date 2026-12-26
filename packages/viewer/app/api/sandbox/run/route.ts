@@ -11,7 +11,6 @@ export const maxDuration = 300;
 const RunRequestSchema = z.strictObject({
   mode: z.enum(["recorded", "sandbox"]).default("recorded"),
   model: z.string().max(64).optional(),
-  prompt: z.string().max(600).optional(),
 });
 
 export async function POST(request: Request): Promise<Response> {

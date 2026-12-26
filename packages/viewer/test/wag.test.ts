@@ -119,6 +119,9 @@ describe("agent routes with WAG", () => {
 
   it("is off (503) with neither the static token nor WAG", async () => {
     expect((await requireAgent(req("x"), { BURGEE_REVIEWER_TOKEN: REVIEWER }, keys)).refused?.status).toBe(503);
+    /* WAG only, with a mistake in another WAG setting: the static token stays off. */
+    const STATIC = "s".repeat(40);
+    expect((await requireAgent(req(STATIC), { ...ENV, BURGEE_AGENT_TOKEN: STATIC, BURGEE_WAG_ONLY: "1", BURGEE_WAG_ALGORITHMS: "ES256 RS256" }, keys)).refused?.status).toBe(503);
   });
 
   it("accepts a verified token and reports the agent; anything else is 401, never allow", async () => {

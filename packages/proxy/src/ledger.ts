@@ -107,12 +107,26 @@ export function receiptIdentity(o: { principal: string; uid: number | string; ho
 
 export type LedgerRecord = Record<string, unknown> & { v: number; seq: number; prev: string; alg: LedgerAlg; hash: string; sig: string; pqSig?: string };
 
-/* Canonical JSON: object keys sorted at every level, no whitespace. Same value, same bytes. */
+/* Canonical JSON: object keys sorted at every level, no whitespace. Same value, same bytes. A loop, not recursion: an
+   agent can nest its input deeper than the stack goes, and a hash that throws would cost the ledger a record. */
 export function canonicalJson(v: unknown): string {
-  if (v === null || typeof v !== "object") return JSON.stringify(v);
-  if (Array.isArray(v)) return "[" + v.map((x) => canonicalJson(x === undefined ? null : x)).join(",") + "]";
-  const o = v as Record<string, unknown>;
-  return "{" + Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => JSON.stringify(k) + ":" + canonicalJson(o[k])).join(",") + "}";
+  let out = "";
+  const todo: (string | { v: unknown })[] = [{ v }];
+  while (todo.length > 0) {
+    const t = todo.pop()!;
+    if (typeof t === "string") { out += t; continue; }
+    if (t.v === null || typeof t.v !== "object") { out += JSON.stringify(t.v); continue; }
+    if (Array.isArray(t.v)) {
+      out += "["; todo.push("]");
+      for (let i = t.v.length - 1; i >= 0; i--) { todo.push({ v: t.v[i] === undefined ? null : t.v[i] }); if (i > 0) todo.push(","); }
+      continue;
+    }
+    const o = t.v as Record<string, unknown>;
+    const keys = Object.keys(o).filter((k) => o[k] !== undefined).sort();
+    out += "{"; todo.push("}");
+    for (let i = keys.length - 1; i >= 0; i--) todo.push({ v: o[keys[i]!] }, (i > 0 ? "," : "") + JSON.stringify(keys[i]) + ":");
+  }
+  return out;
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -565,14 +579,19 @@ export function verifyLedger(text: string, opts: VerifyOptions = {}): VerifyResu
 
 /* #243: checks a rotated ledger. Files are oldest first, each with its number (the live file has none). Every file must
    verify, and each must name the head of the one before it. The oldest file here may follow one that was deleted under a
-   retention rule: that is not a break, and "missing" names it. A file missing from the middle is a break. */
+   retention rule: that is not a break, and "missing" names it. A file missing from the middle or the end is a break: a
+   closed file always has one after it (or burgee stopped while it was rotating, and its next start writes it).
+   The ML-DSA-65 pin applies from the first hybrid file on: a ledger may begin with Ed25519-only files, never go back. */
 export type LedgerSetResult =
   | { ok: true; files: Extract<VerifyResult, { ok: true }>[]; missing?: LedgerLink }
   | { ok: false; file: string; problem: string; result?: Extract<VerifyResult, { ok: false }> };
 export function verifyLedgerSet(files: readonly { name: string; n?: number; text: string }[], opts: VerifyOptions = {}): LedgerSetResult {
   const done: Extract<VerifyResult, { ok: true }>[] = [];
+  const { pqPublicKeyJwk: _pin, ...edOnly } = opts;
+  const firstHybrid = files.findIndex((f) => f.text.includes(`"alg":"${HYBRID_ALG}"`));
   for (const [i, f] of files.entries()) {
-    const r = verifyLedger(f.text, opts);
+    const r = verifyLedger(f.text, i < firstHybrid ? edOnly : opts);
+    if (r.ok && i > firstHybrid && firstHybrid !== -1 && r.alg !== HYBRID_ALG) return { ok: false, file: f.name, problem: "it is Ed25519 only, and a file before it is hybrid (a file was replaced)" };
     if (!r.ok) return { ok: false, file: f.name, problem: r.problem, result: r };
     const before = files[i - 1], b = done[i - 1];
     if (before && b) {
@@ -582,6 +601,8 @@ export function verifyLedgerSet(files: readonly { name: string; n?: number; text
     }
     done.push(r);
   }
+  const last = files.at(-1);
+  if (last && (last.n !== undefined || (files.length > 1 && done.at(-1)!.closed))) return { ok: false, file: last.name, problem: "it was closed by rotation, and the file after it is not here (removed, or burgee stopped while rotating: start burgee once and check again)" };
   const first = done[0]?.continues;
   return { ok: true, files: done, ...(first ? { missing: first } : {}) };
 }

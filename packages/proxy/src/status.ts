@@ -185,9 +185,10 @@ export type ApprovalTextInput = {
 const MAX_TITLE = 160;
 const MAX_COMMAND = 400;
 const MAX_TARGETS = 3;
-/* Control characters (and the bidi overrides used to make text read differently than it runs) are shown as U+FFFD, so
-   what the person reads is what will run. */
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+/* Control characters, line separators, invisible characters, and the bidi marks used to make text read differently than
+   it runs are shown as U+FFFD, so what the person reads is what will run. The viewer refuses the same set
+   (packages/viewer/lib/approval-display.ts). */
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
 const shown = (s: string, max: number) => clipLabel(s.replace(/[\r\n\t]+/g, " ").replace(UNSAFE, "\ufffd").trim(), max);
 
 /* The full action of a tool call, for the approval text: its command (string, or argv joined with spaces) and the paths
@@ -232,7 +233,7 @@ export function approvalText(p: ApprovalTextInput): string {
   const what = KIND_TEXT[p.kind] ?? KIND_TEXT.other!;
   /* Name the tool only when the kind alone does not say what it is (an "other" tool, such as an MCP tool). */
   const tool = (p.kind === "other" || !(p.kind in KIND_TEXT)) && p.tool !== p.kind && p.tool !== "unknown" ? ` (${p.tool})` : "";
-  const t = p.title?.replace(/\s+/g, " ").trim();
+  const t = p.title?.replace(/\s+/g, " ").replace(UNSAFE, "\ufffd").trim();
   const title = t ? ` ("${clipLabel(t, MAX_TITLE)}")` : ""; /* cut on whole characters: never half an emoji */
   const risky = p.signals.filter((s) => tierOf(s) >= 2);
   /* A long rule text is cut to its first sentence, the short plain summary; the full catalog stays in the README table. */
@@ -241,7 +242,7 @@ export function approvalText(p: ApprovalTextInput): string {
   const parts = [`${BRAND} asks you: ${what}${tool}${title}.${agent}`];
   if (p.command !== undefined) {
     parts.push(runsPart(p.command));
-    const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+    const norm = (s: string) => s.replace(/\s+/g, " ").replace(UNSAFE, "\ufffd").trim();
     if (t && norm(t) !== norm(p.command) && !norm(t).includes(norm(p.command))) parts.push("Note: the agent's title is not the command that will run; answer about the command.");
   }
   if (p.targets && p.targets.length > 0) parts.push(targetsPart(p.targets));

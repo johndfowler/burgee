@@ -97,6 +97,9 @@ export function ViewerApp({ policy, recordedSpans, initialLiveEvents }: ViewerPr
         const attrs = raw.attributes ?? {};
         const decision = attrs["burgee.decision"];
         if (decision !== "allow" && decision !== "forward" && decision !== "deny") continue;
+        const tier = attrs["burgee.tier"] ?? 2, signals = attrs["burgee.signals"] ?? [];
+        if (tier !== 1 && tier !== 2 && tier !== 3) continue;
+        if (!Array.isArray(signals) || !signals.every((s): s is string => typeof s === "string")) continue;
         parsed.push({
           id: `custom-${parsed.length + 1}`,
           type: "decision",
@@ -104,8 +107,8 @@ export function ViewerApp({ policy, recordedSpans, initialLiveEvents }: ViewerPr
           sessionId: "pasted-trace",
           tool: String(attrs["gen_ai.tool.name"] ?? "tool"),
           kind: String(attrs["burgee.kind"] ?? "unknown"),
-          tier: (attrs["burgee.tier"] as 1 | 2 | 3) ?? 2,
-          signals: Array.isArray(attrs["burgee.signals"]) ? (attrs["burgee.signals"] as string[]) : [],
+          tier,
+          signals,
           decision,
           reason: String(attrs["burgee.reason"] ?? "recorded"),
           cost: Number(attrs["burgee.cost"] ?? 0),

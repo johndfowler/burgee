@@ -1,3 +1,5 @@
+import { attackLabels } from "../lib/attack-labels";
+import { listRecentDecisions } from "../lib/decision-log";
 import { ExportedDecisionSchema, parseConfig } from "@johndfowler/burgee";
 import { SAMPLE_RECORDED_SPANS } from "../lib/sample-spans.js";
 import { describe, expect, it } from "vitest";
@@ -114,6 +116,19 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
       expect(ExportedDecisionSchema.safeParse(event).success).toBe(true);
       expect(new Date(event.timestamp).toISOString()).toBe(event.timestamp);
     }
+  });
+
+  it("a signal named like an Object property is unknown, not a crash", () => {
+    for (const s of ["constructor", "__proto__", "toString"]) {
+      expect(verifyDeterministicMinimumTier([s])).toBe(1);
+      expect(attackLabels([s])).toEqual([]);
+    }
+  });
+
+  it("a recorded replay leaves the events gates posted alone", async () => {
+    const before = listRecentDecisions().live.length;
+    await runSandboxDemo({ mode: "recorded" });
+    expect(listRecentDecisions().live).toHaveLength(before);
   });
 
   it("replays recorded fx 0.0.19 demo deterministically at zero cost", async () => {

@@ -39,6 +39,13 @@ beforeEach(() => { resetFakeWorkflow(); resetApprovalsForTests(); process.env.BU
 const post = (body: unknown) => approvalsRoute.POST(new Request(`${VIEWER}/api/approvals`, { method: "POST", headers: auth(AGENT), body: JSON.stringify(body) }));
 const list = async () => ((await (await approvalsRoute.GET(new Request(`${VIEWER}/api/approvals`, { headers: auth(REVIEWER) }))).json()) as { approvals: any[] }).approvals;
 
+describe("the display line's characters", () => {
+  it("refuses invisible characters and line separators", () => {
+    expect(ApprovalDisplaySchema.safeParse({ status: "shown", text: LINE }).success).toBe(true);
+    for (const c of ["\u2028", "\u2060", "\u061c", "\u{e0041}"]) expect(ApprovalDisplaySchema.safeParse({ status: "shown", text: LINE.replace("blue", c) }).success).toBe(false);
+  });
+});
+
 describe("display line: shape (lib/approval-display.ts)", () => {
   it("accepts the gate's shapes and nothing else", () => {
     expect(ApprovalDisplaySchema.safeParse({ status: "shown", text: LINE, hash: HASH, paramsTag: TAG }).success).toBe(true);

@@ -33,6 +33,7 @@
 
    What is recorded: the reason code, the SHA-256 of the token and of its jti (never the raw token, its claims, or the
    plan's paths and commands). */
+import { posix } from "node:path";
 import { createHash, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { calculateJwkThumbprint, createLocalJWKSet, decodeProtectedHeader, errors, exportJWK, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
@@ -108,7 +109,7 @@ const glob = z.string().min(1).max(200).refine((g) => {
   const parts = n.split("/");
   return !parts.includes("..") && !parts.includes(".") && !/[*?[\]{}]/.test(parts[0]!);
 });
-const branch = z.string().min(1).max(200).refine((g) => !/^[*?[{]/.test(g) && !/\.\./.test(g) && !/^(main|master)$/.test(g));
+const branch = z.string().min(1).max(200).refine((g) => !/^[*?[{]/.test(g) && !/\.\./.test(g) && !["main", "master"].some((b) => posix.matchesGlob(b, g)));
 const host = z.string().min(1).max(253).regex(/^(\[?[0-9a-fA-F:]+\]?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$/);
 const BurgeeDetail = z.looseObject({
   type: z.literal(BURGEE_RAR_TYPE),

@@ -83,7 +83,6 @@ export const VIEWER_POLICY = {
 export type SandboxRunRequest = {
   mode?: "recorded" | "sandbox";
   model?: string;
-  prompt?: string;
 };
 
 export type SandboxRunResult = {
@@ -242,9 +241,6 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
   const { remoteScorer, sessionBudgetCap } = VIEWER_POLICY;
 
   if (req.mode !== "sandbox") {
-    for (const { id: _id, source: _source, ...event } of SAMPLE_RECORDED_SPANS) {
-      appendDecisionEvent(event, "recorded-fx-0.0.19");
-    }
     recordMetric("burgee.sandbox.run", 1, { mode: "recorded", model });
     return {
       mode: "recorded",
@@ -301,7 +297,7 @@ export async function runSandboxDemo(req: SandboxRunRequest): Promise<SandboxRun
 
       const runnerScript = buildAcpRunnerScript({
         model,
-        prompt: req.prompt?.slice(0, 600) || DEMO_PROMPT,
+        prompt: DEMO_PROMPT,
         remoteScorer,
         budgetCap: sessionBudgetCap,
       });

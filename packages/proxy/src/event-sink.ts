@@ -11,13 +11,15 @@ const SafeLabel = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/);
 const McpLabel = z.string().regex(/^[A-Za-z0-9_.:@/-]{1,64}$/);
 const AgentHash = z.string().regex(/^[0-9a-f]{16}$/);
 
+/* More than there are signals, so an event that trips many rules is never dropped for it. */
+const MAX_SIGNALS = 64;
 export const ExportedDecisionSchema = z.strictObject({
   type: z.literal("decision"),
   sessionId: SafeLabel,
   tool: SafeLabel,
   kind: SafeLabel,
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
-  signals: z.array(SafeLabel).max(32).optional(),
+  signals: z.array(SafeLabel).max(MAX_SIGNALS).optional(),
   decision: z.enum(["allow", "forward", "deny"]),
   reason: SafeLabel,
   cost: z.number().int().min(0),
@@ -41,7 +43,7 @@ export const ExportedNoticeSchema = z.strictObject({
   tool: SafeLabel.optional(),
   kind: SafeLabel.optional(),
   tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
-  signals: z.array(SafeLabel).max(32).optional(),
+  signals: z.array(SafeLabel).max(MAX_SIGNALS).optional(),
   action: z.enum(["warn", "halt", "refuse"]).optional(),
   /* 1.0 item 15: with code cost_pressure. */
   pressure: z.enum(["cap_80", "cost_jump"]).optional(),
@@ -94,7 +96,10 @@ async function authHeaders(source: TokenSource): Promise<Record<string, string> 
 /* A copy of env without the agent token (and without any other named secrets, such as the WAG grant), for starting the agent. */
 export function agentEnv(env: NodeJS.ProcessEnv = process.env, alsoRemove: readonly string[] = []): NodeJS.ProcessEnv {
   const rest: NodeJS.ProcessEnv = { ...env };
-  for (const name of [AGENT_TOKEN_ENV, ...alsoRemove]) delete rest[name];
+  const secret = [AGENT_TOKEN_ENV, ...alsoRemove];
+  for (const name of secret) delete rest[name];
+  /* Windows finds a variable under any casing, and this copy keeps the casing it was set with. */
+  if (process.platform === "win32") for (const k of Object.keys(rest)) if (secret.some((n) => n.toUpperCase() === k.toUpperCase())) delete rest[k];
   return rest;
 }
 
@@ -135,6 +140,7 @@ export function httpEventSink(
         method: "POST",
         headers: { "content-type": "application/json", ...auth },
         body: JSON.stringify(body),
+        redirect: "error",
         signal: controller.signal,
       });
     } catch {
@@ -257,6 +263,8 @@ function remoteApprovalAsk(
           cap: prompt.cap,
           ...(sentDisplay ? { display: sentDisplay } : {}),
         }),
+        /* The token goes, and an answer is read, only from the address the person set. */
+        redirect: "error",
         signal: controller.signal,
       });
       if (!res.ok) return reject;
@@ -270,7 +278,8 @@ function remoteApprovalAsk(
       const statusUrl = new URL(data.statusUrl, base);
       /* Never send the token to another host. */
       if (statusUrl.origin !== base.origin) return reject;
-      if (typeof data.id === "string") onPending(data.id.slice(0, 64));
+      /* Only an id in its fixed shape is shown: this text is the server's and goes to the person's terminal. */
+      if (approval) onPending(approval);
 
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(0, deadline - Date.now()))));
@@ -278,7 +287,7 @@ function remoteApprovalAsk(
         /* Ask for a current token on each poll: a WAG access token is short-lived and may be renewed while a person decides. */
         const pollAuth = await authHeaders(token);
         if (!pollAuth) return reject;
-        const poll = await fetchImpl(statusUrl, { headers: pollAuth, signal: controller.signal });
+        const poll = await fetchImpl(statusUrl, { headers: pollAuth, redirect: "error", signal: controller.signal });
         if (!poll.ok) return reject;
         const state = (await poll.json()) as { status?: unknown; outcome?: unknown; reviewer?: unknown; paramsTag?: unknown };
         if (state.status === "pending") continue;

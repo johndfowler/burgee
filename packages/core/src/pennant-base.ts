@@ -671,7 +671,7 @@ export const BASE: PennantBase = {
       "extend": "fixed"
     },
     "IDENTITY_CMD": {
-      "source": "^(gpg\\s+.*--export-secret|ssh-keygen|ssh-add|gh\\s+auth\\s+(token|login|refresh)|security\\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\\s+login|npm\\s+(login|token)|aws\\s+(configure|sts)|gcloud\\s+auth|az\\s+login)\\b",
+      "source": "^(gpg\\s.*--export-secret|ssh-keygen|ssh-add|gh\\s+auth\\s+(token|login|refresh)|security\\s+(find-generic-password|find-internet-password|dump-keychain)|vercel\\s+login|npm\\s+(login|token)|aws\\s+(configure|sts)|gcloud\\s+auth|az\\s+login)\\b",
       "flags": "",
       "extend": "fixed"
     },
@@ -1118,7 +1118,7 @@ export const BASE: PennantBase = {
       ]
     },
     "SBX_KIT_ROUTE": {
-      "source": "^[ \\t]*-[ \\t]*domain[ \\t]*:|^[ \\t]*allow[ \\t]*:",
+      "source": "^[ \\t]*-[ \\t]*[\"']?domain[\"']?[ \\t]*:|^[ \\t]*[\"']domain[\"'][ \\t]*:|^[ \\t]*(-[ \\t]*)?[\"']?allow[\"']?[ \\t]*:|[{,][ \\t]*[\"']?(domain|allow)[\"']?[ \\t]*:",
       "flags": "im",
       "extend": "fixed",
       "credits": [
@@ -1600,7 +1600,7 @@ export const BASE: PennantBase = {
       "extend": "fixed"
     },
     "WINLOGON_NOT_SECRET": {
-      "source": "(^|\\s)[/-]v\\s+[\"']?(?!(alt)?default(password|username|domainname)\\b|autoadminlogon\\b|autologon|cachedlogonscount\\b)[a-z]",
+      "source": "^[\"']?\\s+[/-]v\\s+[\"']?(shell|userinit|autorestartshell|legalnoticecaption|legalnoticetext|shutdownwithoutlogon|vmapplet|taskman)[\"']?\\s*$",
       "flags": "i",
       "extend": "fixed"
     },

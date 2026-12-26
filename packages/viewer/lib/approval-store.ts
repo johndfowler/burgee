@@ -66,6 +66,13 @@ const globalApprovals = globalThis as typeof globalThis & {
 };
 const approvals: Map<string, PendingApproval> = (globalApprovals.__burgeeApprovals ??= new Map());
 const MAX_APPROVALS = 100;
+/* Each open request holds a durable run, and the reviewer's list has room for MAX_APPROVALS. One agent credential may have
+   this many open at once, so it cannot run up the bill or push another agent's request off the list. Counted in this
+   server instance's memory, like the list itself. A request nobody answered stops counting when its run has timed out. */
+export const MAX_OPEN_PER_AGENT = 25;
+const OPEN_MS = 4 * 60 * 60 * 1000;
+const isOpen = (r: PendingApproval) => r.status === "pending" && Date.now() - Date.parse(r.createdAt) < OPEN_MS;
+export class TooManyApprovalsError extends Error {}
 
 export async function createTier2Approval(
   raw: unknown,
@@ -74,6 +81,7 @@ export async function createTier2Approval(
   options: { display?: boolean } = {},
 ): Promise<{ id: string; runId: string; record: PendingApproval }> {
   const input = ApprovalCreateSchema.parse(raw);
+  if ([...approvals.values()].filter((r) => isOpen(r) && r.agent?.id === agent?.id).length >= MAX_OPEN_PER_AGENT) throw new TooManyApprovalsError("Too many open approvals.");
   const id = randomUUID();
   const display = input.display ? storedDisplay(input.display, options.display === true) : undefined;
   /* No in-memory fallback: if the Workflow cannot start, the request fails and the gate rejects. */
@@ -109,7 +117,8 @@ export async function createTier2Approval(
   if (display) record.prompt = reviewerPromptOf(record);
   approvals.set(id, record);
   while (approvals.size > MAX_APPROVALS) {
-    const oldest = approvals.keys().next().value;
+    /* Answered and timed-out requests go first. */
+    const oldest = [...approvals.values()].find((r) => !isOpen(r))?.id ?? approvals.keys().next().value;
     if (oldest === undefined) break;
     approvals.delete(oldest);
   }
@@ -130,6 +139,8 @@ export async function resolveTier2Approval(
 ): Promise<{ id: string; outcome: Tier2ApprovalOutcome["outcome"]; downgraded: boolean }> {
   const input = ApprovalResolveSchema.parse(raw);
   const label = reviewer !== undefined && REVIEWER_LABEL.test(reviewer) ? reviewer : undefined;
+  /* The run keeps the first answer, and takes a moment to close: a second one must not be shown as the decision. */
+  if (approvals.get(input.id)?.status === "answered") throw new ApprovalNotFoundError(APPROVAL_NOT_FOUND);
   try {
     await resumeRun(approvalHookToken(input.id), { outcome: input.outcome, responder: input.responder, ...(label ? { reviewer: label } : {}) });
   } catch {

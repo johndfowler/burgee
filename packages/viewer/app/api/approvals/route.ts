@@ -1,7 +1,7 @@
 import { ZodError } from "zod";
 import { requireAgent, requireRole } from "@/lib/access";
 import { approvalDisplayOn } from "@/lib/approval-display";
-import { createTier2Approval, listPendingApprovals } from "@/lib/approval-store";
+import { createTier2Approval, listPendingApprovals, TooManyApprovalsError } from "@/lib/approval-store";
 import { withViewerSpan } from "@/lib/metrics";
 import { startApprovalRun } from "@/lib/workflow-runtime";
 
@@ -35,6 +35,9 @@ export async function POST(request: Request): Promise<Response> {
         { status: 202, headers: NO_STORE },
       );
     } catch (err) {
+      if (err instanceof TooManyApprovalsError) {
+        return Response.json({ error: "Too many open approvals. Answer some, or wait for them to time out." }, { status: 429, headers: NO_STORE });
+      }
       const invalid = err instanceof ZodError;
       return Response.json(
         { error: invalid ? "Invalid tier 2 approval request." : "Could not start the approval." },

@@ -323,7 +323,7 @@ function resultTexts(u: Record<string, unknown>): string[] {
   return out;
 }
 const isRequest = (m: AnyMessage): m is AnyMessage & { method: string; id: string | number; params?: unknown } =>
-  "method" in m && "id" in m && m.id !== undefined && m.id !== null;
+  "method" in m && "id" in m && (typeof m.id === "string" || typeof m.id === "number");
 const isResponse = (m: AnyMessage): m is AnyMessage & { id: string | number; result?: unknown; error?: unknown } => !("method" in m) && "id" in m;
 
 /* A copy of a forwarded permission request with burgee's words on it. Only the title and _meta change:
@@ -1296,6 +1296,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
 
   async function pumpFromAgent(): Promise<void> {
     for await (const m of agent.readable as unknown as AsyncIterable<AnyMessage>) {
+      /* A request whose id is null (or any value but a string or a number), and a permission question with no id, cannot
+         be matched to an answer: refused here, never passed to the editor unscored. */
+      if ("method" in m && !isRequest(m) && ("id" in m || m.method === CLIENT_METHODS.session_request_permission)) {
+        if ("id" in m) await toAgent.write({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "burgee: a request needs a string or number id; refused (fail closed)" } } as unknown as AnyMessage);
+        continue;
+      }
       if (isRequest(m) && m.method === CLIENT_METHODS.session_request_permission) {
         await onPermission(m);
         continue;

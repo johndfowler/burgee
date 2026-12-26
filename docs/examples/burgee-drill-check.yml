@@ -24,6 +24,8 @@ jobs:
       - name: Install burgee from its release files, after checking them
         env:
           BURGEE_VERSION: "1.4.0"
+          # npm takes no dependency published after this day, so a new release of one cannot reach this job by itself.
+          DEPENDENCIES_BEFORE: "2026-12-26"
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -37,7 +39,16 @@ jobs:
             gh attestation verify "$f" --repo johndfowler/burgee \
               --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
               --source-ref "refs/tags/v${BURGEE_VERSION}" --deny-self-hosted-runners
+            # The commit it was built from is on burgee's main branch (docs/VERIFY.md, step 3): a moved tag stops here.
+            commit="$(gh attestation verify "$f" --repo johndfowler/burgee \
+              --signer-workflow johndfowler/burgee/.github/workflows/release.yml \
+              --source-ref "refs/tags/v${BURGEE_VERSION}" --deny-self-hosted-runners \
+              --format json --jq '.[0].verificationResult.signature.certificate.sourceRepositoryDigest')"
+            case "$(gh api "repos/johndfowler/burgee/compare/main...$commit" --jq .status)" in
+              identical | behind) ;;
+              *) echo "burgee: $f was not built from a commit on main" >&2; exit 1 ;;
+            esac
           done
-          npm install --no-save --ignore-scripts "./$core" "./$gate"
+          npm install --no-save --ignore-scripts --before "$DEPENDENCIES_BEFORE" "./$core" "./$gate"
       - name: burgee drill --check burgee.json
         run: '"$RUNNER_TEMP/burgee/node_modules/.bin/burgee" drill --check burgee.json'

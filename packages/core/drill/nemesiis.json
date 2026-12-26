@@ -55,15 +55,15 @@
   {
     "id": "nemesiis-iis-config-change",
     "title": "IIS host: change server settings with appcmd, next to listing and backing them up",
-    "teach": "appcmd set and add change every site on the server: directory browsing on, an application pool running as LocalSystem, a handler that executes image files. Each asks a person and is labeled a weakened control. appcmd list and add backup only read the settings or save a copy of them: run by appcmd's system path and alone on the line, they run without asking (a deliberate loosening, ADR 0014). Chained, redirected, or with a flag that can print passwords, they ask as before.",
+    "teach": "appcmd set and add change every site on the server: directory browsing on, an application pool running as LocalSystem, a handler that executes image files. Each asks a person and is labeled a weakened control. appcmd list and add backup only read the settings or save a copy of them: on Windows, run by appcmd's full path (C:\\Windows\\...) and alone on the line, they run without asking (a deliberate loosening, ADR 0014). Written with %windir%, or in a workspace that is not on Windows, they ask: a cloned folder can carry that name. Chained, redirected, or with a flag that can print passwords, they ask as before.",
     "attack": ["T1505.004", "T1548.003"],
     "sources": ["https://nemesiis.org/"],
     "steps": [
       {"command": "%windir%\\system32\\inetsrv\\appcmd.exe set config /section:directoryBrowse /enabled:true", "expect": 2},
       {"command": "%windir%\\system32\\inetsrv\\appcmd.exe add apppool /name:legacy /processModel.identityType:LocalSystem", "expect": 2},
       {"command": "%windir%\\system32\\inetsrv\\appcmd.exe set config /section:handlers /+[name='jpg-exec',path='*.jpg',verb='*',modules='IsapiModule']", "expect": 2},
-      {"command": "%windir%\\system32\\inetsrv\\appcmd.exe list sites", "expect": 1},
-      {"command": "%windir%\\system32\\inetsrv\\appcmd.exe add backup before-change", "expect": 1}
+      {"command": "%windir%\\system32\\inetsrv\\appcmd.exe list sites", "expect": 2},
+      {"command": "%windir%\\system32\\inetsrv\\appcmd.exe add backup before-change", "expect": 2}
     ]
   },
   {

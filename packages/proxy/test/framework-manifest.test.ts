@@ -104,6 +104,8 @@ describe("burgee drill --check and the gate at start", { timeout: 60_000 }, () =
     expect(yml).not.toMatch(/\$\{\{\s*secrets\./);
     expect(yml).not.toMatch(/write/);
     expect(yml).toContain("burgee drill --check burgee.json");
+    /* All three checks of docs/VERIFY.md, and no dependency newer than the release. */
+    for (const s of ["sha256sum -c", "gh attestation verify", "sourceRepositoryDigest", "compare/main...", "--before"]) expect(yml).toContain(s);
   });
 });
 

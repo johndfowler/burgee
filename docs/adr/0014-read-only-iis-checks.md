@@ -1,12 +1,16 @@
 # ADR 0014: Read-only IIS listing and file version checks run unasked, a deliberate loosening
 
-- Status: accepted
+- Status: accepted, amended 2026-12-25
 - Date: 2026-12-10
 - Author: John D. Fowler
 
 ## In plain words
 
 Three read-only commands an IIS admin runs all the time asked a person every time: listing what appcmd knows about (sites, application pools, apps, virtual directories, backups), saving a backup of the IIS settings with `appcmd add backup`, and reading a DLL's file version (the `System.Web.dll` check from the NemesIIS guidance). They change nothing, and a gate that asks about them trains people to click yes without reading. This change lets exactly those shapes run (tier 1). It is the first rule in the Windows and IIS set ([ADR 0013](0013-windows-and-iis-rules.md)) that lowers a tier, so it is narrow on purpose and its guards are tested against look-alikes.
+
+## Amendment, 2026-12-25
+
+The appcmd shapes now run unasked only when the working folder is a Windows one (it starts with a drive letter) and the path is written with its drive, `C:\Windows\system32\inetsrv\appcmd.exe`. On macOS and Linux that path is a folder inside the workspace, and `%windir%\...` and `$env:windir\...` are too in any bash, Git Bash on Windows included, so a cloned repository could hold a program there that ran with no question. Those spellings ask again (tier 2). The file version checks are unchanged. Where the text below disagrees, this section applies.
 
 ## Decision
 

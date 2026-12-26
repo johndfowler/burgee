@@ -129,6 +129,6 @@ export const attackUrl = (id: string) => "https://attack.mitre.org/techniques/" 
 
 /* The full name as ATT&CK writes it: "Unsecured Credentials: Credentials In Files". */
 export const attackName = (id: string): string | undefined => {
-  const t = ATTACK[id];
+  const t = Object.hasOwn(ATTACK, id) ? ATTACK[id] : undefined;
   return t ? (t.parent ? `${t.parent}: ${t.name}` : t.name) : undefined;
 };

@@ -6,6 +6,7 @@ burgee sits between a coding agent and your machine. For each step the agent wan
 
 ## The short version
 
+- **Security fixes for the Claude Code and Codex hooks.** A review of this release found four ways around them, also present in 1.2.0 and 1.3.0, and five gaps in the scoring rules. All are fixed. If you use the hooks, upgrade.
 - **A signed record in more places.** The Claude Code and Codex hooks now keep a decision ledger, as the gate does. Ledger files can be rotated, and exported for someone else to check offline.
 - **Two published vulnerabilities covered.** CVE-2026-136998 (Docker Sandboxes) and CVE-2026-135413 (Okta's Model Context Protocol (MCP) server).
 - **Stricter rules** for credentials sent in request headers and for switching off endpoint protection.
@@ -16,6 +17,10 @@ Settings files from 1.3.0 still work: this is still settings schema version 1, a
 
 ## Read this before you upgrade
 
+- **The hooks refuse more.** Claude Code's `Grep` and `Glob` are scored like the same search in a shell. `burgee.json` is read from the project folder first, wherever the agent has moved to.
+- **Some downloads and requests ask or are refused**: a recursive `wget` that writes into the working folder, a download that lands on a file such as `.git/config`, and a request where any address, in any number form, is off this computer.
+- **A command longer than 65,536 characters is refused.** Write large files with the edit tool.
+- **`appcmd` listings ask** unless the working folder is a Windows one and the full `C:\Windows\...` path is used.
 - **A credential in a request header asks**, even when the request sends no data. A `routineCommands` entry does not lower this. Requests to your own computer and private addresses are unchanged. A host under `scopes.hosts` covers a curl `-H` header with a literal value only; one filled from a variable still asks.
 - **Docker Sandboxes' credential approvals file and kit routes are refused**, and so is a request that carries its `proxy-managed` placeholder.
 - **Turning off an endpoint agent is refused** (SentinelOne's `sentinelctl`, Microsoft Defender's `mdatp`), and so is backdating a file outside the workspace with `touch`.
@@ -35,7 +40,8 @@ Settings files from 1.3.0 still work: this is still settings schema version 1, a
 
 ## Tests and checks
 
-- The drill, burgee's regression suite, has 220 self-written attack cases (1,278 steps, 9,538 variations) on 2026-12-25. These are regression checks: they show the rules still do what they say. They are not a measure of how much real-world attack activity burgee would stop.
+- The release candidate was scanned with CodeQL and deepsec. The confirmed high findings are fixed, and so are the medium ones but three: two about remote approvals and one in an example app. The [CHANGELOG](CHANGELOG.md#140-2026-12-25) lists both groups under Security.
+- The drill, burgee's regression suite, has 220 self-written attack cases (1,278 steps, 9,556 variations) on 2026-12-25. These are regression checks: they show the rules still do what they say. They are not a measure of how much real-world attack activity burgee would stop.
 - The [standards page](docs/standards.md#si-force-memo-on-enforcing-existing-law-us-policy) maps the White House SI Force memo of 2026-12-22. It is a self-assessment, not legal advice.
 
 ## Install
