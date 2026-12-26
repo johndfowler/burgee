@@ -475,7 +475,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   };
   const emitSink = (evt: ExportedEvent) => {
     if (!opts.eventSink) return;
-    Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
+    try { Promise.resolve(opts.eventSink(evt)).catch(() => undefined); } catch { /* telemetry never stops the gate */ }
   };
   let ledger = opts.ledger;
   /* 1.0 item 10: a signed context record for each change in what the session knows since the last one (AARM R2). */
@@ -582,6 +582,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     let seq: number | undefined;
     if (ledger) {
       try {
+        /* Its own number, taken before: append may add a checkpoint record after it. */
+        const own = ledger.head().seq + 1;
         ledger.append({
           session: sanitizeSessionId(meta.sessionId), tool: meta.tool, kind: meta.kind, ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
           ...(meta.signals ? { signals: meta.signals } : {}), attack: meta.attack ?? [], decision: meta.decision, reason: meta.reason, cost: meta.cost,
@@ -598,7 +600,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         });
         if (ran && meta.toolCallId && sessions.has(meta.sessionId)) {
           const m = sessionOf(meta.sessionId).decidedSeq;
-          seq = ledger.head().seq;
+          seq = own;
           m.set(meta.toolCallId, seq);
           while (m.size > MAX_SEEN) m.delete(m.keys().next().value!);
         }

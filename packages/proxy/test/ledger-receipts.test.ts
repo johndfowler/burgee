@@ -53,6 +53,25 @@ describe("the gate writes receipts", () => {
     /* context comes before the next decision */
     expect(r.findIndex((x) => x.type === "context")).toBeLessThan(r.findIndex((x) => x.type === "decision" && x.seq > dec[0]!.seq));
   });
+  it("an outcome names its decision, not the checkpoint written after it", async () => {
+    const path = tmp();
+    const ledger = openLedger({ path, keyFile: path + ".key", checkpointEvery: 1 });
+    const editor = pipe(), agent = pipe();
+    const done = runGate(editor.stream, agent.stream, { config: parseConfig({}), cwd: "/work/demo", realpath: (p) => p, ledger });
+    await agent.send(perm(1, "ls") as any);
+    await agent.until((x: any) => x.id === 1 && !("method" in x));
+    await agent.send(update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" }) as any);
+    await agent.close(); await editor.close(); await done;
+    const r = recs(path);
+    expect(r.find((x) => x.type === "outcome")!.decision).toBe(r.find((x) => x.type === "decision")!.seq);
+  });
+  it("an event sink that throws does not stop the gate", async () => {
+    const editor = pipe(), agent = pipe();
+    const done = runGate(editor.stream, agent.stream, { config: parseConfig({}), cwd: "/work/demo", realpath: (p) => p, eventSink: () => { throw new Error("down"); } });
+    await agent.send(perm(1, "ls") as any);
+    await agent.until((x: any) => x.id === 1 && !("method" in x));
+    await agent.close(); await editor.close(); await done;
+  });
   it("the parameter hash is keyed: another ledger key gives another hash for the same parameters", () => {
     const a = tmp(), b = tmp();
     const la = openLedger({ path: a, keyFile: a + ".key" }), lb = openLedger({ path: b, keyFile: b + ".key" });

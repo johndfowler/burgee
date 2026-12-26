@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hookLedgerPathsOf, parseConfig } from "../src/config.js";
-import { decideHook } from "../src/hook.js";
+import { decideHook, hookMain } from "../src/hook.js";
 import { closedLedgerFiles, openLedger, verifyLedger } from "../src/ledger.js";
 
 const CLI = resolve(import.meta.dirname, "../dist/cli.js");
@@ -108,6 +108,22 @@ describe("burgee hook with a ledger", () => {
     settings();
     for (const f of ["d.jsonl", "d.hooks.jsonl", "d.hooks.jsonl.lock", "d.jsonl.key", "d.jsonl.key.mldsa"])
       expect([f, decideHook("claude", event(`rm ${f}`), { home: "/home/user", env: {} }).tier]).toEqual([f, 3]);
+  });
+  it("exports a hook ledger whose gate ledger has no .jsonl ending, with the default keys", () => {
+    settings({ ledger: { path: "d" } });
+    hook(event("npm test"));
+    expect(spawnSync(process.execPath, [CLI, "ledger", "export", file, "--out", join(dir, "bundle")], { encoding: "utf8" })).toMatchObject({ status: 0, stderr: "" });
+  });
+  it("reads a character split between two chunks as it was sent", async () => {
+    settings();
+    const bytes = Buffer.from(event("cat \u{1F6A9}.txt"));
+    const at = bytes.indexOf(0xf0) + 2;
+    const hashes: string[] = [];
+    for (const parts of [[bytes], [bytes.subarray(0, at), bytes.subarray(at)]]) {
+      await hookMain(["claude"], { out: () => undefined, err: () => undefined }, (async function* () { yield* parts; })());
+      hashes.push(decisions().at(-1)!.paramsHash);
+    }
+    expect(hashes[0]).toBe(hashes[1]);
   });
   it("puts relative paths in burgee.json's folder, not the session's", () => {
     expect(hookLedgerPathsOf(parseConfig({ ledger: { path: "log/d.jsonl" } }), "/etc/burgee/burgee.json")).toEqual({ path: "/etc/burgee/log/d.hooks.jsonl", keyFile: "/etc/burgee/log/d.jsonl.key" });

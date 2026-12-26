@@ -10,7 +10,7 @@
    the keys you got another way with --ledger-key and --ledger-pq-key, and compare the head with one kept elsewhere.
    Offline: Node.js built-ins and burgee's own ledger code. */
 import { createHash, createPublicKey } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { ExportedDecisionSchema } from "./event-sink.js";
@@ -27,7 +27,8 @@ const USAGE = `Usage: burgee ledger export <ledger> --out <new folder> [--anchor
 `;
 
 const MANIFEST = "manifest.json", KEY = "ledger.key.pub", PQ_KEY = "ledger.key.mldsa.pub", ANCHORS = "anchors.jsonl", OCSF = "decisions.ocsf.jsonl";
-type LedgerFile = { name: string; n?: number; text: string };
+/* bytes: the file as found. Decoding a damaged file replaces the bytes that are not UTF-8, so copies are made from these. */
+type LedgerFile = { name: string; n?: number; text: string; bytes?: Buffer };
 type Manifest = {
   type: "burgee-ledger-export"; version: 1; burgee: string; exportedAt: string;
   verified: boolean; problem?: string;
@@ -36,12 +37,13 @@ type Manifest = {
   /* Every file in the folder but this one. */
   sha256: Record<string, string>;
 };
-const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const isMissing = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
 
 /* A rotated ledger's files, oldest first, then the live one. */
 export function readLedgerFiles(path: string): LedgerFile[] {
-  return [...closedLedgerFiles(path).map(({ file, n }) => ({ name: basename(file), n, text: readFileSync(file, "utf8") })), { name: basename(path), text: readFileSync(path, "utf8") }];
+  const read = (file: string) => { const bytes = readFileSync(file); return { name: basename(file), text: bytes.toString("utf8"), bytes }; };
+  return [...closedLedgerFiles(path).map(({ file, n }) => ({ ...read(file), n })), read(path)];
 }
 
 /* The last record's hash, as written. For a file that does not verify it is only what the file says. */
@@ -73,7 +75,8 @@ function exportLedger(path: string, v: Flags, io: LedgerIo): number {
   if (!v.out) { io.err(USAGE); return 2; }
   const files = readLedgerFiles(path);
   /* The hooks' ledger is signed with the keys of the gate's ledger beside it. */
-  const keys = path.replace(/\.hooks\.jsonl$/, ".jsonl") + ".key";
+  const main = path.replace(/\.hooks\.jsonl$/, "");
+  const keys = (main === path ? path : existsSync(`${main}.jsonl.key.pub`) ? `${main}.jsonl` : main) + ".key";
   const pem = createPublicKey(readFileSync(v["ledger-key"] ?? keys + ".pub", "utf8")).export({ type: "spki", format: "pem" }).toString();
   const hybrid = files.some((f) => f.text.includes(`"alg":"${HYBRID_ALG}"`));
   const jwk = hybrid ? mlDsaPublicJwk(parseMlDsaJwk(readFileSync(v["ledger-pq-key"] ?? keys + ".mldsa.pub", "utf8")).publicKey) : undefined;
@@ -82,8 +85,8 @@ function exportLedger(path: string, v: Flags, io: LedgerIo): number {
 
   /* The ML-DSA-65 key is pinned only when every file is hybrid: a rotated ledger may begin with an Ed25519-only file. */
   const set = verifyLedgerSet(files, { publicKeyPem: pem, ...(jwk && files.every((f) => f.text.includes(`"alg":"${HYBRID_ALG}"`)) ? { pqPublicKeyJwk: jwk } : {}) });
-  const out: Record<string, string> = { ...Object.fromEntries(files.map((f) => [f.name, f.text])), [KEY]: pem, ...(jwk ? { [PQ_KEY]: jwk } : {}), ...(anchors !== undefined ? { [ANCHORS]: anchors } : {}) };
-  if (Object.keys(out).length !== files.length + 1 + (jwk ? 1 : 0) + (anchors !== undefined ? 1 : 0)) throw new Error(`the ledger's file name is one the export uses itself: ${basename(path)}`);
+  const out: Record<string, string | Buffer> = { ...Object.fromEntries(files.map((f) => [f.name, f.bytes ?? f.text])), [KEY]: pem, ...(jwk ? { [PQ_KEY]: jwk } : {}), ...(anchors !== undefined ? { [ANCHORS]: anchors } : {}) };
+  if (Object.keys(out).length !== files.length + 1 + (jwk ? 1 : 0) + (anchors !== undefined ? 1 : 0) || OCSF in out) throw new Error(`the ledger's file name is one the export uses itself: ${basename(path)}`);
   let skipped = 0;
   if (v.ocsf) {
     const events: string[] = [];
@@ -121,10 +124,10 @@ function verifyExport(dir: string, v: Flags, io: LedgerIo): number {
   for (const [name, want] of Object.entries(m.sha256)) {
     /* The manifest is input from someone else: it may only name files in its own folder. */
     if (!/^[^/\\]+$/.test(name) || name === "." || name === "..") return broken("the manifest names a file outside its folder");
-    let t: string;
-    try { t = readFileSync(join(dir, name), "utf8"); } catch (e) { if (isMissing(e)) return broken(`${name} is missing`); throw e; }
+    let t: Buffer;
+    try { t = readFileSync(join(dir, name)); } catch (e) { if (isMissing(e)) return broken(`${name} is missing`); throw e; }
     if (sha256(t) !== want) return broken(`${name} does not match its SHA-256 in the manifest`);
-    text.set(name, t);
+    text.set(name, t.toString("utf8"));
   }
   const files: LedgerFile[] = [];
   for (const f of m.ledger) {

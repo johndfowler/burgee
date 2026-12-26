@@ -145,7 +145,7 @@ export function closedLedgerFiles(path: string): { file: string; n: number }[] {
   return names.flatMap((name) => {
     if (!name.startsWith(stem + ".") || !name.endsWith(ext)) return [];
     const num = name.slice(stem.length + 1, name.length - ext.length);
-    return /^\d{6}$/.test(num) && Number(num) > 0 ? [{ file: join(dirname(path), name), n: Number(num) }] : [];
+    return /^\d{6,}$/.test(num) && Number(num) > 0 ? [{ file: join(dirname(path), name), n: Number(num) }] : [];
   }).sort((a, b) => a.n - b.n);
 }
 function nameParts(path: string): { stem: string; ext: string } {
@@ -315,6 +315,7 @@ export function openLedger(o: LedgerOptions): Ledger {
   let version: number | undefined;
   let closed = false;
   const current = readIfExists(o.path);
+  let unended = current !== undefined && current.length > 0 && !current.endsWith("\n");
   if (current !== undefined) {
     const lines = linesOf(current);
     const first = lines[0], last = lines.at(-1);
@@ -353,7 +354,9 @@ export function openLedger(o: LedgerOptions): Ledger {
     const msg = Buffer.from(rec.hash as string, "hex");
     rec.sig = sign(null, msg, privateKey).toString("base64");
     if (pq) rec.pqSig = Buffer.from(backend.sign(msg, pq.seed, pq.publicKey)).toString("base64");
-    appendFileSync(o.path, JSON.stringify(rec) + "\n", { mode: 0o600 });
+    /* A last line that lost its newline (an editor, a copy) would otherwise run into this record. */
+    appendFileSync(o.path, (unended ? "\n" : "") + JSON.stringify(rec) + "\n", { mode: 0o600 });
+    unended = false;
     seq += 1; prev = rec.hash as string;
   };
   /* Rotate, or finish a rotation that stopped after the closing record. */

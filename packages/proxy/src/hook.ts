@@ -23,6 +23,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { actionClass, decidingRule, FACTS, scoreToolCall, toolLabel, type PlanCode, type Reason, type Signal, type ToolCallFacts } from "./core/index.js";
 import { effectiveOf, hookLedgerPathsOf, loadConfig, pennantPaths, planOf, type GateConfig } from "./config.js";
 import { sanitizeSessionId } from "./event-sink.js";
@@ -340,10 +341,13 @@ export async function hookMain(argv: readonly string[], io: HookIo, stdin: Async
   }
   let raw = "";
   try {
+    /* Decoded across chunks: a character split between two of them must not change the text that is scored. */
+    const utf8 = new StringDecoder("utf8");
     for await (const chunk of stdin) {
-      raw += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      raw += typeof chunk === "string" ? chunk : utf8.write(chunk);
       if (raw.length > MAX_HOOK_INPUT) break;
     }
+    raw += utf8.end();
   } catch { io.err("burgee: could not read the hook input; refused (fail closed)\n"); return 2; }
   let a: HookAnswer;
   try {

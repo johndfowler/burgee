@@ -42,6 +42,7 @@ describe("@johndfowler/burgee-viewer safety & Token Pass invariants", () => {
   });
 
   it("rejects free-text commands or paths on /api/explain and never downgrades deterministic signals", () => {
+    expect(ExplainInputSchema.shape.model.safeParse(DEFAULT_TOKEN_PASS_MODEL).success).toBe(true);
     const valid = ExplainInputSchema.parse({
       tool: "shell",
       kind: "execute",
