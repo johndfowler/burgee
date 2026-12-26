@@ -150,7 +150,7 @@ describe("eventSink zero-content isolation & remote helpers", () => {
       const url = String(input);
       seen.push({ url, auth: new Headers(init?.headers).get("authorization") });
       if (url.endsWith("/api/approvals")) {
-        return Response.json({ status: "pending", id: "abc", statusUrl: "/api/approvals/wrun_1" }, { status: 202 });
+        return Response.json({ status: "pending", id: "0b5c1f6e-8a51-4c5e-9d0a-6a1f0f2f7c11", statusUrl: "/api/approvals/wrun_1" }, { status: 202 });
       }
       polls += 1;
       return Response.json(polls < 2 ? { status: "pending" } : { status: "resolved", outcome: "allow_once" });
@@ -161,7 +161,7 @@ describe("eventSink zero-content isolation & remote helpers", () => {
       onPending: (id) => pendingIds.push(id),
     });
     expect(await handler(PROMPT)).toBe("allow_once");
-    expect(pendingIds).toEqual(["abc"]);
+    expect(pendingIds).toEqual(["0b5c1f6e-8a51-4c5e-9d0a-6a1f0f2f7c11"]);
     expect(seen.map((s) => s.url)).toEqual([
       "https://viewer.example.test/api/approvals",
       "https://viewer.example.test/api/approvals/wrun_1",

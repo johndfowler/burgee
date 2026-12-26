@@ -98,7 +98,7 @@ Pennants are signed with a **dedicated Pennant key**: an Ed25519 key used for no
 
 ### The pinned key
 
-This build pins one key (on main since 2026-12-18; it ships in the next release):
+This build pins one key (since 1.3.0):
 
 | Key id | Public key (base64 SPKI DER) |
 | --- | --- |

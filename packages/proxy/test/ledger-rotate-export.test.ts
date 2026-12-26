@@ -28,6 +28,16 @@ const use = (n: number, over: Partial<LedgerOptions> = {}) => {
 const set = () => [...closedLedgerFiles(live).map((c) => ({ name: c.file, n: c.n, text: read(c.file) })), { name: live, text: read(live) }];
 
 describe("rotation", () => {
+  it("continues a file whose last line lost its newline on a new line", () => {
+    use(1);
+    writeFileSync(live, read(live).trimEnd());
+    use(1);
+    expect(verifyLedger(read(live))).toMatchObject({ ok: true, decisions: 2 });
+  });
+  it("still finds closed files past number 999999", () => {
+    writeFileSync(join(dir, "d.999999.jsonl"), ""); writeFileSync(join(dir, "d.1000000.jsonl"), "");
+    expect(closedLedgerFiles(live).map((c) => c.n)).toEqual([999999, 1000000]);
+  });
   it("closes a full file when the next run starts, and links the new file to its last record", () => {
     use(5);
     expect(readdirSync(dir).filter((f) => f.endsWith(".jsonl"))).toEqual(["d.jsonl"]);
@@ -163,6 +173,13 @@ describe("burgee ledger export and verify", () => {
     expect(make().status).toBe(1);
     expect(JSON.parse(read(join(out(), "manifest.json")))).toMatchObject({ verified: false, problem: expect.stringContaining("edited") });
     expect(run("ledger", "verify", out()).status).toBe(1);
+  });
+  it("copies a damaged file byte for byte", () => {
+    use(1);
+    const damaged = Buffer.concat([readFileSync(live), Buffer.from([0xff, 0xfe, 0x0a])]);
+    writeFileSync(live, damaged);
+    expect(make().status).toBe(1);
+    expect(readFileSync(join(out(), "d.jsonl")).equals(damaged)).toBe(true);
   });
   it("never writes into a folder that exists", () => {
     use(1); make();

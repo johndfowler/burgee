@@ -50,7 +50,7 @@ node packages/proxy/dist/cli.js --version
 node packages/proxy/dist/cli.js -- fx acp --ask      # needs fx installed
 ```
 
-A build from `main` reports the last released version (`--version` prints `1.3.0` until the release pull request bumps it), even when its rules are newer; `git log -1` tells you which commit you built. What changed since the release: `changes/unreleased/` and [UPGRADING.md](UPGRADING.md).
+A build from `main` reports the last released version (`--version` prints `1.4.0` until the release pull request bumps it), even when its rules are newer; `git log -1` tells you which commit you built. What changed since the release: `changes/unreleased/` and [UPGRADING.md](UPGRADING.md).
 
 `--help` and `--version` answer before the rest of the gate loads; the AI SDK loads only with `--remote`, and the OpenTelemetry SDK only with `--trace-file`. `@johndfowler/burgee/dial` (`dist/dial.js`) is the policy dial alone (presets, scopes, the declared plan, the drill's intent token check) without the protocol, model, or tracing SDKs; the drill, the held-out check, and the ATT&CK map import it.
 

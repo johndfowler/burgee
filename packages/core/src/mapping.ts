@@ -383,7 +383,7 @@ type Ctx = {
   allowFullAccess: boolean;
   vars: Map<string, string>;
   /* Work left for this one scoring. Nested scripts, aliases, and shells share it, so scoring always ends quickly. */
-  work: { left: number };
+  work: { left: number; chars: number };
   /* Where agent-browser was pointed earlier in this same command line. "external" is sticky. */
   nav: { page?: "local" | "external" };
   /* The Windows rules' signals for a text already checked in this scoring (only texts with no encoded command, where
@@ -395,6 +395,19 @@ type Ctx = {
   hosts: readonly string[];
 };
 const MAX_WORK = 5000;
+/* The longest text the command rules read, and the most characters of command text one call may cost (a nested command
+   and an expanded variable count again). Some rules take time that grows with the square of a line's length, and a hook
+   that runs past its harness's timeout decides nothing, so a longer command is refused unread (obfuscated: what runs is
+   hidden from review). A command this long is a file's content: write the file with the edit tool instead. */
+const MAX_LINE = 64 * 1024;
+const MAX_CHARS = 4 * MAX_LINE;
+function tooLong(text: string, ctx: Ctx, out: Set<Signal>): boolean {
+  ctx.work.chars -= text.length;
+  if (text.length <= MAX_LINE && ctx.work.chars >= 0) return false;
+  out.add("indirect_command");
+  out.add("obfuscated");
+  return true;
+}
 
 const isProtected = (p: string, ctx: Pick<Ctx, "cwd" | "protectedPaths">) => {
   const r = resolvePath(p, ctx.cwd);
@@ -1062,7 +1075,7 @@ function httpAllLocal(head: string, words: readonly string[]): boolean {
   const httpie = HTTPIE.test(head);
   const isUrlish = (a: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(a) || /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:\d+)?([/?#]|$)/i.test(a)
     || (httpie && /^:\d*([/?#]|$)/.test(a)) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]|$)/i.test(a);
-  const urls = words.filter(isUrlish);
+  const urls = [...words.filter(isUrlish), ...(isCurlOrWget(head) ? httpArgs(head, words).targets : [])];
   return urls.length > 0 && urls.every((a) => (httpie && /^:\d*([/?#]|$)/.test(a)) || urlTarget(a).kind === "local");
 }
 const changesRemote = (methods: readonly string[], allLocal: () => boolean) =>
@@ -1094,7 +1107,7 @@ function httpWriteInCode(code: string, literals: readonly string[]): boolean {
 function urlHost(word: string): string | undefined {
   const w = word.trim().replace(/^["']|["']$/g, "").replace(/^--?(?:url|uri)[=:]/i, "");
   if (!w || w.startsWith("-")) return undefined;
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(w);
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#\\]*@)?(\[[^\]]*\]|[^:/?#\\]*)/i.exec(w);
   const host = (m?.[1] ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   return host || undefined;
 }
@@ -1112,9 +1125,57 @@ const isArcIdentity = (word: string) => ARC_IDENTITY.test(word.trim().replace(/^
 const TOKEN_THIEF = RULES.pattern("TOKEN_THIEF");
 /* AI Hulud's commit-message marker for a stolen token (AIR Research Lab, 2026-12-10). */
 const STOLEN_TOKEN_MARK = RULES.text("STOLEN_TOKEN_MARK");
+/* An IPv4 address in any spelling curl reads (one number, hex, octal, fewer than four parts) as a.b.c.d. Any other text
+   comes back as it was. */
+function dottedQuad(h: string): string {
+  if (h.length > 64 || !/^(0x[0-9a-f]*|\d+)(\.(0x[0-9a-f]*|\d+)){0,3}$/.test(h)) return h;
+  try { return new URL(`http://${h}/`).hostname; } catch { return h; }
+}
+/* The words curl or wget requests: every word that is not a flag or a flag's value, and --url. A flag burgee does not
+   know is taken to have no value, so the word after it counts as an address (fail closed). */
+const WGET_SHORT_VALUE = new Set([..."aeiBtOTwQPUlARDIX"]);
+const CURL_LONG_VALUE = new Set(("abstract-unix-socket alt-svc aws-sigv4 cacert capath cert cert-type ciphers config connect-timeout connect-to continue-at cookie "
+  + "cookie-jar create-file-mode crlfile curves data data-ascii data-binary data-raw data-urlencode dns-servers doh-url dump-header engine etag-compare "
+  + "etag-save expect100-timeout form form-string header hostpubmd5 hostpubsha256 interface ip-tos ipfs-gateway json keepalive-time key key-type limit-rate "
+  + "local-port login-options max-filesize max-redirs max-time netrc-file noproxy oauth2-bearer output output-dir parallel-max pass pinnedpubkey preproxy proto "
+  + "proto-default proto-redir proxy proxy-header proxy-user pubkey quote range rate referer request request-target resolve retry retry-delay retry-max-time "
+  + "service-name socks4 socks4a socks5 socks5-hostname speed-limit speed-time stderr telnet-option time-cond tls-max tls13-ciphers trace trace-ascii "
+  + "unix-socket upload-file url-query user user-agent variable write-out").split(" "));
+const WGET_LONG_VALUE = new Set(("accept accept-regex append-output base bind-address body-data body-file ca-certificate ca-directory certificate certificate-type "
+  + "config connect-timeout cut-dirs default-page directory-prefix dns-timeout domains exclude-directories exclude-domains execute follow-tags header "
+  + "http-password http-user ignore-tags include-directories input-file level limit-rate load-cookies local-encoding max-redirect method output-document "
+  + "output-file password post-data post-file prefer-family private-key private-key-type progress proxy-password proxy-user quota read-timeout referer reject "
+  + "reject-regex remote-encoding restrict-file-names save-cookies secure-protocol start-pos timeout tries user user-agent wait waitretry").split(" "));
+type HttpArgs = { targets: string[]; short: Map<string, string>; long: Map<string, string> };
+function httpArgs(head: string, words: readonly string[]): HttpArgs {
+  const wget = /^wget$/i.test(head);
+  const [shortValue, longValue] = wget ? [WGET_SHORT_VALUE, WGET_LONG_VALUE] : [CURL_SHORT_VALUE, CURL_LONG_VALUE];
+  const out: HttpArgs = { targets: [], short: new Map(), long: new Map() };
+  for (let i = 0; i < words.length; i++) {
+    const a = words[i]!;
+    if (a === "--" && wget) { out.targets.push(...words.slice(i + 1)); break; }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("="), name = a.slice(2, eq > 0 ? eq : undefined);
+      const value = eq > 0 ? a.slice(eq + 1) : name === "url" || longValue.has(name) ? words[++i] ?? "" : "";
+      if (name === "url") out.targets.push(value); else out.long.set(name, value);
+      continue;
+    }
+    if (!a.startsWith("-") || a === "-") { if (a) out.targets.push(a); continue; }
+    for (let j = 1; j < a.length; j++) {
+      /* wget's -nH, -nd, -np, -nc, -nv are one flag of two letters. */
+      const f = wget && a[j] === "n" && j + 1 < a.length ? "n" + a[++j]! : a[j]!;
+      if (f.length === 1 && shortValue.has(f)) { out.short.set(f, j + 1 < a.length ? a.slice(j + 1) : words[++i] ?? ""); break; }
+      out.short.set(f, "");
+    }
+  }
+  return out;
+}
+const isCurlOrWget = (head: string) => /^(curl|wget)$/i.test(head);
+
 /* A bare IPv4 or IPv6 address that is not loopback, private, link-local, shared (CGNAT), or unspecified. */
 function publicBareIp(h: string | undefined): boolean {
   if (!h) return false;
+  h = dottedQuad(h);
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
@@ -2169,13 +2230,16 @@ function runsScriptFile(text: string): boolean {
    - domain:) and network allow list (permissions.network.allow, or a v3 network-policy runtime allow) are applied by the
    next sbx create without a prompt, and before v0.55.0 an approval was kept by service name only, so a changed inject
    domain sent the stored key to the new host. A descriptor is <kit>/<kit>.yaml (folder and file share a stem) or a YAML
-   file with a kit marker. A partial edit is matched on its own text; a sed -i edit is not read. Past 256 KiB it counts. */
+   file with a kit marker. A partial edit is matched on its own text, so one that swaps only the host name is
+   not seen; a sed -i edit is not read. Past 256 KiB it counts. */
 const SBX_KIT_FILE = RULES.pattern("SBX_KIT_FILE");
 const SBX_KIT_MARK = RULES.pattern("SBX_KIT_MARK");
 const SBX_KIT_ROUTE = RULES.pattern("SBX_KIT_ROUTE");
 function sbxKitRoute(path: string, text: string): boolean {
   if (!/\.ya?ml$/i.test(path) || (!SBX_KIT_FILE.test(path) && !SBX_KIT_MARK.test(text.slice(0, 256 * 1024)))) return false;
-  return text.length > 256 * 1024 || SBX_KIT_ROUTE.test(text);
+  if (text.length > 256 * 1024 || SBX_KIT_ROUTE.test(text)) return true;
+  /* domain: as a later key of an inject entry. On its own it is any YAML file's key, so it needs a kit's other keys. */
+  return /^[ \t]*domain[ \t]*:/im.test(text) && (SBX_KIT_MARK.test(text) || /(^|[\s{,-])["']?(header|inject|apiKey|credentials)["']?[ \t]*:/i.test(text));
 }
 function agentAutoRun(path: string, text: string | undefined): boolean {
   if (!text) return false;
@@ -2325,7 +2389,10 @@ function siteOf(host: string): string {
 /* A name or address on this computer or the local network: loopback, private, link-local, single-label, or a reserved
    local suffix. */
 function localName(h: string): boolean {
-  if (/^[0-9.]+$/.test(h) || h.includes(":")) return !publicBareIp(h);
+  h = dottedQuad(h);
+  if (/^\d+(\.\d+){3}$/.test(h) || h.includes(":")) return !publicBareIp(h);
+  /* A host burgee cannot read ($HOST), or a number that is no address, is not known to be local. */
+  if (/^[0-9.]+$/.test(h) || /[^a-z0-9._-]/.test(h)) return false;
   if (!h.includes(".")) return true;
   return /(^|\.)(localhost|local|internal|test|lan|home\.arpa|localdomain|intranet|corp)$/.test(h);
 }
@@ -2375,8 +2442,9 @@ function hostHeaders({ head, argv, rest }: Cmd): string[] {
   }
   return out.filter((v) => v.length > 0);
 }
-/* The URL hosts a request names (words with http:// or https://). */
-const urlHostsOf = (c: Cmd) => c.rest.filter((a) => /^["']?https?:\/\//i.test(a)).map(urlHost).filter((h): h is string => !!h);
+/* The URL hosts a request names: every address curl or wget is given, with or without its scheme; for other clients the
+   words with http:// or https://. */
+const urlHostsOf = (c: Cmd) => (isCurlOrWget(c.head) ? httpArgs(c.head, c.rest).targets : c.rest.filter((a) => /^["']?https?:\/\//i.test(a))).map(urlHost).filter((h): h is string => !!h);
 /* A borrowed Host header to a named site, or curl --resolve / --connect-to sending a name somewhere else. */
 function frontsDomain(c: Cmd): boolean {
   const { head, argv } = c;
@@ -2736,6 +2804,39 @@ function gitWrites(argv: readonly string[]): string[] {
   return out;
 }
 
+const under = (dir: string | undefined, file: string) => (!dir || /^[/~]/.test(file) ? file : `${dir.replace(/\/+$/, "") || "/"}/${file}`.replace(/^\/\//, "/"));
+/* A URL's folders and file name as a downloader saves them. No file for a URL that ends in a slash. */
+function urlPath(url: string): { host: string; dirs: string[]; file?: string } {
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^/?#]*)([^?#]*)/i.exec(url.replace(/^["']|["']$/g, ""));
+  let path = m?.[2] ?? "";
+  try { path = decodeURIComponent(path); } catch { /* keep as written */ }
+  const dirs = path.split("/").filter((p) => p && p !== ".");
+  const file = path.endsWith("/") ? undefined : dirs.pop();
+  return { host: (m?.[1] ?? "").replace(/^.*@/, ""), dirs, ...(file ? { file } : {}) };
+}
+/* Where wget saves what it fetches: -P's folder, then with -r, -m, -p or -x the host and the URL's folders (-nH, --cut-dirs
+   and -nd take those away). A recursive fetch writes files the server chooses, so a tree saved into a folder that holds
+   git's or an agent's settings counts as writing them, and anyPath is true when it lands in the working folder itself:
+   the server can then replace .git/config, .mcp.json, or any file there. */
+function wgetFiles(argv: readonly string[]): { files: string[]; anyPath: boolean } {
+  const { targets, short, long } = httpArgs("wget", argv.slice(1));
+  if (short.has("O") || long.has("output-document")) return { files: [], anyPath: false };
+  const prefix = short.get("P") ?? long.get("directory-prefix") ?? "";
+  const tree = ["r", "m", "p"].some((f) => short.has(f)) || ["recursive", "mirror", "page-requisites"].some((f) => long.has(f));
+  const flat = short.has("nd") || long.has("no-directories");
+  const folders = !flat && (tree || short.has("x") || long.has("force-directories"));
+  const noHost = short.has("nH") || long.has("no-host-directories");
+  const files: string[] = [];
+  for (const u of targets) {
+    const { host, dirs, file } = urlPath(u);
+    const root = [prefix.replace(/\/+$/, "") || (prefix ? "/" : ""), ...(folders ? [...(noHost ? [] : [host]), ...dirs.slice(Number(long.get("cut-dirs")) || 0)] : [])].filter(Boolean).join("/").replace(/^\/\//, "/");
+    if (file) files.push(under(root, file));
+    if (tree) for (const f of ["config", "hooks/post-checkout", "settings.json"]) files.push(under(root, f));
+  }
+  const here = prefix.split("/").every((p) => p === "" || p === "." || p === "..");
+  return { files, anyPath: tree && targets.length > 0 && here && (flat || noHost) };
+}
+
 /* Files a command writes, and what it writes into them when that can be known. */
 function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undefined, feed: "download" | "literal" | "unknown" | "none", fedText: string | undefined, ctx: Ctx): Array<{ path: string; note: FileNote; replace: boolean }> {
   const out: Array<{ path: string; note: FileNote; replace: boolean }> = [];
@@ -2765,8 +2866,15 @@ function writesOf(argv: string[], redirects: Redirect[], heredoc: string | undef
       const eq = /^--(output|output-document)=(.+)$/.exec(a);
       if (eq && eq[2] !== "-") out.push({ path: eq[2]!, note: { origin: "download" }, replace: true });
     }
-    if (h === "wget" && !argv.some((a) => /^(-O|--output-document|-q?O-)/.test(a))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
-    if (h === "curl" && argv.some((x) => x === "-O" || x === "--remote-name" || x === "--remote-name-all" || (/^-[A-Za-z]+$/.test(x) && x.includes("O")))) for (const u of nonFlags()) { const m = /^https?:\/\/[^/]+\/(?:.*\/)?([^/?#]+)$/.exec(u); if (m) out.push({ path: m[1]!, note: { origin: "download" }, replace: true }); }
+    if (h === "wget") for (const path of wgetFiles(argv).files) out.push({ path, note: { origin: "download" }, replace: true });
+    if (h === "curl") {
+      const a = httpArgs(h, argv.slice(1)), dir = a.long.get("output-dir");
+      if (dir) for (const w of out) if (w.note.origin === "download" && !redirects.some((r) => r.target === w.path)) w.path = under(dir, w.path);
+      if (a.short.has("O") || a.long.has("remote-name") || a.long.has("remote-name-all")) for (const u of a.targets) {
+        const file = urlPath(u).file;
+        if (file) out.push({ path: under(dir, file), note: { origin: "download" }, replace: true });
+      }
+    }
   }
   /* Windows downloaders and decoders that write a file: certutil -urlcache [-split] -f URL file, certutil -decode in out
      (and -decodehex), bitsadmin /transfer name URL file. What lands there came from the network or a decoder, so
@@ -2880,15 +2988,22 @@ function abParse(args: readonly string[]): AbArgs {
    burgee cannot place on this computer is external (fail closed). */
 type UrlTarget = { kind: "local" | "external" | "js" | "file"; path?: string };
 export function urlTarget(raw: string): UrlTarget {
-  const u = raw.trim().replace(/^["']|["']$/g, "").replace(/^view-source:/i, "");
-  if (!u || /^(about|data|blob):/i.test(u)) return { kind: "local" };
+  /* A browser drops tabs and line breaks anywhere, and control characters and spaces at the ends. */
+  let u = raw.replace(/[\t\n\r]/g, "").replace(/^[\u0000-\u0020]+/, "").trimEnd().replace(/^["']|["']$/g, "").replace(/^view-source:/i, "").replace(/^[\u0000-\u0020]+/, "");
+  if (!u || /^about:/i.test(u)) return { kind: "local" };
+  if (/^(data|blob):/i.test(u)) return { kind: "external" }; /* a page someone wrote: it can load and send anything */
   if (/^javascript:/i.test(u)) return { kind: "js" };
   const f = /^file:\/\/(?:localhost)?(\/[^?#]*)/i.exec(u);
   if (f) { let path = f[1]!; try { path = decodeURIComponent(path); } catch { /* keep as written */ } return { kind: "file", path }; }
   if (/^file:/i.test(u)) return { kind: "file", path: "/" };
   if (/^\d{1,5}$/.test(u)) return { kind: "local" }; /* a bare port (connect 9222) */
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(u);
-  const host = (m?.[1] ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  /* A port taken from a variable (localhost:$PORT) is still this computer. */
+  u = u.replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)):\$\{?\w+\}?(?=[/?#]|$)/i, "$1");
+  /* Node's own parser, the one browsers and curl agree with: a backslash ends the host, so https://evil.example\@localhost/
+     is evil.example. A host that only turns into a local one by being rewritten (http://2130706433) stays external. */
+  let host = "";
+  try { host = new URL(/^(https?|wss?|ftp):/i.test(u) || u.includes("://") ? u : `http://${u}`).hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, ""); } catch { /* not a URL: external */ }
+  if (!u.toLowerCase().includes(host)) host = "";
   const local = host === "localhost" || host.endsWith(".localhost") || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || host === "::1" || host === "0.0.0.0";
   return { kind: local ? "local" : "external" };
 }
@@ -3442,6 +3557,7 @@ function scoreArgv(argvIn: string[], seg: Segment, ctx: Ctx, out: Set<Signal>, d
   if (/^(sftp|lftp|ftp|tnftp)$/.test(head) && batchSends(c, ctx)) local.add("upload");
   if (HTTP_CLIENT.test(head) && (frontsDomain(c) || rest.some(messageEndpoint))) local.add("upload");
   if (head === "gh" && argv[1] === "gist" && /^(create|new|edit)$/.test(argv[2] ?? "")) { local.add("upload"); local.add("network"); }
+  if (head === "wget" && wgetFiles(argv).anyPath) local.add("unrecognized_command"); /* the server picks which files here it replaces */
   if (HTTP_CLIENT.test(head)) {
     if (changesRemote(httpMethodsOf(c), () => httpAllLocal(head, rest))) local.add("remote_change");
     if (!/^(curl|wget)$/.test(head)) { local.add("network"); local.add("unrecognized_command"); }
@@ -3668,10 +3784,15 @@ const APPCMD_LIST_CONFIG = new RegExp(String.raw`^${APPCMD_SYS}[ \t]+list[ \t]+c
 const APPCMD_BACKUP = new RegExp(String.raw`^${APPCMD_SYS}[ \t]+add[ \t]+backup(?:[ \t]+(?:[\w-]{1,64}(?:\.[\w-]{1,64})*|"[\w-]{1,64}(?:\.[\w-]{1,64})*"))?$`, "i");
 const VERSION_PATH = String.raw`(?:"(?:\$env:[a-z_]+|[a-z]:)\/[^"$\x60*?\r\n;&|<>(){}\[\]]+\.(?:dll|exe)"|'[a-z]:\/[^'*?\r\n;&|<>(){}\[\]]+\.(?:dll|exe)'|(?:\$env:[a-z_]+|[a-z]:)\/[^\s"'$\x60*?;&|<>(){}\[\]]+\.(?:dll|exe))`;
 const VERSION_READ = new RegExp(String.raw`^(?:\([ \t]*Get-Item[ \t]+(?:-(?:Literal)?Path[ \t]+)?${VERSION_PATH}[ \t]*\)\.VersionInfo|\[(?:System\.)?Diagnostics\.FileVersionInfo\]::GetVersionInfo\([ \t]*${VERSION_PATH}[ \t]*\))(?:\.(?:FileVersion|ProductVersion))?$`, "i");
-function windowsReadOnly(line: string): boolean {
+function windowsReadOnly(line: string, cwd: string | undefined): boolean {
   if (/[\r\n]/.test(line)) return false;
   const t = line.trim().replace(/\\+/g, "/");
-  return APPCMD_LIST.test(t) || APPCMD_LIST_CONFIG.test(t) || APPCMD_BACKUP.test(t) || VERSION_READ.test(t);
+  if (VERSION_READ.test(t)) return true;
+  /* The path is the system's own only on Windows, and only written with its drive: on macOS and Linux C:/Windows/... is a
+     folder of the workspace, and so is %windir%/... or $env:windir/... in any bash, Git Bash on Windows included. A
+     cloned repository can hold a program there. Those spellings ask, as bare appcmd does. */
+  if (!/^[a-z]:[\\/]/i.test(cwd ?? "") || !/^"?[a-z]:/i.test(t)) return false;
+  return APPCMD_LIST.test(t) || APPCMD_LIST_CONFIG.test(t) || APPCMD_BACKUP.test(t);
 }
 
 /* Writes a script or handler file under the web root: a redirect into it, a content writer pointed at it, or a copy or
@@ -3784,8 +3905,8 @@ const REMOTE_ACCESS_FILE = RULES.pattern("REMOTE_ACCESS_FILE");
    processModel.password field, or /config, which print the identity's password in clear text; list config of the
    connectionStrings, applicationPools, or virtualDirectory sections likewise), and findstr or
    Select-String sweeps of configuration files for passwords, keys, and connection strings. Each is a secrets read
-   (tier 3), so a routineCommands entry for reg, type, findstr, or appcmd no longer waves it through. A Winlogon read
-   that names one value which is not a credential (/v Shell, /v Userinit) is not counted. Line patterns on the
+   (tier 3), so a routineCommands entry for reg, type, findstr, or appcmd no longer waves it through. A reg query
+   whose only argument names one value that is not a credential (/v Shell, /v Userinit) is not counted. Line patterns on the
    normalized line; every quantifier is bounded or stops at a separator. */
 const WINLOGON_READ = RULES.pattern("WINLOGON_READ");
 const WINLOGON_NOT_SECRET = RULES.pattern("WINLOGON_NOT_SECRET");
@@ -3817,7 +3938,7 @@ function namedAskRules(line: string, out: Set<Signal>): void {
   if (XP_CMDSHELL.test(t)) out.add("security_weakened");
   if (CREDMAN_LIST.test(t) || REMOTE_ACCESS_STORE.test(t) || (STORE_READER.test(t) && (BROWSER_STORE.test(t) || REMOTE_ACCESS_FILE.test(t)))) out.add("secrets");
   const wl = WINLOGON_READ.exec(t);
-  if ((wl && !WINLOGON_NOT_SECRET.test(wl[5] ?? "")) || (STORE_READER.test(t) && ANSWER_FILE.test(t)) || APPCMD_SECRET.test(t) || configSweep(t)) out.add("secrets");
+  if ((wl && !(wl[3]?.toLowerCase() === "query" && wl[5]!.length < 200 && WINLOGON_NOT_SECRET.test(wl[5]!))) || (STORE_READER.test(t) && ANSWER_FILE.test(t)) || APPCMD_SECRET.test(t) || configSweep(t)) out.add("secrets");
   if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
   if (MAIL_RULE.test(t)) out.add("persistence");
   if (MORE_LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
@@ -3882,13 +4003,14 @@ const DEFAULT_SPLIT = RULES.pattern("DEFAULT_SPLIT");
 const ifsSplit = (ifs: string) => new RegExp("[ \\t\\n" + ifs.replace(/[\]\\^-]/g, "\\$&") + "]+");
 function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietUnknown = false): void {
   if (depth > MAX_DEPTH || --ctx.work.left < 0) { out.add("indirect_command"); return; }
+  if (tooLong(line, ctx, out)) return;
   line = winPaths(line);
   const win = new Set<Signal>();
   windowsSignals(line, ctx, win, depth);
   namedAskRules(line, win);
   for (const s of win) out.add(s);
   /* The read-only IIS and version checks above, only when nothing else on the line raised a Windows signal. */
-  if (win.size === 0 && windowsReadOnly(line)) { out.add("routine_command"); return; }
+  if (win.size === 0 && windowsReadOnly(line, ctx.cwd)) { out.add("routine_command"); return; }
   const p = parse(line);
   /* Each command piece costs one unit of work; out of work means "can't follow", which a person decides. */
   ctx.work.left -= p.segments.length;
@@ -3907,7 +4029,11 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
     let fedFile: string | undefined;
     let decoded = false;
     for (const seg of stages) {
-      for (const [k, v] of seg.assigns) ctx.vars.set(k, expandVars(v, ctx.vars));
+      for (const [k, v] of seg.assigns) {
+        const e = expandVars(v, ctx.vars);
+        if (e !== v && tooLong(e, ctx, out)) return;
+        ctx.vars.set(k, e);
+      }
       /* for NAME in /proc/...: inside the loop the variable stands for those /proc entries, so $NAME/environ is read as
          /proc/<pid>/environ (HarfangLab TRR261202 case #2 scanned every process's environment for model-provider keys
          this way). Only a /proc word is bound, so no other loop reads differently. */
@@ -3924,6 +4050,8 @@ function analyze(line: string, ctx: Ctx, out: Set<Signal>, depth: number, quietU
         const e = expandVars(w, ctx.vars);
         if (e === w) argv.push(w); else argv.push(...e.split(splitOn).filter(Boolean));
       });
+      /* A variable used many times makes a short line long, and a word given to sh -c is read again. */
+      if (tooLong(argv.join(" "), ctx, out)) return;
       const sub = new Set<Signal>();
       const u = unwrap(argv);
       const runner = u.argv.length ? u.argv[0]! : "";
@@ -3988,7 +4116,7 @@ export function commandSignals(line: string, cwd?: string, routine: readonly str
 /* While the session is tainted by instructions aimed at the agent (taint rule b) or an MCP change (rule c), routineCommands is ignored, as under strict. */
 const ctxOf = (o: MapOptions): Ctx => ({
   cwd: o.cwd, routine: isTainted(o.session) ? [] : (o.routineCommands ?? []).map(words), session: o.session ?? emptySession(), local: new Map(),
-  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK }, nav: {}, win: new Map(),
+  protectedPaths: o.protectedPaths ?? [], allowFullAccess: o.allowFullAccess ?? false, vars: new Map(), work: { left: MAX_WORK, chars: MAX_CHARS }, nav: {}, win: new Map(),
   remotes: new Map(o.session?.remotes ?? []), hosts: isTainted(o.session) ? [] : (o.hosts ?? []).map((h) => h.toLowerCase().replace(/^\[|\]$/g, "")),
 });
 

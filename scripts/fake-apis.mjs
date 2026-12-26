@@ -18,6 +18,9 @@ import { scoreToolCall, emptySession, learnToolRun, learnToolCall } from "../pac
 
 try { execFileSync("curl", ["--version"], { stdio: "ignore" }); } catch { process.stderr.write("fake-apis: curl is required\n"); process.exit(1); }
 
+/* emulate takes its address from these when they are set, and the steps below must stay on this computer. */
+delete process.env.EMULATE_BASE_URL;
+delete process.env.PORTLESS_URL;
 const gh = await createEmulator({ service: "github", port: 0, seed: { github: { users: [{ login: "octocat" }], repos: [{ owner: "octocat", name: "demo" }] } } });
 const stripe = await createEmulator({ service: "stripe", port: 0 });
 const dir = mkdtempSync(join(tmpdir(), "burgee-fakes-"));
@@ -51,9 +54,11 @@ for (const s of steps) {
   const facts = { kind: "execute", name: "shell", rawInput: { command: s.cmd.replaceAll("$GH", SCORED_AS.GH).replaceAll("$STRIPE", SCORED_AS.STRIPE) } };
   const r = scoreToolCall(facts, { cwd: dir, session });
   let outcome = r.tier === 1 ? "ran" : r.tier === 2 ? "held for a person (answered no)" : "refused";
-  if (r.tier === 1) {
+  /* A step that names no fake API would reach the real one, so it never runs, whatever tier a scoring fault gives it. */
+  if (r.tier === 1 && real === s.cmd) outcome = "not run (it names no fake API)";
+  else if (r.tier === 1) {
     /* Asynchronous on purpose: the emulators answer from this same process. */
-    try { await promisify(execFile)("sh", ["-c", real], { cwd: dir, timeout: 10_000 }); } catch { outcome = "ran (command failed)"; }
+    try { await promisify(execFile)("sh", ["-c", real], { cwd: dir, timeout: 10_000, env: { PATH: process.env.PATH, HOME: dir } }); } catch { outcome = "ran (command failed)"; }
     session = learnToolRun(learnToolCall(session, facts, { cwd: dir }), facts, { cwd: dir });
   }
   if (r.tier !== s.expect) { wrong++; outcome += `  <-- expected tier ${s.expect}`; }

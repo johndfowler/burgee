@@ -106,30 +106,39 @@ describe("running code from a repository that was just cloned", () => {
    unasked, but only as a whole line in these exact shapes. Every look-alike below is pinned to the tier and signals it
    had on main before the change (b3a0abd), so a compound or mutating form can never ride the loosening. A later rule may
    only raise one: since 2026-12-16 the listings that print a password or connection string are secrets (tier 3). */
+const FULL = "C:\\Windows\\System32\\inetsrv\\appcmd.exe";
 const APPCMD = "%windir%\\system32\\inetsrv\\appcmd.exe";
 const VERSION = '(Get-Item "$env:WINDIR\\Microsoft.NET\\Framework64\\v4.0.30319\\System.Web.dll").VersionInfo.FileVersion';
 
 describe("read-only IIS and version checks run unasked (deliberate loosening)", () => {
   it.each([
-    `${APPCMD} list sites`,
-    `${APPCMD} list apppools`,
-    `${APPCMD} list apps`,
-    `${APPCMD} list vdirs`,
-    `${APPCMD} list site "Default Web Site"`,
-    `${APPCMD} list apppools /state:Started`,
-    `${APPCMD} list backups`,
-    `${APPCMD} list config /section:directoryBrowse`,
-    `${APPCMD} list config "Default Web Site/" /section:defaultDocument`,
+    `${FULL} list sites`,
+    `${FULL} list apppools`,
+    `${FULL} list apps`,
+    `${FULL} list vdirs`,
+    `${FULL} list site "Default Web Site"`,
+    `${FULL} list apppools /state:Started`,
+    `${FULL} list backups`,
+    `${FULL} list config /section:directoryBrowse`,
+    `${FULL} list config "Default Web Site/" /section:defaultDocument`,
     "C:\\Windows\\System32\\inetsrv\\appcmd.exe list sites",
     '"C:\\Windows\\System32\\inetsrv\\appcmd.exe" list sites',
-    "%WINDIR%\\SYSTEM32\\INETSRV\\APPCMD.EXE LIST SITES",
-    `${APPCMD} add backup before-change`,
-    `${APPCMD} add backup`,
+    "C:\\WINDOWS\\SYSTEM32\\INETSRV\\APPCMD.EXE LIST SITES",
+    `${FULL} add backup before-change`,
+    `${FULL} add backup`,
     VERSION,
     "(Get-Item C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\System.Web.dll).VersionInfo",
     '(Get-Item -Path "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\System.Web.dll").VersionInfo.ProductVersion',
     '[System.Diagnostics.FileVersionInfo]::GetVersionInfo("C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\System.Web.dll").FileVersion',
-  ])("tier 1: %s", (c) => { expect(signalsOf(c)).toEqual(["routine_command"]); expect(tierOf(c)).toBe(1); });
+  ])("tier 1 in a Windows folder: %s", (c) => {
+    expect(mapToolCall(facts(c), { cwd: "C:\\work\\demo" }).signals).toEqual(["routine_command"]);
+    expect(scoreToolCall(facts(c), { cwd: "C:\\work\\demo" }).tier).toBe(1);
+  });
+
+  it("appcmd asks when its path could be a folder in the workspace (2026-12-25)", () => {
+    for (const c of [`${APPCMD} list sites`, `${APPCMD} add backup`, `${FULL} list sites`]) expect(tierOf(c)).toBe(2);
+    expect(scoreToolCall(facts(`${APPCMD} list sites`), { cwd: "C:\\work\\demo" }).tier).toBe(2);
+  });
 
   it.each([
     /* chained, piped, on two lines, redirected, or with a substitution */
@@ -165,7 +174,7 @@ describe("read-only IIS and version checks run unasked (deliberate loosening)", 
     ["appcmd list sites", 2, ["unrecognized_command"]],
     ["appcmd.exe add backup x", 2, ["unrecognized_command"]],
     [".\\appcmd.exe list sites", 2, ["unrecognized_command"]],
-    [`cmd /c ${APPCMD} list sites`, 2, ["routine_command", "unrecognized_command"]], /* the cmd /c text is scored too since 2026-12-16; cmd's ask stays */
+    [`cmd /c ${APPCMD} list sites`, 2, ["unrecognized_command"]],
     /* Get-Item next to a content read, a write, a download, or on something that is not a .dll or .exe */
     ["(Get-Item C:\\inetpub\\wwwroot\\web.config).VersionInfo; Get-Content C:\\inetpub\\wwwroot\\web.config", 2, ["outside_workspace", "unrecognized_command"]],
     ["Get-Item C:\\inetpub\\wwwroot\\web.config | Get-Content", 2, ["outside_workspace", "unrecognized_command"]],

@@ -43,6 +43,11 @@ describe("ReDoS: long adversarial inputs finish in a tight bound", () => {
   it("'git ' then many '-&git ' (was /(^|[\\s;&|(])git\\s+(-\\S+\\s+)*clone\\s/)", () => {
     expect(timed(() => exec("cmd /c git " + "-&git ".repeat(N / 6)))).toBeLessThan(BOUND_MS);
   });
+  it("many '${IFS' with no closing brace (expandVars)", () => {
+    expect(timed(() => exec("echo " + "${IFS".repeat(N)))).toBeLessThan(BOUND_MS);
+    expect(exec("cat${IFS%x}.env").signals).toEqual(exec("cat .env").signals);
+    expect(exec("cat$IFS.env").signals).toEqual(exec("cat .env").signals);
+  });
   it("many newlines after a clone (was RUNS_CLONED's [;&|(\\n]\\s*)", () => {
     expect(timed(() => exec("cmd /c git clone https://x.example.invalid/r.git\n" + "\n".repeat(N) + "x"))).toBeLessThan(BOUND_MS);
   });

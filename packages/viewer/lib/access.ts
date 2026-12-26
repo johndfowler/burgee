@@ -92,7 +92,9 @@ export type AgentAccess = { refused: Response; agent?: undefined } | { refused?:
    a verified access token. Any other bearer is a 401: a failed verify never falls back to allow. */
 export async function requireAgent(request: Request, env: Env = process.env, keys?: JWTVerifyGetKey): Promise<AgentAccess> {
   const wag = wagConfig(env);
-  const secret = wag?.only ? undefined : configuredSecret("agent", env);
+  /* Read from the setting itself: with a mistake in another BURGEE_WAG_* value there is no wag, and the static token must
+     stay off all the same. */
+  const secret = env.BURGEE_WAG_ONLY === "1" ? undefined : configuredSecret("agent", env);
   /* Equal static secrets keep every agent route closed, WAG or not. */
   const sameSecrets = usable(env[ENV_NAME.agent]) && env[ENV_NAME.agent] === env[ENV_NAME.reviewer];
   if ((!secret && !wag) || sameSecrets) {

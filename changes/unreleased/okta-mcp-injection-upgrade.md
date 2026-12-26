@@ -1,4 +1,0 @@
----
-section: Read before you upgrade
----
-- **Okta MCP admin tools can be refused, and always ask.** A call to `deactivate_user`, `delete_deactivated_user`, `delete_group`, `confirm_delete_group`, `delete_application`, `confirm_delete_application`, `deactivate_application`, `delete_policy`, `deactivate_policy`, `delete_policy_rule`, `deactivate_policy_rule`, `delete_device_assurance_policy`, or `add_user_to_group` (bare or with a server prefix) is refused (tier 3, `injected_then_admin`) once a tool's output in the session carried instructions aimed at the agent; it asked before (tier 2, `other_tool`). Outside such a session it asks, also when the agent reports it as a read or an edit (it ran at tier 1 when reported as an edit with no path). The names are matched on any MCP server, so another server's `delete_group` gets the same treatment. Start a new session to run these after a log or page that tripped the tripwire, or do them in Okta's admin console.

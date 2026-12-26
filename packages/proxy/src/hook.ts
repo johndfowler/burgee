@@ -23,6 +23,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { actionClass, decidingRule, FACTS, scoreToolCall, toolLabel, type PlanCode, type Reason, type Signal, type ToolCallFacts } from "./core/index.js";
 import { effectiveOf, hookLedgerPathsOf, loadConfig, pennantPaths, planOf, type GateConfig } from "./config.js";
 import { sanitizeSessionId } from "./event-sink.js";
@@ -84,12 +85,28 @@ export function claudeFacts(toolName: string, input: unknown): ToolCallFacts | u
   return { kind: "other", name: toolName, title: toolName, rawInput: isObj(input) ? input : {} };
 }
 
+/* Claude Code's Grep and Glob as the shell command that reads the same: the scorer's rules for secret words, secret
+   files, and globs that match them are rules for commands. Quoted, so the pattern is never read as shell. */
+function claudeSearch(toolName: string, input: unknown): ToolCallFacts | undefined {
+  if (toolName !== "Glob" && toolName !== "Grep") return undefined;
+  const t = isObj(input) ? input : {};
+  const q = (x: string) => `'${x.replace(/'/g, "'\\''")}'`;
+  const pattern = str(t.pattern) ?? "", path = str(t.path) ?? ".", glob = str(t.glob);
+  const command = toolName === "Grep"
+    ? `rg ${t["-i"] === true ? "-i " : ""}-e ${q(pattern)} ${glob ? `-g ${q(glob)} ` : ""}${q(path)}`
+    : `ls -d ${q(isAbsolute(pattern) || path === "." ? pattern : join(path, pattern))}`;
+  return { kind: "execute", name: toolName, title: toolName, rawInput: { command } };
+}
+
 /* Codex apply_patch text (tool_input.command) to one set of facts per file it touches. The envelope is Codex's own:
    "*** Add File: p", "*** Update File: p" (optionally "*** Move to: q"), "*** Delete File: p", with "+" lines for the
-   text that lands. A patch burgee cannot find a file in is undefined (the caller refuses it). */
+   text that lands. Codex trims a line before it looks for a header, except inside an Update, where a line that starts
+   with a space is context, so an indented header counts here too. A patch burgee cannot find a file in, or with a "***"
+   line it does not know, is undefined (the caller refuses it). */
+const PATCH_SPACE = /^[\s\u0085]+|[\s\u0085]+$/g;
 export function applyPatchFacts(patch: string): ToolCallFacts[] | undefined {
   const out: ToolCallFacts[] = [];
-  let cur: { path: string; add: string[]; moveTo?: string } | undefined;
+  let cur: { path: string; add: string[]; update: boolean; moveTo?: string } | undefined;
   const flush = () => {
     if (!cur) return;
     const text = cur.add.join("\n");
@@ -99,20 +116,37 @@ export function applyPatchFacts(patch: string): ToolCallFacts[] | undefined {
   };
   for (const raw of patch.split("\n")) {
     const line = raw.replace(/\r$/, "");
-    const m = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(line);
+    if (cur && line.startsWith("+")) { cur.add.push(line.slice(1)); continue; }
+    if (cur?.update && /^[ -]/.test(line)) continue;
+    const head = line.replace(PATCH_SPACE, "");
+    if (!head.startsWith("***")) continue;
+    const m = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(head);
     if (m) {
       flush();
       const path = m[2]!.trim();
       if (m[1] === "Delete") out.push({ kind: "delete", name: "delete_file", title: "apply_patch", rawInput: { path }, locations: [{ path }] });
-      else cur = { path, add: [] };
+      else cur = { path, add: [], update: m[1] === "Update" };
       continue;
     }
-    const mv = /^\*\*\* Move to: (.+)$/.exec(line);
+    const mv = /^\*\*\* Move to: (.+)$/.exec(head);
     if (mv && cur) { cur.moveTo = mv[1]!.trim(); continue; }
-    if (cur && line.startsWith("+")) cur.add.push(line.slice(1));
+    if (!/^\*\*\* (Begin Patch|End Patch|End of File)$/.test(head)) return undefined;
   }
   flush();
   return out.length ? out : undefined;
+}
+
+/* The patch text when a shell command is one apply_patch here-document and nothing else. As in the shell, the body ends at
+   the first line that is the delimiter (after leading tabs, for <<-). A body the shell would expand is not a plain patch. */
+function heredocPatch(command: string): string | undefined {
+  const open = /^[ \t]*(?:apply_patch|applypatch)[ \t]+<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2[ \t]*\r?\n/.exec(command);
+  if (!open) return undefined;
+  const lines = command.slice(open[0].length).split("\n");
+  const end = lines.findIndex((l) => (open[1] ? l.replace(/^\t+/, "") : l).replace(/[ \t\r]+$/, "") === open[3]);
+  if (end === -1 || lines.slice(end + 1).some((l) => l.trim() !== "")) return undefined;
+  const body = lines.slice(0, end).join("\n");
+  if (!open[2] && /\$\(|`/.test(body)) return undefined;
+  return /^\*\*\* Begin Patch/.test(body.trimStart()) ? body : undefined;
 }
 
 /* Codex tools that change nothing outside the conversation (plans, a subagent hand-off). */
@@ -127,9 +161,10 @@ export function codexFacts(toolName: string, input: unknown): ToolCallFacts[] | 
     const command = typeof c === "string" ? c : Array.isArray(c) && c.every((x) => typeof x === "string") ? c.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replace(/'/g, "'\\''")}'`)).join(" ") : undefined;
     if (command === undefined) return undefined;
     /* Codex runs a shell call that is only `apply_patch <<'EOF' … EOF` (or "applypatch") as a patch, not a program:
-       score the files it writes. Anything else on the line (a cd, &&, a pipe) is scored as the shell command it is. */
-    const heredoc = /^[ \t]*(?:apply_patch|applypatch)[ \t]+<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[ \t]*\r?\n([\s\S]*?)\r?\n\2[ \t]*$/.exec(command);
-    if (heredoc && /^\*\*\* Begin Patch/.test(heredoc[3]!.trimStart())) return applyPatchFacts(heredoc[3]!);
+       score the files it writes. Anything else (a cd, &&, a pipe, a command after the patch) is scored as the shell
+       command it is. */
+    const patch = heredocPatch(command);
+    if (patch !== undefined) return applyPatchFacts(patch);
     return [{ kind: "execute", name: toolName, title: toolName, rawInput: { command } }];
   }
   if (toolName === "apply_patch") { const patch = str(t.command) ?? str(t.patch) ?? str(t.input); return patch === undefined ? undefined : applyPatchFacts(patch); }
@@ -151,7 +186,7 @@ export function hookFiles(harness: Harness, cwd: string, home: string, env: Reco
   }
   const claudeHome = env.CLAUDE_CONFIG_DIR && isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : join(home, ".claude");
   return [
-    join(cwd, ".claude", "settings.json"), join(cwd, ".claude", "settings.local.json"),
+    ...[cwd, ...roots].flatMap((d) => [join(d, ".claude", "settings.json"), join(d, ".claude", "settings.local.json")]),
     join(claudeHome, "settings.json"), join(home, ".claude", "settings.json"),
     "/etc/claude-code/managed-settings.json", "/Library/Application Support/ClaudeCode/managed-settings.json",
   ];
@@ -178,13 +213,17 @@ function reasonOf(tier: 1 | 2 | 3, signals: readonly Signal[], attack: readonly 
 
 const refuseLine = (why: string): HookAnswer => ({ code: 2, stdout: "", stderr: `burgee: ${why}; refused (fail closed)\n`, action: "refuse" });
 
-/* Where the call runs and which burgee.json it reads: the hook input's cwd (when absolute), then --config or
-   <cwd>/burgee.json. One function, so the manifest check and the scoring read the same file. */
-function hookPaths(input: Obj, configOpt: string | undefined): { cwd: string; configPath: string | undefined } {
+/* Where the call runs, the project's folders, and which burgee.json it reads. The hook input's cwd follows the agent: a cd
+   in one call moves it for the next, so burgee.json (and a relative --config) is looked for in the project first:
+   CLAUDE_PROJECT_DIR, which Claude Code sets for its hooks, or Codex's workspace_roots. Then in cwd. One function, so the
+   manifest check and the scoring read the same file. */
+function hookPaths(harness: Harness, input: Obj, configOpt: string | undefined, env: Record<string, string | undefined>): { cwd: string; roots: string[]; configPath: string | undefined } {
   const cwdIn = str(input.cwd);
   const cwd = cwdIn && isAbsolute(cwdIn) ? cwdIn : process.cwd();
-  const configPath = configOpt ? resolve(cwd, configOpt) : existsSync(join(cwd, "burgee.json")) ? join(cwd, "burgee.json") : undefined;
-  return { cwd, configPath };
+  const from = harness === "claude" ? [env.CLAUDE_PROJECT_DIR] : Array.isArray(input.workspace_roots) ? input.workspace_roots : [];
+  const roots = from.filter((r): r is string => typeof r === "string" && isAbsolute(r));
+  const files = [...roots, cwd].map((d) => resolve(d, configOpt ?? "burgee.json"));
+  return { cwd, roots, configPath: files.find((f) => existsSync(f)) ?? (configOpt ? files[0] : undefined) };
 }
 
 /* A failed framework manifest, in the harness's own words for a refusal. The reason names the failing ids only. */
@@ -207,7 +246,7 @@ export async function hookManifest(harness: Harness, raw: string, o: HookEnv = {
   if (!isObj(input)) return undefined;
   const event = str(input.hook_event_name);
   if (event !== "PreToolUse" && !(harness === "codex" && event === "PermissionRequest")) return undefined;
-  const { configPath } = hookPaths(input, o.configPath);
+  const { configPath } = hookPaths(harness, input, o.configPath, o.env ?? process.env);
   let cfg: GateConfig;
   /* Quiet here: decideHook reads the same file next and prints any Pennant refusal once. */
   try { cfg = loadConfig(configPath, { warn: () => {} }); } catch { return undefined; }
@@ -235,7 +274,7 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   if (!toolName) return refuseLine("the hook input has no tool_name");
   const env = o.env ?? process.env;
   const home = o.home ?? homedir();
-  const { cwd, configPath } = hookPaths(input, o.configPath);
+  const { cwd, roots, configPath } = hookPaths(harness, input, o.configPath, env);
   let cfg: GateConfig;
   try { cfg = loadConfig(configPath); }
   catch { return refuseLine("burgee.json could not be read"); }
@@ -266,14 +305,15 @@ export function decideHook(harness: Harness, raw: string, o: HookEnv = {}): Hook
   /* Nobody answers a question in these modes: bypassPermissions skips the prompt, dontAsk denies it. */
   const noPerson = Boolean(o.noPerson) || mode === "bypassPermissions" || mode === "dontAsk";
   const eff = effectiveOf(cfg);
-  const roots = Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((r): r is string => typeof r === "string" && isAbsolute(r)) : [];
   const protectedPaths = [...(configPath ? [configPath, ...pennantPaths(configPath)] : []), ...hookFiles(harness, cwd, home, env, roots), ...ledgerFiles(cfg, configPath)];
   /* One tool call can touch several files (a Codex patch): each is scored, and the worst tier wins. */
   let tier: 1 | 2 | 3 = 1;
   let worst: { facts: ToolCallFacts; kind: string; plan?: PlanCode; scoped: boolean } | undefined;
   const signalSet = new Set<Signal>(), attackSet = new Set<string>();
-  for (const facts of all) {
+  const search = harness === "claude" ? claudeSearch(toolName, input.tool_input) : undefined;
+  for (const facts of search ? [...all, search] : all) {
     const s = scoreToolCall(facts, { cwd, routineCommands: eff.routineCommands, protectedPaths });
+    if (facts === search && s.tier === 1) continue; /* nothing to add to the search's own score */
     const g = gateStep(s.tier, facts, s.signals, { preset: cfg.preset, scopes: eff.scopes, cwd, plan: planOf(cfg), now: o.now ?? Date.now(), tainted: false });
     if (!worst || g.tier > tier) worst = { facts, kind: s.kind, scoped: g.scoped, ...(g.planned.code ? { plan: g.planned.code } : {}) };
     if (g.tier > tier) tier = g.tier;
@@ -340,10 +380,13 @@ export async function hookMain(argv: readonly string[], io: HookIo, stdin: Async
   }
   let raw = "";
   try {
+    /* Decoded across chunks: a character split between two of them must not change the text that is scored. */
+    const utf8 = new StringDecoder("utf8");
     for await (const chunk of stdin) {
-      raw += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      raw += typeof chunk === "string" ? chunk : utf8.write(chunk);
       if (raw.length > MAX_HOOK_INPUT) break;
     }
+    raw += utf8.end();
   } catch { io.err("burgee: could not read the hook input; refused (fail closed)\n"); return 2; }
   let a: HookAnswer;
   try {

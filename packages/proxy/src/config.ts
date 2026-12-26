@@ -1,6 +1,6 @@
 /* burgee.json: validated with Zod, strict (unknown keys are an error, so a typo never silently loosens the gate). */
 import { readFileSync, existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, posix, resolve } from "node:path";
 import { z } from "zod";
 import { DEFAULT_BUDGET, DEFAULT_HAND_BACK_AT, DEFAULT_MAX_DRIFT, TOOL_KINDS, isFullAccessMode, type BudgetConfig, type HandBackConfig, type Plan, type PolicyConfig } from "./core/index.js";
 import { DEFAULT_INTENT_ALGORITHMS, INTENT_ALGORITHMS, type IntentSettings } from "./intent-token.js";
@@ -25,7 +25,7 @@ const scratchGlob = z.string().min(1).max(200).refine((g) => {
   return !parts.includes("..") && !parts.includes(".") && !/[*?[\]{}]/.test(parts[0]!);
 }, "must be a glob relative to the repo, such as ./tmp/**: not absolute, no \"..\", and not starting with a wildcard");
 /* A throwaway branch glob (feat/*, scratch/**). Never a bare wildcard, never main or master. */
-const branchGlob = z.string().min(1).max(200).refine((g) => !/^[*?[{]/.test(g) && !/\.\./.test(g) && !/^(main|master)$/.test(g),
+const branchGlob = z.string().min(1).max(200).refine((g) => !/^[*?[{]/.test(g) && !/\.\./.test(g) && !["main", "master"].some((b) => posix.matchesGlob(b, g)),
   "must be a branch name or glob that starts with a fixed prefix, such as feat/*");
 /* A host name or address matched exactly (no wildcards). */
 const hostName = z.string().min(1).max(253).regex(/^(\[?[0-9a-fA-F:]+\]?|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)$/, "must be a host name or address, without wildcards");

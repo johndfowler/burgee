@@ -323,7 +323,7 @@ function resultTexts(u: Record<string, unknown>): string[] {
   return out;
 }
 const isRequest = (m: AnyMessage): m is AnyMessage & { method: string; id: string | number; params?: unknown } =>
-  "method" in m && "id" in m && m.id !== undefined && m.id !== null;
+  "method" in m && "id" in m && (typeof m.id === "string" || typeof m.id === "number");
 const isResponse = (m: AnyMessage): m is AnyMessage & { id: string | number; result?: unknown; error?: unknown } => !("method" in m) && "id" in m;
 
 /* A copy of a forwarded permission request with burgee's words on it. Only the title and _meta change:
@@ -475,7 +475,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
   };
   const emitSink = (evt: ExportedEvent) => {
     if (!opts.eventSink) return;
-    Promise.resolve(opts.eventSink(evt)).catch(() => undefined);
+    try { Promise.resolve(opts.eventSink(evt)).catch(() => undefined); } catch { /* telemetry never stops the gate */ }
   };
   let ledger = opts.ledger;
   /* 1.0 item 10: a signed context record for each change in what the session knows since the last one (AARM R2). */
@@ -582,6 +582,8 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
     let seq: number | undefined;
     if (ledger) {
       try {
+        /* Its own number, taken before: append may add a checkpoint record after it. */
+        const own = ledger.head().seq + 1;
         ledger.append({
           session: sanitizeSessionId(meta.sessionId), tool: meta.tool, kind: meta.kind, ...(meta.tier !== undefined ? { tier: meta.tier } : {}),
           ...(meta.signals ? { signals: meta.signals } : {}), attack: meta.attack ?? [], decision: meta.decision, reason: meta.reason, cost: meta.cost,
@@ -598,7 +600,7 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
         });
         if (ran && meta.toolCallId && sessions.has(meta.sessionId)) {
           const m = sessionOf(meta.sessionId).decidedSeq;
-          seq = ledger.head().seq;
+          seq = own;
           m.set(meta.toolCallId, seq);
           while (m.size > MAX_SEEN) m.delete(m.keys().next().value!);
         }
@@ -1294,6 +1296,12 @@ export async function runGate(client: Stream, agent: Stream, opts: GateOptions):
 
   async function pumpFromAgent(): Promise<void> {
     for await (const m of agent.readable as unknown as AsyncIterable<AnyMessage>) {
+      /* A request whose id is null (or any value but a string or a number), and a permission question with no id, cannot
+         be matched to an answer: refused here, never passed to the editor unscored. */
+      if ("method" in m && !isRequest(m) && ("id" in m || m.method === CLIENT_METHODS.session_request_permission)) {
+        if ("id" in m) await toAgent.write({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "burgee: a request needs a string or number id; refused (fail closed)" } } as unknown as AnyMessage);
+        continue;
+      }
       if (isRequest(m) && m.method === CLIENT_METHODS.session_request_permission) {
         await onPermission(m);
         continue;

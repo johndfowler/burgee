@@ -32,7 +32,8 @@ export function takeLock(file: string, waitMs: number): number {
   for (;;) {
     try {
       const fd = openSync(file, "wx", 0o600);
-      writeSync(fd, `${process.pid}\n`);
+      /* A full disk can fail the write after the file exists: take it away again, or every later call finds it held. */
+      try { writeSync(fd, `${process.pid}\n`); } catch (e) { dropLock(fd, file); throw e; }
       return fd;
     } catch (e) {
       const held = errnoOf(e) === "EEXIST";

@@ -5,8 +5,8 @@ import { ATTACK, FACTS, type Signal } from "@johndfowler/burgee-core";
 export function attackLabels(signals: readonly string[]): Array<{ id: string; name: string }> {
   const out: Array<{ id: string; name: string }> = [];
   for (const s of signals) {
+    if (!Object.hasOwn(FACTS, s)) continue;
     const fact = FACTS[s as Signal];
-    if (!fact) continue;
     for (const id of fact.attack) if (!out.some((t) => t.id === id)) out.push({ id, name: ATTACK[id]?.name ?? id });
   }
   return out;

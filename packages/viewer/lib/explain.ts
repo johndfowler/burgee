@@ -15,7 +15,8 @@ export const ExplainInputSchema = z.strictObject({
   cost: z.number().int().min(0),
   spent: z.number().int().min(0),
   cap: z.number().int().min(0),
-  model: SafeCode.optional(),
+  /* A model id has a slash ("zai/glm-5.3-flash"). The route then allows only the listed ones. */
+  model: z.string().regex(/^[A-Za-z0-9_.:/-]{1,64}$/).optional(),
 });
 
 export type ExplainInput = z.infer<typeof ExplainInputSchema>;
@@ -23,8 +24,8 @@ export type ExplainInput = z.infer<typeof ExplainInputSchema>;
 export function verifyDeterministicMinimumTier(signals: readonly string[]): 1 | 2 | 3 {
   let highest: 1 | 2 | 3 = 1;
   for (const sig of signals) {
+    if (!Object.hasOwn(FACTS, sig)) continue;
     const rule = FACTS[sig as Signal];
-    if (!rule) continue;
     const answers: Answers = {
       reversibility: rule.scores.reversibility ?? 0,
       reach: rule.scores.reach ?? 0,
@@ -46,7 +47,7 @@ export function buildOfflineExplanation(input: ExplainInput): string {
   const signalList = input.signals.length > 0
     ? input.signals
         .map((s) => {
-          const fact = FACTS[s as Signal];
+          const fact = Object.hasOwn(FACTS, s) ? FACTS[s as Signal] : undefined;
           return fact ? `- \`${s}\`: ${fact.means}` : `- \`${s}\``;
         })
         .join("\n")

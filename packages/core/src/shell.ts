@@ -237,8 +237,10 @@ export function parse(line: string): Parsed {
 
 /* Expands $NAME and ${NAME} from known values. $IFS becomes a space. Unknown names stay as written. */
 export function expandVars(word: string, vars: ReadonlyMap<string, string>): string {
-  return word
-    .replace(/\$\{IFS[^}]*\}|\$IFS\b/g, " ")
+  /* "${IFS...}" needs a closing brace, so look for it only up to the last one: many "${IFS" with none took time that grew
+     with the square of the length. */
+  const end = word.lastIndexOf("}") + 1;
+  return (word.slice(0, end).replace(/\$\{IFS[^}]*\}|\$IFS\b/g, " ") + word.slice(end).replace(/\$IFS\b/g, " "))
     .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => vars.get(a ?? b) ?? m);
 }
 

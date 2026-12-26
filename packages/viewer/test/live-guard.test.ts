@@ -57,7 +57,7 @@ describe("/api/sandbox/run with the switch off", () => {
     const res = await POST(
       new Request("http://localhost/api/sandbox/run", {
         method: "POST",
-        body: JSON.stringify({ mode: "sandbox", prompt: "list files" }),
+        body: JSON.stringify({ mode: "sandbox" }),
       }),
     );
     expect(res.status).toBe(403);

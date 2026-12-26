@@ -15,7 +15,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 /* The editor prompt's wording: starts with "Runs: `" or "Target(s): ", ends with a period; no control characters, no
    zero-width or bidirectional-override characters (the gate shows those as U+FFFD, so a real line never has one). */
-const LINE = /^(?:Runs: `|Targets?: )[^\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]*\.$/;
+const LINE = /^(?:Runs: `|Targets?: )[^\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]*\.$/u;
 
 export const ApprovalDisplaySchema = z
   .strictObject({

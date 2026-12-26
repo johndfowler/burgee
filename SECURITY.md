@@ -89,7 +89,7 @@ gh attestation verify FILE --repo johndfowler/burgee \
 
 | Version | Gets fixes |
 | --- | --- |
-| 1.3.x | Yes. Fixes land on `main` and ship in the next release. |
-| 1.2.x and older | No. Upgrade to 1.3: 1.x keeps settings schema version 1 and the public API ([docs/UPGRADING.md](docs/UPGRADING.md), [docs/API.md](docs/API.md)). |
+| 1.4.x | Yes. Fixes land on `main` and ship in the next release. |
+| 1.3.x and older | No. Upgrade to 1.4: 1.x keeps settings schema version 1 and the public API ([docs/UPGRADING.md](docs/UPGRADING.md), [docs/API.md](docs/API.md)). |
 
 The latest minor release gets fixes; there are no backport branches. On npm, `@johndfowler/burgee` is published from 1.2.0 and `@johndfowler/burgee-core` from 1.1.0.

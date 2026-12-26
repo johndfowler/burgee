@@ -51,7 +51,8 @@ A hook that fails open lets a call run when the hook breaks. [arXiv:2612.22175](
 | A `burgee.json` that cannot be read, or a `--config` file that does not exist | Refused (exit 2) |
 | A broken install (the hook module missing or failing to load), or an error thrown outside the scorer | Refused (exit 2). Before 2026-12-16 this exited 1, which neither harness reads as a block: both block on exit 2, and Codex's hooks reference says a `PreToolUse` error or timeout can let the tool run. |
 | A later event with a proper name (`PostToolUse`) | No answer (it decides nothing) |
-| A very long or deeply nested command line | Answered by the scorer's work budget in about 1 to 3 seconds: asked (Claude Code) or refused (Codex) |
+| A command longer than 65,536 characters, counting expanded variables | Refused unread (tier 3) |
+| A deeply nested command line | Answered by the scorer's work budget in about 1 to 3 seconds: asked (Claude Code) or refused (Codex) |
 
 What burgee cannot answer for itself is up to the harness, because burgee is not running to say no: the program missing from `PATH` (exit 127), killed (exit 137), out of memory (a crash signal), or still waiting when the harness's `timeout` runs out (stdin never closed, or a hung machine). Claude Code blocks the call in all of these with `"onFailure": "block"` (below); without it, a hook failure lets the call run. Codex has no such setting, so these let the call run there: see "Fail closed has a gap here" under Codex. Tests: [`packages/proxy/test/hook-fail-closed.test.ts`](../packages/proxy/test/hook-fail-closed.test.ts).
 
@@ -86,7 +87,7 @@ Install burgee (`npm i -g @johndfowler/burgee`, `brew install johndfowler/tap/bu
 
 - **`"onFailure": "block"`** makes Claude Code refuse the call when the hook itself fails, times out, or cannot start (a missing `burgee` on `PATH`, for one). Without it Claude Code lets the call through on a hook failure. It needs Claude Code 2.1.295 or later.
 - **`"matcher": "*"`** sends every tool to burgee. Claude Code's own planning tools (`Agent`, `TodoWrite`, `AskUserQuestion`, plan mode) score tier 1; a subagent's own tool calls fire the same hook. MCP tools (`mcp__<server>__<tool>`) and tools burgee does not know ask a person, as an unknown tool does under the gate; a scope or a plan in `burgee.json` can let the ones you trust run.
-- **`burgee.json`** is read from the session's working directory (`cwd` in the hook input), or from `--config <file>`. Add `--no-person` for runs where nobody answers (`claude -p` in CI): tier 2 is then refused.
+- **`burgee.json`** is read from the project folder the harness names (`CLAUDE_PROJECT_DIR` for Claude Code, `workspace_roots` for Codex), and when it has none there, from the session's working directory (`cwd` in the hook input). `--config <file>` names another file, looked for in the same order when the path is relative. A `cd` by the agent does not change which settings apply. Add `--no-person` for runs where nobody answers (`claude -p` in CI): tier 2 is then refused.
 - **Where to put the hook.** `~/.claude/settings.json` covers every project. A project's `.claude/settings.json` works too, but the agent can edit it. Managed settings (`managed-settings.json`) with `allowManagedHooksOnly` are the strongest place: user and project settings cannot turn a managed hook off ([settings](https://code.claude.com/docs/en/settings)). `burgee hook claude --install --preset team --managed` writes it there for you with Claude Code's own guardrails: [team setup in one command](team-setup.md).
 
 Tool calls burgee reads: `Bash`, `PowerShell`, and `Monitor` (the command), `Write`, `Edit`, `MultiEdit`, `NotebookEdit` (the path and the new text), `Read`, `Glob`, `Grep`, `WebFetch`, `WebSearch`, and MCP tools.
