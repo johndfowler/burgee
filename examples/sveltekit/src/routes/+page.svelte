@@ -18,8 +18,8 @@
   <h1>burgee SvelteKit Example</h1>
   <p>Deterministic scoring via <code>@johndfowler/burgee-core</code> on SvelteKit (no AI model in the gate).</p>
   <form onsubmit={scoreStep} style="display:flex;gap:0.5rem;margin:1rem 0;">
-    <input bind:value={command} style="flex:1;padding:0.5rem;" />
+    <input aria-label="Command to score" bind:value={command} style="min-width:0;flex:1;padding:0.5rem;" />
     <button type="submit">Score</button>
   </form>
-  <pre style="background:#111;color:#eee;padding:1rem;overflow:auto;">{output}</pre>
+  <pre role="region" aria-label="Score result" tabindex="0" style="background:#111;color:#eee;padding:1rem;overflow:auto;">{output}</pre>
 </main>
