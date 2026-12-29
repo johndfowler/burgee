@@ -2,7 +2,7 @@
 
 > **Example integration** (`example` role in [`../../COVERAGE.md`](../../COVERAGE.md)).
 
-A minimal Nitro (`nitropack`) server using `preset: "vercel"` that scores actions deterministically at `POST /api/score` with `@johndfowler/burgee-core`.
+A minimal Nitro 3 server using `preset: "vercel"` that scores actions deterministically at `POST /api/score` with `@johndfowler/burgee-core`.
 
 ## Run locally
 
