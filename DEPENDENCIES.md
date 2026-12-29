@@ -94,7 +94,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@opentelemetry/sdk-trace-base` | 2.12.2 | Apache-2.0 | OpenTelemetry tracer and exporters for decision spans; in the scorer, development only: an in-memory exporter in its tests checks that the burgee score span carries the tier and score and nothing else. |
-| `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
+| `@types/node` | 26.6.12 | MIT | Type definitions for Node.js, for type checking. |
 | `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
@@ -117,12 +117,12 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@vercel/sandbox` | 5.3.0 | Apache-2.0 | Isolated sandbox for the viewer's live demo runs (off unless switched on). |
 | `@vercel/speed-insights` | 2.1.1 | Apache-2.0 | Page speed measurements for the viewer (URLs redacted). |
 | `ai` | 7.1.9 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
-| `botid` | 1.5.16 | SEE LICENSE IN LICENSE.md | Bot protection on the viewer's routes that cost money. |
+| `botid` | 1.5.17 | SEE LICENSE IN LICENSE.md | Bot protection on the viewer's routes that cost money. |
 | `jose` | 6.3.1 | MIT | JSON Web Token and JWK Set primitives. The gate verifies an optional signed intent token (intent+jwt, draft-chen-oauth-agent-intent-token-05) with it, offline against a local JWK Set: signature, typ, issuer, audience, exp/nbf/iat, and an explicit asymmetric algorithm allowlist (none and HS256 are refused), plus the RFC 7638 thumbprint for cnf binding. In optional Workload Authorization Grant (WAG) mode the viewer verifies access tokens with it, and the gate only decodes the grant it forwards. Maintained, no dependencies; burgee never hand-rolls JWT parsing or crypto. |
 | `next` | 16.5.3 | MIT | Next.js framework for the trace viewer. |
 | `react` | 19.3.1 | MIT | React, for the trace viewer. |
 | `react-dom` | 19.3.1 | MIT | React DOM rendering for the trace viewer. |
-| `streamdown` | 2.8.3 | Apache-2.0 | Renders streamed Markdown in the viewer. |
+| `streamdown` | 2.8.4 | Apache-2.0 | Renders streamed Markdown in the viewer. |
 | `workflow` | 5.10.1 | Apache-2.0 | Workflow SDK: durable tier 2 approval waits in the viewer (token-protected). |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
@@ -130,7 +130,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
+| `@types/node` | 26.6.12 | MIT | Type definitions for Node.js, for type checking. |
 | `@types/react` | 19.3.4 | MIT | Type definitions for React, for type checking. |
 | `@types/react-dom` | 19.3.0 | MIT | Type definitions for React DOM, for type checking. |
 | `esbuild` | 0.28.2 | MIT | Bundles the offline scorer for the static drop site. |
@@ -162,7 +162,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
+| `@types/node` | 26.6.12 | MIT | Type definitions for Node.js, for type checking. |
 | `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
@@ -179,12 +179,12 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@sveltejs/adapter-vercel` | 7.0.5 | MIT | Deploys the SvelteKit example. |
-| `@sveltejs/kit` | 3.5.3 | MIT | SvelteKit framework for the SvelteKit example. |
-| `@sveltejs/vite-plugin-svelte` | 7.3.3 | MIT | Builds Svelte components in the SvelteKit example. |
-| `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `svelte` | 5.61.1 | MIT | Svelte, for the SvelteKit example. |
+| `@sveltejs/kit` | 3.7.0 | MIT | SvelteKit framework for the SvelteKit example. |
+| `@sveltejs/vite-plugin-svelte` | 7.4.0 | MIT | Builds Svelte components in the SvelteKit example. |
+| `@types/node` | 26.6.12 | MIT | Type definitions for Node.js, for type checking. |
+| `svelte` | 5.63.0 | MIT | Svelte, for the SvelteKit example. |
 | `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
-| `vite` | 8.4.4 | MIT | Build tool for the SvelteKit example. |
+| `vite` | 8.4.6 | MIT | Build tool for the SvelteKit example. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 
 ## GitHub Actions (`.github/workflows`)
