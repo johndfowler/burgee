@@ -17,7 +17,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 22.20.8 | MIT | Type definitions for Node.js, for type checking. |
-| `@vercel/sdk` | 1.28.78 | Apache-2.0 | Scripted project setup (scripts/vercel-setup.ts, dry run by default). |
+| `@vercel/sdk` | 1.28.82 | Apache-2.0 | Scripted project setup (scripts/vercel-setup.ts, dry run by default). |
 | `emulate` | 0.15.0 | Apache-2.0 | Fake GitHub and Stripe APIs on this computer for pnpm fakes (development only, pinned). |
 | `turbo` | 2.11.17 | MIT | Turborepo: runs build, typecheck, and test across the workspace. |
 | `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
@@ -86,7 +86,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@johndfowler/burgee` | 1.4.0 (workspace) | MIT | The burgee gate itself (workspace package). |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
 | `ai` | 7.1.9 | Apache-2.0 | AI SDK: MCP tool calls and tool fingerprint pinning for remote scoring; never chooses a tier. |
-| `eve` | 1.20.0 | Apache-2.0 | MCP server runtime for the scorer package. |
+| `eve` | 1.27.0 | Apache-2.0 | MCP server runtime for the scorer package. |
 | `zod` | 4.6.7 | MIT | Validates burgee.json and protocol messages; unknown keys are an error. |
 
 ### Development
@@ -143,7 +143,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
-| `fastapi` | 0.168.3 | MIT | FastAPI web framework for the Python example. |
+| `fastapi` | 0.170.1 | MIT | FastAPI web framework for the Python example. |
 | `httpx` | 0.29.0 | BSD-3-Clause | HTTP client used by the Python example's tests. |
 | `pydantic` | 2.14.4 | MIT | Validates request bodies in the Python example. |
 | `pytest` | 9.2.0 | MIT | Test runner for the Python example. |
