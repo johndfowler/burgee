@@ -1,7 +1,3 @@
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { SpanKind, SpanStatusCode, context, trace } from "@opentelemetry/api";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
@@ -64,17 +60,11 @@ describe("score_action tracing", () => {
     expect(await (scoreActionTool as any).execute(input, {})).toEqual(score(input));
   });
 
-  /* eve registers the global tracer provider and context manager through its own compiled
-     @opentelemetry/api module. Before eve 1.11.0 that module was a vendored 1.9.1 copy, and the API ignores a
-     global registered by an older minor version, so this package had to pin 1.9.1 or every span it started
-     was a no-op on Vercel. Since eve 1.11.0 (vercel/eve#7175) the module hands out the app's installed copy
-     (1.3 to 1.x) and keeps the vendored one only as a fallback. This checks that eve really uses ours: if
-     it fell back, the burgee score span would silently stop recording. */
+  // Eve re-exports the same ESM dependency it uses for tool spans. If the
+  // instances diverge, the scorer can silently lose its parent trace.
   it("shares this package's @opentelemetry/api with eve", async () => {
-    const require = createRequire(import.meta.url);
-    const apiIndex = join(dirname(require.resolve("eve/package.json")), "dist/src/compiled/@opentelemetry/api/index.js");
-    expect(existsSync(apiIndex), "eve's compiled @opentelemetry/api entry moved; re-check by hand").toBe(true);
-    const eveApi = await import(pathToFileURL(apiIndex).href);
+    const entry = import.meta.resolve("eve/internal/compiled/@opentelemetry/api/index.js");
+    const eveApi = await import(entry);
     expect(eveApi.trace).toBe(trace);
     expect(eveApi.context).toBe(context);
   });
