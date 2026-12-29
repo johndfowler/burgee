@@ -111,8 +111,8 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | `@ui-sdk/core` | 0.1.0-beta.26 | Apache-2.0 | Base styles for the viewer's interface components, and what @ui-sdk/react builds on. |
 | `@ui-sdk/react` | 0.1.0-beta.26 | Apache-2.0 | React bindings for the trace viewer's interface components. |
 | `@vercel/analytics` | 2.0.1 | MIT | Page view analytics for the viewer (URLs redacted). |
-| `@vercel/config` | 0.15.2 | MIT | Typed project settings for Vercel deployments. |
-| `@vercel/functions` | 3.12.2 | Apache-2.0 | Serverless function helpers and custom metrics in the viewer. |
+| `@vercel/config` | 0.16.5 | MIT | Typed project settings for Vercel deployments. |
+| `@vercel/functions` | 4.0.8 | Apache-2.0 | Serverless function helpers and custom metrics in the viewer. |
 | `@vercel/otel` | 2.3.0 | MIT | OpenTelemetry setup for the viewer on Vercel. |
 | `@vercel/sandbox` | 5.3.0 | Apache-2.0 | Isolated sandbox for the viewer's live demo runs (off unless switched on). |
 | `@vercel/speed-insights` | 2.1.1 | Apache-2.0 | Page speed measurements for the viewer (URLs redacted). |
@@ -155,14 +155,16 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
-| `h3` | 1.15.11 | MIT | HTTP framework for the Nitro example. |
-| `nitropack` | 2.14.0 | MIT | Nitro build tooling for the Nitro example. |
+| `h3` | 2.1.2 | MIT | HTTP framework for the Nitro example. |
+| `nitro` | 3.0.26122300 | MIT | Nitro build tooling for the Nitro example. |
 
 ### Development
 
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@types/node` | 26.6.12 | MIT | Type definitions for Node.js, for type checking. |
+| `jiti` | 2.7.0 | MIT | Loads the TypeScript configuration for the Nitro example. |
+| `rolldown` | 1.6.0 | MIT | Bundles the Nitro server for Vercel. |
 | `typescript` | 7.1.2 | Apache-2.0 | TypeScript compiler, for builds and type checking. |
 | `vitest` | 5.1.2 | MIT | Test runner. |
 

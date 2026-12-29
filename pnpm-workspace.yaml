@@ -19,14 +19,12 @@ trustPolicyExclude:
   - '@vercel/cli-config@0.5.0'
   - '@vercel/cli-exec@1.0.1'
   - '@vercel/cli-exec@1.1.0'
-  - '@vercel/config@0.15.2'
   - '@vercel/detect-agent@1.2.7'
   - '@vercel/functions@3.12.2'
   - '@vercel/oidc@3.8.10'
   - '@vercel/oidc@4.0.0'
   - '@vercel/oidc@5.0.1'
   - '@vercel/oidc@5.0.2'
-  - '@vercel/routing-utils@6.6.1'
   - 'undici-types@6.21.0'
 # The only packages allowed to run install scripts. Adding one is a reviewed change (the test fails until it is listed).
 allowBuilds:

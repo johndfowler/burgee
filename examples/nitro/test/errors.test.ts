@@ -1,4 +1,4 @@
-import { createApp, toWebHandler } from "h3";
+import { H3 } from "h3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const LEAK = "ENOENT /var/task/.env token=sk-test-do-not-echo";
@@ -15,16 +15,14 @@ vi.mock("../server/utils/score", async (importOriginal) => {
 });
 
 const { default: handler } = await import("../server/routes/api/score.post.js");
-const fetchApp = toWebHandler(createApp().use("/api/score", handler));
+const app = new H3().post("/api/score", handler);
 
-function call(body: unknown): Promise<Response> {
-  return fetchApp(
-    new Request("http://localhost/api/score", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  );
+function call(body: unknown) {
+  return app.request("/api/score", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 describe("@johndfowler/burgee-example-nitro error bodies", () => {

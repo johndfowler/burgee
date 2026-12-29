@@ -1,7 +1,7 @@
-import { defineNitroConfig } from "nitropack/config";
+import { defineConfig } from "nitro";
 
-export default defineNitroConfig({
+export default defineConfig({
   compatibilityDate: "2026-12-09",
   preset: "vercel",
-  srcDir: "server",
+  serverDir: "server",
 });
