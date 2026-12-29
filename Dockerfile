@@ -14,7 +14,7 @@
 # no package manager) and runs as the unprivileged user 65532.
 
 # Stage 1: check the deployed package runs on the same Node.js major as the final image, and fix file modes.
-FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS check
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS check
 COPY .image/burgee /app
 COPY LICENSE /app/LICENSE
 RUN node /app/dist/cli.js --version \
