@@ -35,10 +35,10 @@ allowBuilds:
 # version and no newer parent release has moved off it yet. Reasons are in DEPENDENCIES.md, and
 # packages/proxy/test/lockfile-floors.test.ts fails if a flagged version comes back.
 overrides:
-  '@mapbox/node-pre-gyp>tar': ^8.0.2
+  '@mapbox/node-pre-gyp>tar': ^8.2.1
   '@vercel/routing-utils>path-to-regexp': ^6.3.0
   '@vercel/cli-auth>zod': ^4.6.7
   '@vercel/cli-config>zod': ^4.6.7
-  '@oclif/core>minimatch': ^11.0.12
-  '@vercel/queue>minimatch': ^11.0.12
-  readdir-glob>minimatch: ^11.0.12
+  '@oclif/core>minimatch': ^11.0.25
+  '@vercel/queue>minimatch': ^11.0.25
+  readdir-glob>minimatch: ^11.0.25

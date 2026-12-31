@@ -58,7 +58,7 @@ Vendored data, not a package: [`packages/core/drill/attack/enterprise-attack.jso
 | Package | Version | License | Why |
 | --- | --- | --- | --- |
 | `@agentclientprotocol/sdk` | 2.15.0 | Apache-2.0 | Agent Client Protocol (ACP) message types and stream framing for the gate. |
-| `@ai-sdk/mcp` | 2.0.119 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
+| `@ai-sdk/mcp` | 2.0.122 | Apache-2.0 | Model Context Protocol (MCP) client for optional remote scoring; no model is called. |
 | `@johndfowler/burgee-core` | 1.4.0 (workspace) | MIT | The shared scoring core (workspace package). |
 | `@noble/post-quantum` | 0.7.1 | MIT | ML-DSA-65 (NIST FIPS 204) for the decision ledger's hybrid signature on Node.js 22, whose node:crypto has no ML-DSA; Node.js 24 and 26 use node:crypto instead. Pinned exact (0.7.1, released 2026-08-27, not the newest 0.8.0 of 2026-12-08, to let a release settle). Pure JavaScript, no install scripts; its own dependencies are the same author's @noble/hashes, @noble/curves, and @noble/ciphers. Not independently audited (self-audited at 0.6.1) and no constant-time claim, per its README; see docs/post-quantum.md. burgee never hand-rolls crypto. |
 | `@opentelemetry/api` | 1.10.0 | Apache-2.0 | OpenTelemetry tracing interface: one span per decision. In the scorer, eve (1.11.0 and later) shares this copy for its own tracing, so the scorer's spans record (packages/scorer/test/tracing.test.ts checks). |
@@ -222,7 +222,7 @@ Each base image is pinned by digest; the tag is for reading only.
 
 | Image | Tag | Digest | Stage | License | Why |
 | --- | --- | --- | --- | --- | --- |
-| `node` | 24-trixie-slim | `sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7` | check | MIT (Node.js image; Debian packages under their own licenses) | Dockerfile check stage only: runs the deployed burgee once (--version, --help) on the same Node.js major as the final image, and sets file modes. Not in the image people run. |
+| `node` | 24-trixie-slim | `sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6` | check | MIT (Node.js image; Debian packages under their own licenses) | Dockerfile check stage only: runs the deployed burgee once (--version, --help) on the same Node.js major as the final image, and sets file modes. Not in the image people run. |
 | `gcr.io/distroless/nodejs24-debian13` | nonroot | `sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe` | final | Apache-2.0 (distroless; Debian packages and Node.js under their own licenses) | Base of the container image (ghcr.io/johndfowler/burgee): Node.js 24 on Debian 13 with no shell or package manager, run as the unprivileged user 65532. |
 
 ## Security overrides (`pnpm-workspace.yaml`)
@@ -231,10 +231,10 @@ Each override forces a fixed version past a parent that pins a vulnerable one, a
 
 | Override | Forced range | Why |
 | --- | --- | --- |
-| `@mapbox/node-pre-gyp>tar` | ^8.0.2 | Fixes the tar advisories that need 8.0.2 or later (GHSA-7c32-79xj-j3jp and others). node-pre-gyp 2.0.3, its newest release, still declares tar ^7.4.0. Reached only through @vercel/nft in the Nitro and SvelteKit example builds, which load node-pre-gyp's find helper and never its tar commands. |
+| `@mapbox/node-pre-gyp>tar` | ^8.2.1 | Fixes the tar advisories that need 8.2.1 or later (GHSA-4fq2-59rh-c7cw, GHSA-q375-c72j-q2hj, GHSA-7c32-79xj-j3jp, and others). node-pre-gyp 2.0.3, its newest release, still declares tar ^7.4.0. Reached only through @vercel/nft in the Nitro and SvelteKit example builds, which load node-pre-gyp's find helper and never its tar commands. |
 | `@vercel/routing-utils>path-to-regexp` | ^6.3.0 | Fixes GHSA-9wv6-86v2-598j (needs 6.3.0). routing-utils 6.6.2, its newest release, still pins 6.1.0 exactly. Viewer only (via @vercel/config); not in a published package. |
 | `@vercel/cli-auth>zod` | ^4.6.7 | Fixes GHSA-mrhx-c7xc-m3w5 (needs 4.6.6). cli-auth 0.0.1 pins zod 4.1.11 exactly and @workflow/cli 5.4.4, its newest release, still pins cli-auth 0.0.1. Viewer only. |
 | `@vercel/cli-config>zod` | ^4.6.7 | Fixes GHSA-mrhx-c7xc-m3w5 (needs 4.6.6). cli-config 0.3.1 pins zod 4.1.11 exactly, reached through the same @workflow/cli chain. Viewer only. |
-| `@oclif/core>minimatch` | ^11.0.12 | Fixes GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249 (need 11.0.8). @oclif/core 4.11.4 pins minimatch 10.2.6 exactly and @workflow/cli 5.4.4 still pins that @oclif/core. It calls only minimatch(path, pattern), which 11 keeps. Viewer only. |
-| `@vercel/queue>minimatch` | ^11.0.12 | Same minimatch advisories. @vercel/queue 0.11.1 and 0.12.0 both pin minimatch 10.x. It calls only minimatch(path, pattern), which 11 keeps. Viewer only. |
-| `readdir-glob>minimatch` | ^11.0.12 | Same minimatch advisories. readdir-glob 3.0.0 (via archiver 8.0.0, its newest release) pins minimatch 10.x. It uses new Minimatch(...).match(), which 11 keeps. Example builds only. |
+| `@oclif/core>minimatch` | ^11.0.25 | Fixes GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249 (need 11.0.8), and GHSA-p9q2-3w37-w9wr (needs 11.0.25). @oclif/core 4.11.4 pins minimatch 10.2.6 exactly and @workflow/cli 5.4.4 still pins that @oclif/core. It calls only minimatch(path, pattern), which 11 keeps. Viewer only. |
+| `@vercel/queue>minimatch` | ^11.0.25 | Same minimatch advisories. @vercel/queue 0.11.1 and 0.12.0 both pin minimatch 10.x. It calls only minimatch(path, pattern), which 11 keeps. Viewer only. |
+| `readdir-glob>minimatch` | ^11.0.25 | Same minimatch advisories. readdir-glob 3.0.0 (via archiver 8.0.0, its newest release) pins minimatch 10.x. It uses new Minimatch(...).match(), which 11 keeps. Example builds only. |

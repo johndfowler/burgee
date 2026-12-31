@@ -13,10 +13,11 @@ type Version = [number, number, number];
 type Floor = { name: string; vulnerable: { from: Version; below: Version }; advisories: string[] };
 
 const FLOORS: Floor[] = [
-  { name: "tar", vulnerable: { from: [0, 0, 0], below: [8, 0, 2] }, advisories: ["GHSA-7c32-79xj-j3jp", "GHSA-5qxq-cgm8-6j7r", "and others"] },
+  { name: "tar", vulnerable: { from: [0, 0, 0], below: [8, 2, 1] }, advisories: ["GHSA-4fq2-59rh-c7cw", "GHSA-q375-c72j-q2hj", "GHSA-7c32-79xj-j3jp", "and others"] },
   { name: "path-to-regexp", vulnerable: { from: [4, 0, 0], below: [6, 3, 0] }, advisories: ["GHSA-9wv6-86v2-598j"] },
   { name: "zod", vulnerable: { from: [0, 0, 0], below: [4, 6, 6] }, advisories: ["GHSA-mrhx-c7xc-m3w5"] },
-  { name: "minimatch", vulnerable: { from: [7, 0, 0], below: [11, 0, 8] }, advisories: ["GHSA-c859-jr93-m5j4", "GHSA-g3hv-75wg-m249"] },
+  { name: "minimatch", vulnerable: { from: [7, 0, 0], below: [11, 0, 25] }, advisories: ["GHSA-p9q2-3w37-w9wr", "GHSA-c859-jr93-m5j4", "GHSA-g3hv-75wg-m249"] },
+  { name: "ws", vulnerable: { from: [8, 0, 0], below: [8, 23, 2] }, advisories: ["GHSA-rx28-c24h-x234", "GHSA-w7p6-25gg-jppr"] },
 ];
 
 function parse(v: string): Version | undefined {
@@ -71,6 +72,7 @@ describe("pnpm-lock.yaml version floors for known advisories", () => {
     expect([...(sample.get("@scope/x") ?? [])]).toEqual(["1.0.0"]);
     const tar = FLOORS.find((f) => f.name === "tar")!;
     expect(cmp(parse("7.5.24")!, tar.vulnerable.below)).toBeLessThan(0);
-    expect(cmp(parse("8.1.7")!, tar.vulnerable.below)).toBeGreaterThanOrEqual(0);
+    expect(cmp(parse("8.1.7")!, tar.vulnerable.below)).toBeLessThan(0);
+    expect(cmp(parse("8.2.3")!, tar.vulnerable.below)).toBeGreaterThanOrEqual(0);
   });
 });
