@@ -1,5 +1,5 @@
 # Advisories the OSV scan (.github/workflows/osv.yml) is told to skip. It was empty from 2026-12-14, when no locked
-# version had a known advisory, until 2026-12-31 (one entry below).
+# version had a known advisory, until 2026-12-31 (two glob entries below).
 #
 # Add an entry only for an advisory that does not apply here, never to make a red run go away. Every entry needs all
 # three keys below (packages/proxy/test/workflow-shape.test.ts checks that each one is there). Keep the end date close,
@@ -14,3 +14,8 @@
 id = "GHSA-ph72-6qx5-m2gq"
 effectiveUntil = 2027-03-31
 reason = "glob 14.0.9 is reached only through @vercel/nft in the SvelteKit example's Vercel adapter build, which never sets includeChildMatches: false, the only option the advisory affects; @vercel/nft 1.11.22 has no glob 15 release yet. https://github.com/advisories/GHSA-ph72-6qx5-m2gq"
+
+[[IgnoredVulns]]
+id = "GHSA-w4g8-mp59-hhc3"
+effectiveUntil = 2027-03-31
+reason = "Same glob 14.0.9 through @vercel/nft in the SvelteKit example's build: nft passes a plain string ignore pattern, never a custom IgnoreLike with childrenIgnored(), so the advisory's bypass does not apply; a string ignore only reads a directory it then filters. https://github.com/advisories/GHSA-w4g8-mp59-hhc3"
