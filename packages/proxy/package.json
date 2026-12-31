@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0",
-    "@ai-sdk/mcp": "^2.0.119",
+    "@ai-sdk/mcp": "^2.0.121",
     "@johndfowler/burgee-core": "workspace:*",
     "@noble/post-quantum": "0.7.1",
     "@opentelemetry/api": "^1.9.1",

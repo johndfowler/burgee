@@ -100,11 +100,11 @@ const ACTION_LICENSE = {
 /* Security overrides in pnpm-workspace.yaml, keyed by the selector as written (parent>child). Each one forces a fixed
    version past a parent that pins a vulnerable one; a new override needs a line here, so it cannot land without a reason. */
 const WHY_OVERRIDE = {
-  "@mapbox/node-pre-gyp>tar": "Fixes the tar advisories that need 8.0.2 or later (GHSA-7c32-79xj-j3jp and others). node-pre-gyp 2.0.3, its newest release, still declares tar ^7.4.0. Reached only through @vercel/nft in the Nitro and SvelteKit example builds, which load node-pre-gyp's find helper and never its tar commands.",
+  "@mapbox/node-pre-gyp>tar": "Fixes the tar advisories that need 8.2.1 or later (GHSA-4fq2-59rh-c7cw, GHSA-q375-c72j-q2hj, GHSA-7c32-79xj-j3jp, and others). node-pre-gyp 2.0.3, its newest release, still declares tar ^7.4.0. Reached only through @vercel/nft in the Nitro and SvelteKit example builds, which load node-pre-gyp's find helper and never its tar commands.",
   "@vercel/routing-utils>path-to-regexp": "Fixes GHSA-9wv6-86v2-598j (needs 6.3.0). routing-utils 6.6.2, its newest release, still pins 6.1.0 exactly. Viewer only (via @vercel/config); not in a published package.",
   "@vercel/cli-auth>zod": "Fixes GHSA-mrhx-c7xc-m3w5 (needs 4.6.6). cli-auth 0.0.1 pins zod 4.1.11 exactly and @workflow/cli 5.4.4, its newest release, still pins cli-auth 0.0.1. Viewer only.",
   "@vercel/cli-config>zod": "Fixes GHSA-mrhx-c7xc-m3w5 (needs 4.6.6). cli-config 0.3.1 pins zod 4.1.11 exactly, reached through the same @workflow/cli chain. Viewer only.",
-  "@oclif/core>minimatch": "Fixes GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249 (need 11.0.8). @oclif/core 4.11.4 pins minimatch 10.2.6 exactly and @workflow/cli 5.4.4 still pins that @oclif/core. It calls only minimatch(path, pattern), which 11 keeps. Viewer only.",
+  "@oclif/core>minimatch": "Fixes GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249 (need 11.0.8), and GHSA-p9q2-3w37-w9wr (needs 11.0.25). @oclif/core 4.11.4 pins minimatch 10.2.6 exactly and @workflow/cli 5.4.4 still pins that @oclif/core. It calls only minimatch(path, pattern), which 11 keeps. Viewer only.",
   "@vercel/queue>minimatch": "Same minimatch advisories. @vercel/queue 0.11.1 and 0.12.0 both pin minimatch 10.x. It calls only minimatch(path, pattern), which 11 keeps. Viewer only.",
   "readdir-glob>minimatch": "Same minimatch advisories. readdir-glob 3.0.0 (via archiver 8.0.0, its newest release) pins minimatch 10.x. It uses new Minimatch(...).match(), which 11 keeps. Example builds only.",
 };
