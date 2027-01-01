@@ -3,6 +3,8 @@
    The addresses, each from the provider's own docs:
      169.254.169.254: AWS, Azure, Google Cloud, Oracle Cloud, OpenStack, and others;
      169.254.170.2: the AWS ECS task credential address;
+     169.254.170.23 and fd00:ec2::23: the Amazon EKS Pod Identity Agent, which hands a pod its role's credentials
+       (https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html, pod-id-agent-setup.html);
      fd00:ec2::254: AWS over IPv6 (https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html);
      fd20:ce::254: Google Cloud on IPv6-only VMs (https://docs.cloud.google.com/compute/docs/metadata/querying-metadata);
      fd00:c1::a9fe:a9fe: Oracle Cloud on IPv6-only VNICs (https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm);
@@ -17,8 +19,8 @@
    addresses (169.254.0.0/16) are not metadata and are left alone. Splits, fixed-length scans, and anchored patterns with
    one bounded quantifier each, so time grows with the input's length. */
 
-const METADATA_V4: ReadonlySet<number> = new Set([0xa9fea9fe, 0xa9feaa02]);
-const METADATA_V6: ReadonlySet<string> = new Set(["fd00:ec2:0:0:0:0:0:254", "fd20:ce:0:0:0:0:0:254", "fd00:c1:0:0:0:0:a9fe:a9fe"]);
+const METADATA_V4: ReadonlySet<number> = new Set([0xa9fea9fe, 0xa9feaa02, 0xa9feaa17]);
+const METADATA_V6: ReadonlySet<string> = new Set(["fd00:ec2:0:0:0:0:0:254", "fd00:ec2:0:0:0:0:0:23", "fd20:ce:0:0:0:0:0:254", "fd00:c1:0:0:0:0:a9fe:a9fe"]);
 const METADATA_NAMES: ReadonlySet<string> = new Set(["metadata.google.internal"]);
 const MAX_HOST = 256;
 

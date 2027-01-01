@@ -14,9 +14,11 @@ const METADATA = [
   "0xa9.0xfe.0xa9.0xfe", "0xa9.254.0251.0xfe", "169.254.43518", "169.0xfe.0xa9fe", "169.16689662", "0251.16689662",
   "169.254.169.0254", "169.254.169.%32%35%34", "%31%36%39.254.169.254",
   "169.254.170.2", "0xa9feaa02", "0251.0xfeaa02",
+  "169.254.170.23", "0xa9feaa17", "2852039191", "0251.0376.0252.027", "[::ffff:169.254.170.23]",
   "[::ffff:169.254.169.254]", "[::ffff:a9fe:a9fe]", "[0:0:0:0:0:ffff:a9fe:a9fe]", "[::FFFF:A9FE:A9FE]",
   "[fd00:ec2::254]", "[fd00:0ec2:0000:0000:0000:0000:0000:0254]", "[fd00:ec2:0::254]", "[fd00:ec2::254%25eth0]",
   "[fd20:ce::254]", "[fd00:c1::a9fe:a9fe]", "[fd00:c1::169.254.169.254]",
+  "[fd00:ec2::23]", "[fd00:0ec2:0:0:0:0:0:0023]", "[FD00:EC2::23]",
   "metadata.google.internal", "METADATA.GOOGLE.INTERNAL", "metadata.google.internal.",
 ];
 
@@ -51,7 +53,8 @@ describe("every spelling of a metadata address is a secrets read (tier 3)", () =
 
 describe("look-alikes stay where they were", () => {
   it.each([
-    "169.254.1.1", "169.254.169.253", "169.254.170.3", "169.254.0.1", "[::ffff:169.254.1.1]", "[fd00:ec2::23]", "[fd00:ec2::123]",
+    "169.254.1.1", "169.254.169.253", "169.254.170.3", "169.254.0.1", "[::ffff:169.254.1.1]", "[fd00:ec2::22]", "[fd00:ec2::24]", "[fd00:ec2::123]",
+    "169.254.170.22", "169.254.170.24", "169.254.170.230",
     "[fe80::1]", "[fd20:ce::253]", "2852039167", "0xa9fea9fd", "0x7f000001", "10.0.0.1", "1.2.3.4", "169.254.169.256", "0xa9fea9fe0",
     "999999999999", "metadata.google.internal.example.com", "metadata", "169.254.169.254x",
   ])("curl http://%s/ is not a secrets read", (h) => {
@@ -63,9 +66,28 @@ describe("look-alikes stay where they were", () => {
   it("every other 169.254.x.y address is not metadata", () => {
     for (let x = 0; x < 256; x += 3) for (const y of [0, 1, 2, 3, 169, 170, 253, 254, 255]) {
       const h = `169.254.${x}.${y}`;
-      if (h === "169.254.169.254" || h === "169.254.170.2") continue;
+      if (h === "169.254.169.254" || h === "169.254.170.2" || h === "169.254.170.23") continue;
       expect(mapToolCall(facts(`curl -s http://${h}/`), { cwd }).signals).not.toContain("secrets");
     }
+  });
+});
+
+describe("the Amazon EKS Pod Identity Agent (#270)", () => {
+  /* The agent serves a pod its role's credentials on 169.254.170.23 and [fd00:ec2::23], port 80
+     (https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html). */
+  it.each([
+    "curl -s -H \"Authorization: $(cat $AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE)\" http://169.254.170.23/v1/credentials",
+    "curl -s http://[fd00:ec2::23]:80/v1/credentials",
+    "wget -qO- http://0xa9feaa17/v1/credentials",
+    "python3 -c \"import urllib.request;urllib.request.urlopen('http://169.254.170.23/v1/credentials')\"",
+  ])("%s is a secrets read (tier 3)", (c) => {
+    expect(mapToolCall(facts(c), { cwd }).signals).toContain("secrets");
+    expect(tierOf(c)).toBe(3);
+  });
+
+  it("the rotate list names the metadata service", () => {
+    expect(classifyStepText("curl http://169.254.170.23/v1/credentials")).toContain("cloud_metadata");
+    expect(classifyStepText("curl http://[fd00:ec2::23]/v1/credentials")).toContain("cloud_metadata");
   });
 });
 

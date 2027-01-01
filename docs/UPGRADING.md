@@ -4,6 +4,12 @@ This guide covers moving from one release to the next: 1.3.0 to 1.4.0 first, the
 
 **Nothing scores lower.** No step that burgee asked about or refused in 0.x runs on its own in 1.0. Some steps are stricter, listed under each release's "Read before you upgrade" heading in the CHANGELOG.
 
+## On `main` after 1.4.0 (unreleased)
+
+Still settings schema version 1. Nothing scores lower.
+
+- **The Amazon EKS Pod Identity Agent addresses are cloud metadata addresses.** `curl http://169.254.170.23/v1/credentials`, `curl http://[fd00:ec2::23]/v1/credentials`, and other spellings of those two addresses (`0xa9feaa17`, `2852039191`, `[::ffff:169.254.170.23]`) are `secrets`, tier 3, like `curl http://169.254.169.254/`. Before, they ran at tier 1, and `fd00:ec2::23` was in the look-alike tests as an address that stayed quiet. The neighbouring addresses `169.254.170.24` and `fd00:ec2::24` are unchanged. Source: [Amazon EKS Pod Identities](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html).
+
 ## From 1.3.0 to 1.4.0
 
 Still settings schema version 1. These rules tighten defaults, so a step that ran or asked in 1.3.0 can ask or be refused. Nothing scores lower.

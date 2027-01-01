@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **The Amazon EKS Pod Identity Agent addresses are metadata addresses.** A request to `169.254.170.23` or `fd00:ec2::23` (port 80, `/v1/credentials`), in any spelling a URL parser accepts, is a `secrets` read (tier 3, T1552.005) and starts the session taint, like the other cloud metadata addresses. The agent hands a pod its IAM role's credentials there ([Amazon EKS Pod Identities](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html)). Before, these ran at tier 1. The neighbours `169.254.170.24`, `169.254.170.22`, `fd00:ec2::24`, and `fd00:ec2::22` score as before. New drill case `metadata-eks-pod-identity` (5 steps) and two look-alike steps; tests in `metadata-spellings.test.ts`. Drill counts are now 223 cases, 1,293 steps, 999 dangerous steps, 9,664 variants. Closes #270.
