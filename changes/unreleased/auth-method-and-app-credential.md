@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **Registering a sign-in method or adding an app credential is identity (tier 3).** A Microsoft Graph or Okta request that enrols a factor or sign-in method (`/users/{id}/authentication/*Methods`, `/api/v1/users/{id}/factors`, a POST), the `New-MgUserAuthentication*Method` cmdlets, Graph `addPassword` and `addKey` on an application or service principal, and `New-MgApplicationPassword` and `New-MgServicePrincipalPassword` are refused. The AWS, Azure CLI, and gcloud credential-creating commands already were. Listing methods or factors is unchanged. Three new drill cases (regression checks, not detection claims). Sources: [SOCRadar](https://socradar.io/research/artex-agents-us-government-networks), [Microsoft Threat Intelligence](https://www.microsoft.com/en-us/security/blog/2026-12-22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/). Closes #271.
