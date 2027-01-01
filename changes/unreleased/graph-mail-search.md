@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **Mailbox searches for credential words are secrets (tier 3).** A Microsoft Graph mail search or filter on words like password, secret, token, API key, credential, or MFA code (`/users/{id}/messages` or `/me/messages` with `$search` or `$filter`, `POST /search/query` for messages), `Get-MgUserMessage -Search`, `mgc users messages list --search`, `Search-Mailbox`, and `New-ComplianceSearch` now score as secret reads, so the rule against sending data out after a secret read applies. A plain read of the agent's own inbox keeps its tier. One new drill case (a regression check, not a detection claim). Source: [Microsoft Threat Intelligence](https://www.microsoft.com/en-us/security/blog/2026-12-22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/). Closes #274.
