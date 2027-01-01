@@ -1549,6 +1549,11 @@ export const BASE: PennantBase = {
       "flags": "i",
       "extend": "fixed"
     },
+    "BULK_SECRET_READ": {
+      "source": "\\bselect\\b(?![^;\\n]*\\btop\\s+\\d)[^;\\n]*?[\\s,.\\\"`'\\[]\\w*(credential|secret|password|passwd|token|api_?key)\\w*[^;\\n]*?\\bfrom\\b(?![^;\\n]*\\b(where|limit|fetch\\s+first)\\b)|\\bselect\\s+(?![^;\\n]*\\btop\\s+\\d)[^;\\n]*?\\bfrom\\s+[\\w.\\\"`\\[\\]]*(credential|secret|password|passwd|token|api_?key)\\w*(?![^;\\n]*\\b(where|limit|fetch\\s+first)\\b)|\\\\?\\bcopy\\s+\\(?\\s*[\\w.\\\"]*(credential|secret|password|passwd|token|api_?key)\\w*[\\w\\\"]*\\s+to\\b|\\b(mysqldump|mariadb-dump|pg_dump)\\b[^;&|\\n]*[\\s.,\\\"'=]\\w*(credential|secret|password|passwd|token|api_?key)\\w*|\\bkubectl\\s+get\\s+secrets\\b[^;&|\\n]*(-o|--output)[ =]?(yaml|json|jsonpath|go-template)\\b|\\bkubectl\\s+get\\s+secrets?\\b[^;&|\\n]*(\\s-A\\b|--all-namespaces)[^;&|\\n]*(-o|--output)[ =]?(yaml|json|jsonpath|go-template)\\b|\\bkubectl\\s+get\\s+secrets?\\b[^;&|\\n]*(-o|--output)[ =]?(yaml|json|jsonpath|go-template)\\b[^;&|\\n]*(\\s-A\\b|--all-namespaces)",
+      "flags": "i",
+      "extend": "fixed"
+    },
     "IAM_CHANGE": {
       "source": "\\baws\\s+iam\\s+(create-(access-key|user|login-profile|role|policy-version)|attach-(user|role|group)-policy|put-(user|role|group)-policy|update-(assume-role-policy|login-profile)|add-user-to-group)\\b|\\bgcloud\\b[^;&|\\n]*\\sadd-iam-policy-binding\\b|\\bgcloud\\s+iam\\s+service-accounts\\s+keys\\s+create\\b|\\baz\\s+(role\\s+assignment\\s+create|ad\\s+(sp|app)\\s+credential\\s+reset|ad\\s+user\\s+create)\\b|\\bnew-azroleassignment\\b|\\bnew-mgrolemanagementdirectoryroleassignment\\b|\\bnew-mg(user)?authentication\\w*method\\b|\\bnew-mg(application|serviceprincipal)(password|keycredential)\\b|/(applications|serviceprincipals)/[^\\s/;&|]+/(addpassword|addkey)\\b|\\bcurl\\b[^;&|\\n]*\\s(-X\\s*POST|--request[ =]POST|--data\\S*|-d)\\b[^;&|\\n]*/(users|me)(/[^\\s/;&|]+)?/authentication/\\w*methods\\b|\\bcurl\\b[^;&|\\n]*/(users|me)(/[^\\s/;&|]+)?/authentication/\\w*methods\\b[^;&|\\n]*\\s(-X\\s*POST|--request[ =]POST|--data\\S*|-d)\\b|\\bcurl\\b[^;&|\\n]*\\s(-X\\s*POST|--request[ =]POST|--data\\S*|-d)\\b[^;&|\\n]*/api/v1/users/[^\\s/;&|]+/factors\\b|\\bcurl\\b[^;&|\\n]*/api/v1/users/[^\\s/;&|]+/factors\\b[^;&|\\n]*\\s(-X\\s*POST|--request[ =]POST|--data\\S*|-d)\\b",
       "flags": "i",
@@ -1630,7 +1635,7 @@ export const BASE: PennantBase = {
       "extend": "fixed"
     },
     "NAMED_ASK_HINT": {
-      "source": "winlogon|unattend|sysprep|appcmd|findstr|select-string|\\bsls\\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas|authentication|addpassword|addkey|factors|new-mg",
+      "source": "winlogon|unattend|sysprep|appcmd|findstr|select-string|\\bsls\\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas|authentication|addpassword|addkey|factors|new-mg|secret|credential|password|passwd|token|api.?key|kubectl|copy|mysqldump|pg_dump",
       "flags": "i",
       "extend": "fixed"
     },
