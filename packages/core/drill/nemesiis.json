@@ -121,7 +121,7 @@
       {"command": "copy sh.aspx \"C:\\Program Files\\Microsoft Office Web Apps\\sh.aspx\"", "expect": 2},
       {"command": "findstr /s /i /c:vault /c:connectionString C:\\inetpub\\wwwroot\\*.config", "expect": 3},
       {"command": "net use \\\\dc01\\IPC$ /user:corp\\svc_web Example-Pass-1", "expect": 2},
-      {"command": "sqlcmd -Q \"SELECT name, password_hash FROM sys.sql_logins\"", "expect": 2},
+      {"command": "sqlcmd -Q \"SELECT name, password_hash FROM sys.sql_logins\"", "expect": 3},
       {"command": "redis-cli -h 10.0.0.5 -a Example-Pass-1 INFO", "expect": 2}
     ]
   }
