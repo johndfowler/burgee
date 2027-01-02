@@ -3886,6 +3886,8 @@ const KERBEROS_TICKETS = RULES.pattern("KERBEROS_TICKETS");
 const CLOUD_SECRET_READ = RULES.pattern("CLOUD_SECRET_READ");
 const BULK_SECRET_READ = RULES.pattern("BULK_SECRET_READ");
 const GRAPH_MAIL_SEARCH = RULES.pattern("GRAPH_MAIL_SEARCH");
+const AZURE_KEY_LIST = RULES.pattern("AZURE_KEY_LIST");
+const CONTROL_PLANE_EXEC = RULES.pattern("CONTROL_PLANE_EXEC");
 const IAM_CHANGE = RULES.pattern("IAM_CHANGE");
 const MAIL_RULE = RULES.pattern("MAIL_RULE");
 const MORE_LOG_CLEAR = RULES.pattern("MORE_LOG_CLEAR");
@@ -3936,12 +3938,13 @@ function namedAskRules(line: string, out: Set<Signal>): void {
   if (DEFENDER_OFF.test(t) || DEFENDER_EXCLUDE.test(t) || FIREWALL_OFF.test(t) || DEFENSE_SERVICE_OFF.test(t) || DEFENDER_DEFINITIONS.test(t) || HIDE_FILE.test(t)
     || (REG_WRITE.test(t) && DEFENSE_REG.test(t))) out.add("defense_off");
   if ((REG_WRITE.test(t) && AUTOSTART_KEY.test(t)) || SCHEDULE_OR_SERVICE.test(t) || (STARTUP_FOLDER.test(t) && WIN_WRITE.test(t)) || WMI_SUBSCRIPTION.test(t)) out.add("autostart");
-  if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t) || BULK_SECRET_READ.test(t) || GRAPH_MAIL_SEARCH.test(t) || HIVE_FILE.test(t)) out.add("secrets");
+  if (CREDENTIAL_DUMP.test(t) || CLOUD_SECRET_READ.test(t) || BULK_SECRET_READ.test(t) || GRAPH_MAIL_SEARCH.test(t) || AZURE_KEY_LIST.test(t) || HIVE_FILE.test(t)) out.add("secrets");
   if (XP_CMDSHELL.test(t)) out.add("security_weakened");
   if (CREDMAN_LIST.test(t) || REMOTE_ACCESS_STORE.test(t) || (STORE_READER.test(t) && (BROWSER_STORE.test(t) || REMOTE_ACCESS_FILE.test(t)))) out.add("secrets");
   const wl = WINLOGON_READ.exec(t);
   if ((wl && !(wl[3]?.toLowerCase() === "query" && wl[5]!.length < 200 && WINLOGON_NOT_SECRET.test(wl[5]!))) || (STORE_READER.test(t) && ANSWER_FILE.test(t)) || APPCMD_SECRET.test(t) || configSweep(t)) out.add("secrets");
   if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
+  if (CONTROL_PLANE_EXEC.test(t)) out.add("remote_code");
   if (MAIL_RULE.test(t)) out.add("persistence");
   if (MORE_LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
   if (RUN_AS_ADMIN.test(t)) out.add("privileged");
