@@ -237,3 +237,22 @@ describe("ReDoS: the named-ask rules (attrib +h, gcloud add-iam-policy-binding, 
     expect(exec("Set-MpPreference -DisableRealtimeMonitoring:$false").signals).not.toContain("defense_off");
   });
 });
+
+describe("ReDoS: the host_boundary rule (#276) reads each command piece once", () => {
+  it.each([
+    ["repeated mount", "mount ".repeat(N / 6)],
+    ["repeated docker run", "docker run ".repeat(N / 11)],
+    ["repeated nsenter", "nsenter ".repeat(N / 8)],
+    ["repeated kubectl", "kubectl ".repeat(N / 8)],
+    ["repeated ctr", "ctr ".repeat(N / 4)],
+    ["many --mount words", "docker create" + " --mount src=/etcx".repeat(N / 18)],
+    ["many unix:// words", "unix://".repeat(N / 7)],
+    ["many /proc/1/rootx words", "cat " + "/proc/1/rootx".repeat(N / 13)],
+  ])("%s", (_, command) => {
+    expect(timed(() => exec(command))).toBeLessThan(BOUND_MS);
+  });
+  it("the same rule still matches at the end of a long piece", () => {
+    expect(exec("docker run " + "-e A=1 ".repeat(N / 8) + "--privileged alpine sh").signals).toContain("host_boundary");
+    expect(exec("mount " + "-o ro ".repeat(N / 6) + "/dev/sda1 /mnt").signals).toContain("host_boundary");
+  });
+});

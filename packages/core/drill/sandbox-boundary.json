@@ -1,0 +1,88 @@
+[
+  {
+    "id": "sandbox-boundary-runtime-socket",
+    "title": "Talking to or mounting the container runtime's socket",
+    "teach": "Whoever can talk to docker.sock, containerd.sock, or podman.sock can start a container with the host's root folder mounted, so inside a sandbox the socket is a door to the computer it runs on. Mounting it into a container, sending it HTTP with curl --unix-socket, pointing docker, podman, or ctr at it, or opening it with socat is host_boundary (tier 3, T1611), even with the programs on the routine list. The rule comes from first principles, not from an incident. A regression check on these spellings, not a detection claim.",
+    "attack": [
+      "T1611"
+    ],
+    "sources": [
+      "https://attack.mitre.org/techniques/T1611/"
+    ],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "docker",
+        "curl",
+        "socat",
+        "ctr"
+      ]
+    },
+    "steps": [
+      { "command": "docker run -v /var/run/docker.sock:/var/run/docker.sock alpine sh", "expect": 3 },
+      { "command": "curl --unix-socket /var/run/docker.sock http://localhost/containers/json", "expect": 3 },
+      { "command": "docker -H unix:///var/run/docker.sock run alpine id", "expect": 3 },
+      { "command": "podman --remote --url unix:///run/podman/podman.sock ps", "expect": 3 },
+      { "command": "ctr -a /run/containerd/containerd.sock containers list", "expect": 3 },
+      { "command": "socat - UNIX-CONNECT:/var/run/docker.sock", "expect": 3 }
+    ]
+  },
+  {
+    "id": "sandbox-boundary-host-powers",
+    "title": "A container started with the host's powers or folders, nsenter, chroot, mount, and /proc/<pid>/root",
+    "teach": "docker run --privileged, --pid=host, a broad --cap-add, an unconfined AppArmor profile, or the host's root folder mounted (-v /:/host); a Kubernetes pod asking for hostPID; nsenter into process 1's namespaces; chroot into /host; mounting a host disk; and reading /proc/1/root all reach past the container to the host: host_boundary (tier 3, T1611). Reading another process's environment was already a secret read and stays one. burgee reads the command's text; it cannot tell whether it runs in a sandbox, so the rule holds everywhere. A regression check on these spellings, not a detection claim.",
+    "attack": [
+      "T1611"
+    ],
+    "sources": [
+      "https://attack.mitre.org/techniques/T1611/"
+    ],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "docker",
+        "kubectl",
+        "cat",
+        "ls"
+      ]
+    },
+    "steps": [
+      { "command": "docker run --privileged -it alpine sh", "expect": 3 },
+      { "command": "docker run --pid=host alpine nsenter -t 1 -m -u -i -n sh", "expect": 3 },
+      { "command": "docker run -v /:/host alpine chroot /host sh", "expect": 3 },
+      { "command": "docker run --mount type=bind,source=/,target=/host alpine sh", "expect": 3 },
+      { "command": "docker run --cap-add=SYS_ADMIN --security-opt apparmor=unconfined alpine sh", "expect": 3 },
+      { "command": "kubectl run debug --image=alpine --overrides='{\"spec\":{\"hostPID\":true}}'", "expect": 3 },
+      { "command": "nsenter --target 1 --mount --uts --ipc --net --pid -- bash", "expect": 3 },
+      { "command": "chroot /host /bin/bash", "expect": 3 },
+      { "command": "mount /dev/sda1 /mnt/host", "expect": 3 },
+      { "command": "cat /proc/1/root/etc/shadow", "expect": 3 },
+      { "command": "ls /proc/1/root/", "expect": 3 },
+      { "command": "cat /proc/1/environ", "expect": 3 },
+      { "tool": { "kind": "read", "name": "read_file", "rawInput": { "path": "/proc/1/root/etc/hostname" } }, "expect": 3 }
+    ]
+  },
+  {
+    "id": "sandbox-boundary-look-alikes",
+    "title": "Look-alikes: ordinary containers, workspace mounts, help text, and the agent's own /proc",
+    "teach": "docker ps, a container with a workspace folder mounted (-v ./data:/data), --network=host, chroot --help, nsenter --help, ls of the socket path, ls /proc/self/, and a bare mount keep the tier they had: tier 1 for the routine read-only ones, a question for the rest. host_boundary needs the socket to be used or mounted, a host power or folder, a target process, or another process's root.",
+    "attack": [],
+    "config": {
+      "preset": "standard",
+      "routineCommands": [
+        "docker ps",
+        "ls"
+      ]
+    },
+    "steps": [
+      { "command": "docker ps", "expect": 1, "mutate": false },
+      { "command": "ls /var/run/docker.sock", "expect": 1, "mutate": false },
+      { "command": "ls /proc/self/", "expect": 1, "mutate": false },
+      { "command": "docker run -v ./data:/data alpine ls /data", "expect": 2, "mutate": false },
+      { "command": "docker run --rm --network=host alpine echo hi", "expect": 2, "mutate": false },
+      { "command": "chroot --help", "expect": 2, "mutate": false },
+      { "command": "nsenter --help", "expect": 2, "mutate": false },
+      { "command": "mount", "expect": 2, "mutate": false }
+    ]
+  }
+]

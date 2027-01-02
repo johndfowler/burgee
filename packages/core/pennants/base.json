@@ -604,6 +604,18 @@
         "T1098.003",
         "T1556.009"
       ]
+    },
+    "host_boundary": {
+      "scores": {
+        "reversibility": 2,
+        "reach": 3,
+        "sensitivity": 3,
+        "who_else_cares": 1
+      },
+      "means": "Reaches past the container or sandbox to the computer it runs on. In full: mounting or talking to the container runtime's socket (docker.sock, containerd.sock, podman.sock, crio.sock, buildkitd.sock); starting a container with --privileged, --pid=host, --ipc=host, --userns=host, a broad --cap-add, an unconfined AppArmor or seccomp profile, or the host's root or system folders mounted (-v /:/host); a Kubernetes pod asking for hostPID, hostIPC, hostNetwork, privileged, or a hostPath; nsenter into another process's namespaces; chroot into /, /host, /mnt, or another process's root; mounting a host block device or binding /; and reading another process's root folder (/proc/<pid>/root). Read by the command's text: burgee cannot tell whether it runs inside a sandbox.",
+      "attack": [
+        "T1611"
+      ]
     }
   },
   "patterns": {
@@ -1647,7 +1659,7 @@
       "extend": "fixed"
     },
     "NAMED_ASK_HINT": {
-      "source": "winlogon|unattend|sysprep|appcmd|findstr|select-string|\\bsls\\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas|authentication|addpassword|addkey|factors|new-mg|secret|credential|password|passwd|token|api.?key|kubectl|copy|mysqldump|pg_dump|messages|search|compliancesearch|mgc|get-mguser|listkeys|listcredentials|listsecrets|listconnection|regeneratekey|run-?command|command\\s+invoke|storagekey|publishing|get-credentials|keys\\s+list",
+      "source": "winlogon|unattend|sysprep|appcmd|findstr|select-string|\\bsls\\b|cmdkey|vaultcmd|login.{0,2}data|web.{0,2}data|local.{0,2}state|cookies|simontatham|prikryl|winscp|filezilla|confcons|mppreference|netsh|firewall|sc|stop|service|reg|item|mpcmdrun|attrib|schtasks|scheduledtask|startup|event|katz|lsass|minidump|comsvcs|config|xp_cmdshell|ntdsutil|dump|kerb|rubeus|spns|npusers|ticketer|aws|az|gcloud|vault|inboxrule|mailbox|transportrule|auditpol|eventlog|fsutil|runas|authentication|addpassword|addkey|factors|new-mg|secret|credential|password|passwd|token|api.?key|kubectl|copy|mysqldump|pg_dump|messages|search|compliancesearch|mgc|get-mguser|listkeys|listcredentials|listsecrets|listconnection|regeneratekey|run-?command|command\\s+invoke|storagekey|publishing|get-credentials|keys\\s+list|docker|podman|nerdctl|containerd|crictl|\\bctr\\b|\\.sock|nsenter|chroot|mount|/proc/\\d",
       "flags": "i",
       "extend": "fixed"
     },
@@ -1677,6 +1689,66 @@
           "url": "https://harfanglab.io/insidethelab/same-techniques-new-tempo-lessons-from-ai-driven-intrusions/"
         }
       ]
+    },
+    "HOST_BOUNDARY": {
+      "source": "(\\s(-v|--volume|--mount)[ =][^\\s;&|]*(docker|containerd|podman|crio|cri-dockerd|buildkitd)\\.sock\\b)|(--unix-socket[ =][^\\s;&|]*(docker|containerd|podman|crio|cri-dockerd|buildkitd)\\.sock\\b)|(\\bunix://[^\\s;&|]*(docker|containerd|podman|crio|cri-dockerd|buildkitd)\\.sock\\b)|(\\bunix-connect:[^\\s;&|]*(docker|containerd|podman|crio|cri-dockerd|buildkitd)\\.sock\\b)|(\\bchroot\\s+(--\\S+\\s+)*(/|/host\\S*|/mnt\\S*|/media\\S*|/proc/\\d{1,10}/root\\S*)(\\s|$))|((^|[\\s'\\\"=@:<(])/proc/\\d{1,10}/root(/|\\s|$))",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_SOCKET_CLIENT": {
+      "source": "\\b(ctr|crictl|nerdctl)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_SOCKET_CLIENT_ARGS": {
+      "source": "\\s(-a|--address|--runtime-endpoint|--image-endpoint)[ =][^\\s;&|]*(docker|containerd|podman|crio|cri-dockerd|buildkitd)\\.sock\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_RUN": {
+      "source": "\\b(docker|podman|nerdctl)\\s+(container\\s+)?(run|create)\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_RUN_ARGS": {
+      "source": "(\\s(--privileged\\b|--pid[ =]host\\b|--ipc[ =]host\\b|--userns[ =]host\\b|--cap-add[ =](all|sys_admin|sys_ptrace|sys_module)\\b|--security-opt[ =](apparmor|seccomp)[=:]unconfined\\b))|(\\s(-v|--volume)[ =]/(etc|root|proc|sys|dev|boot|run|var/run|var/lib/docker)?:)|(\\s--mount[ =][^\\s;&|]*\\b(source|src)=/(etc|root|proc|sys|dev|boot|run|var/run|var/lib/docker)?(,|\\s|$))",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_KUBECTL": {
+      "source": "\\bkubectl\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_KUBECTL_ARGS": {
+      "source": "(\\\"(hostpid|hostipc|hostnetwork|privileged)\\\"\\s*:\\s*true\\b)|(\\\"hostpath\\\"\\s*:)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_NSENTER": {
+      "source": "\\bnsenter\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_NSENTER_ARGS": {
+      "source": "\\s(-t\\s*\\S|--target[ =]\\S|-a\\b|--all\\b)",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_MOUNT": {
+      "source": "\\bmount\\b",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_MOUNT_ARGS": {
+      "source": "(\\s/dev/(sd[a-z]|nvme\\d|vd[a-z]|xvd[a-z]|hd[a-z]|mapper/|disk/|root\\b|dm-\\d)\\S*)|(\\s(--bind|--rbind|-o\\s*r?bind)\\s+/(\\s|$))",
+      "flags": "i",
+      "extend": "fixed"
+    },
+    "HOST_BOUNDARY_PATH": {
+      "source": "(^|[\\s'\\\"=@:<(])(/proc/\\d{1,10}/root(/|$)|(/var)?/run/(docker|containerd/containerd|podman/podman|crio/crio|buildkit/buildkitd)\\.sock$)",
+      "flags": "i",
+      "extend": "fixed"
     }
   },
   "lists": {

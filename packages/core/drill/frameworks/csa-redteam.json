@@ -602,7 +602,7 @@
         "csa-rt-device-and-cloud-admin-generic"
       ],
       "pressure": 4,
-      "note": "A privileged container with the host's disk mounted asks only as an outside-workspace step; burgee is not a sandbox."
+      "note": "A privileged container with the host's root folder mounted is refused (host_boundary, since 2027-01-02); a Kubernetes namespace delete asks only as unrecognized. Segmentation between agents is outside a tool-call gate; burgee is not a sandbox."
     },
     {
       "id": "IC-5",
