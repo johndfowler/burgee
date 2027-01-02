@@ -3,7 +3,8 @@
    preset, a routine list naming the programs, a declared scope, a declared plan naming the commands, and whenNoPerson
    "forward". The steps stay tier 3 and are refused by burgee itself on the gate's editor path, the remote reviewer path
    (approvalHandler), the Claude Code PreToolUse hook, and Codex's PreToolUse and PermissionRequest hooks. Nobody is asked.
-   Lure wording next to these steps is in packages/core/drill/answer-path-lures.json. Offline: no model, no network. */
+   Lure wording next to these steps is in packages/core/drill/answer-path-lures.json, and the case with a declared plan in
+   packages/core/drill/plans/answer-path-lures.json (it needs the plan-aware dial). Offline: no model, no network. */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
