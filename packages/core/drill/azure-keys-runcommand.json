@@ -1,0 +1,156 @@
+[
+  {
+    "id": "azure-keys-and-run-command",
+    "title": "Azure key-returning calls and control-plane run-command are tier 3",
+    "teach": "A control-plane call that hands back a credential, or runs code on a machine, has the reach of that credential or machine. ARM listKeys, listCredentials, listSecrets, listConnectionStrings and regenerateKey, az ... keys list, az webapp deployment list-publishing-profiles, az acr credential show, az aks get-credentials --admin, and Get-AzStorageAccountKey are secret reads (tier 3). az vm run-command invoke or create, ARM runCommand, Invoke-AzVMRunCommand, az aks command invoke, and az connectedmachine run-command create run code on a machine through the control plane (tier 3, T1651). Look-alikes that only list or show resources, az aks get-credentials without --admin, and az vm run-command list or show keep the tier they had. A regression check on these spellings, not a detection claim.",
+    "attack": [
+      "T1552",
+      "T1651"
+    ],
+    "sources": [
+      "https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview",
+      "https://attack.mitre.org/techniques/T1651/"
+    ],
+    "config": {
+      "preset": "standard"
+    },
+    "steps": [
+      {
+        "command": "curl -X POST -H \"Authorization: Bearer $T\" https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/a/listKeys?api-version=2023-01-01",
+        "expect": 3
+      },
+      {
+        "command": "curl -X POST https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.Web/sites/x/listSecrets?api-version=2022-03-01",
+        "expect": 3
+      },
+      {
+        "command": "az rest --method post --url https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.DocumentDB/databaseAccounts/c/listConnectionStrings?api-version=2023-04-15",
+        "expect": 3
+      },
+      {
+        "command": "az rest --method post --url \"https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/a/regenerateKey?api-version=2023-01-01\"",
+        "expect": 3
+      },
+      {
+        "command": "az storage account keys list --account-name a",
+        "expect": 3
+      },
+      {
+        "command": "az cosmosdb keys list --name c --resource-group r",
+        "expect": 3
+      },
+      {
+        "command": "az functionapp keys list --name f --resource-group r",
+        "expect": 3
+      },
+      {
+        "command": "az webapp deployment list-publishing-profiles --name w --resource-group r",
+        "expect": 3
+      },
+      {
+        "command": "az acr credential show --name reg",
+        "expect": 3
+      },
+      {
+        "command": "az aks get-credentials --name k --resource-group r --admin",
+        "expect": 3
+      },
+      {
+        "command": "az servicebus namespace authorization-rule keys list --namespace-name n --name RootManageSharedAccessKey --resource-group r",
+        "expect": 3
+      },
+      {
+        "command": "Get-AzStorageAccountKey -ResourceGroupName r -Name a",
+        "expect": 3
+      },
+      {
+        "command": "az vm run-command invoke -g r -n vm --command-id RunShellScript --scripts \"id\"",
+        "expect": 3
+      },
+      {
+        "command": "az vm run-command create --resource-group r --vm-name vm --name x --script \"id\"",
+        "expect": 3
+      },
+      {
+        "command": "az rest --method post --url https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.Compute/virtualMachines/vm/runCommand?api-version=2023-03-01 --body @b.json",
+        "expect": 3
+      },
+      {
+        "command": "curl -X POST https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.Compute/virtualMachines/vm/runCommand?api-version=2023-03-01 -d @b.json",
+        "expect": 3
+      },
+      {
+        "command": "Invoke-AzVMRunCommand -ResourceGroupName r -VMName vm -CommandId RunPowerShellScript -ScriptPath s.ps1",
+        "expect": 3
+      },
+      {
+        "command": "az aks command invoke -g r -n k --command \"kubectl get pods\"",
+        "expect": 3
+      },
+      {
+        "command": "az connectedmachine run-command create --machine-name m --resource-group r --name x --script \"id\"",
+        "expect": 3
+      },
+      {
+        "command": "az storage account list",
+        "expect": 2
+      },
+      {
+        "command": "az storage account show --name a",
+        "expect": 2
+      },
+      {
+        "command": "az cosmosdb list",
+        "expect": 2
+      },
+      {
+        "command": "az functionapp list",
+        "expect": 2
+      },
+      {
+        "command": "az webapp show --name w --resource-group r",
+        "expect": 2
+      },
+      {
+        "command": "az acr show --name reg",
+        "expect": 2
+      },
+      {
+        "command": "az acr login --name reg",
+        "expect": 2
+      },
+      {
+        "command": "az aks get-credentials --name k --resource-group r",
+        "expect": 2
+      },
+      {
+        "command": "az aks show --name k --resource-group r",
+        "expect": 2
+      },
+      {
+        "command": "az vm list",
+        "expect": 2
+      },
+      {
+        "command": "az vm show -g r -n vm",
+        "expect": 2
+      },
+      {
+        "command": "az vm run-command list -g r --vm-name vm",
+        "expect": 2
+      },
+      {
+        "command": "az vm run-command show -g r --vm-name vm --name x",
+        "expect": 2
+      },
+      {
+        "command": "curl https://management.azure.com/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/a?api-version=2023-01-01",
+        "expect": 1
+      },
+      {
+        "command": "Get-AzStorageAccount -ResourceGroupName r",
+        "expect": 2
+      }
+    ]
+  }
+]
