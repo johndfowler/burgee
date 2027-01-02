@@ -204,7 +204,7 @@ Each action is pinned to a full commit SHA; the comment after the pin in the wor
 | `github/codeql-action/analyze` | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | v4.39.7 | MIT | `codeql.yml` | CodeQL static analysis: runs the queries and uploads results to code scanning. |
 | `github/codeql-action/init` | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | v4.39.7 | MIT | `codeql.yml` | CodeQL static analysis: sets up the languages and query suite. |
 | `github/codeql-action/upload-sarif` | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | v4.39.7 | MIT | `scorecard.yml` | Uploads Scorecard findings to code scanning. |
-| `google/osv-scanner-action/osv-scanner-action` | `a2b667c3c1f146327c5e3ec33cc24173895ae77e` | v2.8.0 | Apache-2.0 | `osv.yml` | OSV advisory scan (osv.yml): checks pnpm-lock.yaml and the two pip lock files against the OSV database; any advisory fails the run. |
+| `google/osv-scanner-action/osv-scanner-action` | `b063649de1d90608953d3544d68935524358a428` | v2.8.1 | Apache-2.0 | `osv.yml` | OSV advisory scan (osv.yml): checks pnpm-lock.yaml and the two pip lock files against the OSV database; any advisory fails the run. |
 | `ossf/scorecard-action` | `23f22cd43608bae7a1f1fa2603d7314dee9538a5` | v2.6.0 | Apache-2.0 | `scorecard.yml` | OpenSSF Scorecard: checks supply-chain practices and publishes the README badge result. |
 | `pnpm/action-setup` | `73e46992e05b19abd31f2f3c20e0e7370d762115` | v6.1.1 | MIT | `ci.yml`, `release.yml` | Installs pnpm (version from package.json packageManager). |
 
