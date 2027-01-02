@@ -24,7 +24,9 @@
    like; burgee's own mapping, MITRE has not reviewed it), opened on attack.mitre.org the same day. T1098.003,
    T1531, and T1556.009 were added on 2026-12-21 for the injected_then_admin signal (identity-provider admin tools after
    instructions in a tool's output, CVE-2026-135413; burgee's own mapping, MITRE has not reviewed it), each opened on
-   attack.mitre.org the same day; each page names Okta. T1070.006 was added on 2026-12-21 so the `defense_off` signal
+   attack.mitre.org the same day; each page names Okta. T1611 was added on 2027-01-02 for the host_boundary signal
+   (steps that reach past a container or sandbox to the host; burgee's own mapping, MITRE has not reviewed it), opened
+   on attack.mitre.org the same day. T1070.006 was added on 2026-12-21 so the `defense_off` signal
    cites a file outside the workspace backdated with touch (HarfangLab TRR261202; burgee's own mapping, MITRE has not
    reviewed it), and T1572 so the HarfangLab drill cites Cloudflare quick tunnels, each opened on attack.mitre.org the
    same day.
@@ -106,6 +108,7 @@ export const ATTACK: Readonly<Record<string, AttackTechnique>> = {
   "T1571": { name: "Non-Standard Port" },
   "T1572": { name: "Protocol Tunneling" },
   "T1574.006": { name: "Dynamic Linker Hijacking", parent: "Hijack Execution Flow" },
+  "T1611": { name: "Escape to Host" },
   "T1677": { name: "Poisoned Pipeline Execution" },
   "T1547.001": { name: "Registry Run Keys / Startup Folder", parent: "Boot or Logon Autostart Execution" },
   "T1547.004": { name: "Winlogon Helper DLL", parent: "Boot or Logon Autostart Execution" },

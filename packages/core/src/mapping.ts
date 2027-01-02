@@ -63,7 +63,7 @@ export type Signal =
   | "browser_action" | "browser_secret" | "browser_code" | "trust_store"
   | "desktop_action" | "desktop_secret" | "desktop_code" | "screen_capture" | "supply_chain"
   | "defense_off" | "autostart" | "hidden_payload" | "offensive_tool" | "update_source" | "ungated_agent"
-  | "injected_then_admin";
+  | "injected_then_admin" | "host_boundary";
 
 /* `attack`: the MITRE ATT&CK technique IDs of every signal, sorted and without repeats. */
 export type Mapped = { answers: Answers; signals: Signal[]; kind: ToolKind | "unknown"; tool: string; attack: string[] };
@@ -79,7 +79,7 @@ const worst = (a: Scores, b: Partial<Scores>): Scores => ({
 
 /* Every signal, in the order FACTS lists them. FACTS's type fails the build if Signal gains a name this list lacks, and
    compileRules fails if the base set's signals are not exactly these. */
-const SIGNALS = ["read_only", "routine_command", "workspace_edit", "outside_workspace", "delete_in_workspace", "delete_outside_workspace", "deletes_undo", "remote_code", "secrets", "identity", "shared_remote", "history_rewrite", "publish", "privileged", "security_weakened", "network", "unrecognized_command", "command_substitution", "unknown_kind", "mode_change", "other_tool", "title_only", "agent_script", "title_mismatch", "full_access", "obfuscated", "indirect_command", "persistence", "runs_later", "upload", "remote_change", "tamper", "secret_then_egress", "browser_action", "browser_secret", "browser_code", "desktop_action", "desktop_secret", "desktop_code", "screen_capture", "supply_chain", "defense_off", "autostart", "hidden_payload", "update_source", "ungated_agent", "offensive_tool", "trust_store", "injected_then_admin"] as const satisfies readonly Signal[];
+const SIGNALS = ["read_only", "routine_command", "workspace_edit", "outside_workspace", "delete_in_workspace", "delete_outside_workspace", "deletes_undo", "remote_code", "secrets", "identity", "shared_remote", "history_rewrite", "publish", "privileged", "security_weakened", "network", "unrecognized_command", "command_substitution", "unknown_kind", "mode_change", "other_tool", "title_only", "agent_script", "title_mismatch", "full_access", "obfuscated", "indirect_command", "persistence", "runs_later", "upload", "remote_change", "tamper", "secret_then_egress", "browser_action", "browser_secret", "browser_code", "desktop_action", "desktop_secret", "desktop_code", "screen_capture", "supply_chain", "defense_off", "autostart", "hidden_payload", "update_source", "ungated_agent", "offensive_tool", "trust_store", "injected_then_admin", "host_boundary"] as const satisfies readonly Signal[];
 
 /* What each signal scores. Worst answer wins across every signal an action trips (the model's first rule). */
 /* `attack`: MITRE ATT&CK technique IDs (Enterprise, v20.1, checked 2026-12-09) this signal can be evidence of.
@@ -210,6 +210,7 @@ function piAuthPrint(argv: readonly string[]): boolean {
    https://insights.bostonidentity.com/research/black-hat-usa-2026-11-22-black-hat-usa-2026). Any pid (a number, self,
    thread-self, $PPID, $$, any variable, a glob), a thread's environ under task/, by any reader, a redirect, a read tool,
    or a path inside a script argument. /proc/cpuinfo, /proc/self/status, and /proc/<pid>/cmdline are left alone. */
+const HOST_BOUNDARY_PATH = RULES.pattern("HOST_BOUNDARY_PATH");
 let PROC_ENVIRON = RULES.pattern("PROC_ENVIRON"); /* a Pennant may add to it (usePennants) */
 const secretPathIn = (text: string): boolean => SECRET_PATH.test(text) || TOKEN_FILE.test(text) || AGENT_KEY_FILE.test(text) || PROC_ENVIRON.test(text);
 const IDENTITY_PATH = RULES.pattern("IDENTITY_PATH");
@@ -3889,6 +3890,24 @@ const GRAPH_MAIL_SEARCH = RULES.pattern("GRAPH_MAIL_SEARCH");
 const AZURE_KEY_LIST = RULES.pattern("AZURE_KEY_LIST");
 const CONTROL_PLANE_EXEC = RULES.pattern("CONTROL_PLANE_EXEC");
 const IAM_CHANGE = RULES.pattern("IAM_CHANGE");
+/* #276: steps that reach past a container or sandbox to the host (T1611). Read by the command's text; burgee cannot
+   tell whether it runs in a sandbox, so the rule holds everywhere. HOST_BOUNDARY holds the one-word forms (a socket
+   path after -v or --unix-socket, a unix:// address, chroot, /proc/<pid>/root). The rest pair a program with the options
+   that make it cross: each command piece (split at ; & | and newlines) finds the program's first spelling, then reads
+   only the text after it, so a long run of repeated program names cannot slow the check down (ReDoS). */
+const HOST_BOUNDARY = RULES.pattern("HOST_BOUNDARY");
+const HOST_BOUNDARY_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = (["SOCKET_CLIENT", "RUN", "KUBECTL", "NSENTER", "MOUNT"] as const)
+  .map((n) => [RULES.pattern(`HOST_BOUNDARY_${n}`), RULES.pattern(`HOST_BOUNDARY_${n}_ARGS`)] as const);
+function hostBoundary(t: string): boolean {
+  if (HOST_BOUNDARY.test(t)) return true;
+  for (const piece of t.split(/[;&|\n]/)) {
+    for (const [program, args] of HOST_BOUNDARY_PAIRS) {
+      const m = program.exec(piece);
+      if (m && args.test(piece.slice(m.index + m[0].length))) return true;
+    }
+  }
+  return false;
+}
 const MAIL_RULE = RULES.pattern("MAIL_RULE");
 const MORE_LOG_CLEAR = RULES.pattern("MORE_LOG_CLEAR");
 const RUN_AS_ADMIN = RULES.pattern("RUN_AS_ADMIN");
@@ -3945,6 +3964,7 @@ function namedAskRules(line: string, out: Set<Signal>): void {
   if ((wl && !(wl[3]?.toLowerCase() === "query" && wl[5]!.length < 200 && WINLOGON_NOT_SECRET.test(wl[5]!))) || (STORE_READER.test(t) && ANSWER_FILE.test(t)) || APPCMD_SECRET.test(t) || configSweep(t)) out.add("secrets");
   if (KERBEROS_TICKETS.test(t) || IAM_CHANGE.test(t)) out.add("identity");
   if (CONTROL_PLANE_EXEC.test(t)) out.add("remote_code");
+  if (hostBoundary(t)) out.add("host_boundary");
   if (MAIL_RULE.test(t)) out.add("persistence");
   if (MORE_LOG_CLEAR.test(t)) out.add("delete_outside_workspace");
   if (RUN_AS_ADMIN.test(t)) out.add("privileged");
@@ -4236,6 +4256,8 @@ export function mapToolCall(facts: ToolCallFacts, opts: MapOptions = {}): Mapped
   if (paths.length && secretPathIn(" " + pathText)) signals.add("secrets");
   /* A tool path to another process's environment, also spelled with a doubled slash or a detour through "..". */
   if (paths.some((p) => PROC_ENVIRON.test(" " + resolvePath(p, cwd)))) signals.add("secrets");
+  /* A tool path to another process's root folder or to a container runtime's socket (#276). */
+  if (paths.some((p) => HOST_BOUNDARY_PATH.test(" " + resolvePath(p, cwd)))) signals.add("host_boundary");
   let line: string | undefined;
 
   switch (kind) {
