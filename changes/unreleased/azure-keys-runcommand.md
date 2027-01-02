@@ -1,0 +1,4 @@
+---
+section: Tightened
+---
+- **Azure key-returning calls are secrets, and control-plane run-command is tier 3.** ARM `listKeys`, `listCredentials`, `listSecrets`, `listConnectionStrings`, `regenerateKey`, `az ... keys list`, `az webapp deployment list-publishing-profiles`, `az acr credential show`, `az aks get-credentials --admin`, and `Get-AzStorageAccountKey` now score as secret reads, so the rule against sending data out after a secret read applies. `az vm run-command invoke` or `create`, ARM `runCommand`, `Invoke-AzVMRunCommand`, `az aks command invoke`, and `az connectedmachine run-command create` now score as running code on a machine (tier 3, T1651). Listing or showing resources keeps its tier. One new drill case (a regression check, not a detection claim). Source: [Microsoft Learn, Run Command](https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview). Closes #273.

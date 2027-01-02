@@ -8,6 +8,8 @@ This guide covers moving from one release to the next: 1.3.0 to 1.4.0 first, the
 
 Still settings schema version 1. Nothing scores lower.
 
+- **Azure key-returning calls and control-plane run-command.** ARM `listKeys`, `listCredentials`, `listSecrets`, `listConnectionStrings`, and `regenerateKey` POSTs, `az storage account keys list`, `az cosmosdb keys list`, `az functionapp keys list`, `az webapp deployment list-publishing-profiles`, `az acr credential show`, `az aks get-credentials --admin`, `az servicebus namespace authorization-rule keys list`, and `Get-AzStorageAccountKey` are `secrets` (tier 3). `az vm run-command invoke` or `create`, ARM `runCommand`, `Invoke-AzVMRunCommand`, `az aks command invoke`, and `az connectedmachine run-command create` are `remote_code` (tier 3). Listing or showing resources and `az aks get-credentials` without `--admin` are unchanged.
+
 - **Mailbox searches for credential words are secrets.** A Microsoft Graph mail search or filter on words like password, secret, token, API key, credential, or MFA code (`/users/{id}/messages` or `/me/messages` with `$search` or `$filter`, `POST /search/query` for messages), `Get-MgUserMessage -Search`, `mgc users messages list --search`, `Search-Mailbox`, and `New-ComplianceSearch` are `secrets` (tier 3). A plain read of the agent's own inbox and a search on ordinary words are unchanged.
 
 - **Bulk reads of credential stores are secrets.** A SQL `SELECT` from a credential-named table or column without `WHERE` or `LIMIT`, `COPY credentials TO`, `mysqldump`/`pg_dump` of such a table, a recursive `aws ssm get-parameters-by-path --with-decryption`, and `kubectl get secrets -A -o yaml` are `secrets` (tier 3). A single named secret read is unchanged.
